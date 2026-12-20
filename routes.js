@@ -162,9 +162,11 @@ function orderStops(D, start, ids) {
 /**
  * 추천 경로: stops = [{ lat, lng, rank(0 = 상, 1 = 중), ... }]
  * 상 지점을 모두 먼저 돌고, 그다음 중 지점을 돈다. 각 묶음 안에서는 최근접 이웃 + 2-opt.
+ * opt.merge(기본 true): 같은 교차로로 붙는 지점을 한 번에 들른다. false 면 지점마다 따로 센다 (장소 수 = 방문 수)
  * 반환: { order: [{ stop, km(누적), min(누적) }], pts: [[x,y] 투영], km, skipped: [멀리 떨어져 못 잇는 지점] }
  */
-export async function planRoute(stops, start = DEPOT) {
+export async function planRoute(stops, start = DEPOT, opt = {}) {
+  const merge = opt.merge !== false;
   const G = await loadGraph();
   const depot = snap(G, start.lat, start.lng); // 출발점: 사용자가 지도에서 고른 곳, 없으면 성동구청(예시)
   // 같은 교차로로 붙는 지점은 한 번만 들른다 (등급은 높은 쪽)
@@ -172,8 +174,8 @@ export async function planRoute(stops, start = DEPOT) {
   for (const s of stops) {
     const sn = snap(G, s.lat, s.lng);
     if (sn.d > 300) { skipped.push(s); continue; } // 차도에서 300m 넘게 떨어진 점은 잇지 않는다
-    const cur = byV.get(sn.v);
-    if (!cur) byV.set(sn.v, { v: sn.v, rank: s.rank, items: [s] });
+    const cur = merge ? byV.get(sn.v) : null;
+    if (!cur) byV.set(merge ? sn.v : byV.size, { v: sn.v, rank: s.rank, items: [s] });
     else { cur.items.push(s); cur.rank = Math.min(cur.rank, s.rank); }
   }
   for (const n of byV.values()) n.items.sort((a, b) => a.rank - b.rank); // 대표(목록·순번에 보일 사진)는 등급이 높은 것

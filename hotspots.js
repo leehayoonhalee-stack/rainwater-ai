@@ -20,7 +20,7 @@ const metres = (a, b) => {
 };
 const day = (d) => (d && d.length === 8 ? Date.UTC(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6)) : NaN);
 
-/** recs: dash.js 의 성동구 사진 기록(sdRecord). 반환: [{ lat, lng, n, first, last, days, avg, reports: [...] }] */
+/** recs: data.js 의 성동구 사진 기록(sdRecord). 반환: [{ lat, lng, n, first, last, days, avg, reports: [...] }] */
 export function findHotspots(recs) {
   // 사진 → 신고 한 건
   const byRn = new Map();

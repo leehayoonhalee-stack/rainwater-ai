@@ -1,4 +1,5 @@
-// 판정 뒤 위치 확인: "이곳이 맞습니까?" (예 · 아니오 · 모릅니다)
+// 판정 뒤 위치 확인: "촬영 위치를 확인해 주세요" (이 위치로 저장 · 위치 수정 · 위치 없이 저장)
+// 저장했다는 표시는 IndexedDB 쓰기가 실제로 끝난 뒤에만 띄운다 (onDecide 가 돌려준 결과: ok · mem · fail)
 //  - 사진: 사진에 담긴 위치(EXIF) → 없으면 사용자가 누를 때만 이 기기의 현재 위치 → 없으면 지도에서 고르기
 //  - 영상: 출발(영상에 담긴 위치 또는 지도에서 고름) → 도착 → 성동구 도로망으로 길을 그리고 "이 경로로 간 것이 맞습니까?"
 //          빗물받이는 영상 시간에 맞춰 같은 속도로 달렸다고 보고 길 위에 놓는다 (추정 위치)
@@ -18,6 +19,16 @@ const metres = (a, b) => {
 };
 export const clock = (t) => { const s = Math.max(0, Math.floor(t)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 
+/** 저장 상태 표시: saving 저장 중 · ok 이 기기에 저장됨 · mem 현재 화면에서만 유지됨 · fail 실패(다시 시도) */
+function saveBadge(state, retry) {
+  const span = el('span', 'lc-ok s-' + (state || 'saving'));
+  span.setAttribute('role', 'status');
+  span.textContent = { saving: '저장 중…', ok: '이 기기에 저장됨', mem: '현재 화면에서만 유지됨', fail: '위치를 저장하지 못했어요' }[state || 'saving'];
+  if (state !== 'fail' || !retry) return span;
+  const w = el('span', 'lc-fail'); w.appendChild(span);
+  const b = el('button', 'kbtn', '다시 시도'); b.type = 'button'; b.addEventListener('click', retry); w.appendChild(b);
+  return w;
+}
 function button(text, cls, fn) {
   const b = el('button', 'btn ' + cls, text);
   b.type = 'button';
@@ -230,8 +241,16 @@ export class PhotoConfirm {
     if (my !== this.seq || this.item !== item) return;
     item.decided = true; item.loc = loc;
     if (loc && loc.codes && loc.codes.sgg) this.home = [loc.codes.sido, loc.codes.sgg];
-    this.mode = 'done'; this.render(); this.moveMap();
-    this.onDecide(item, loc);
+    this.mode = 'done'; this.moveMap();
+    await this.save(item, loc);
+  }
+  /** 실제로 저장한 뒤에만 ‘저장됨’ */
+  async save(item, loc) {
+    item.saveState = 'saving'; if (this.item === item) this.render();
+    let st;
+    try { st = await this.onDecide(item, loc); } catch { st = 'fail'; }
+    item.saveState = st === 'mem' || st === 'fail' ? st : (st === undefined ? 'ok' : (st || 'fail'));
+    if (this.item === item) this.render();
   }
   render() {
     const a = this.ui.ask, item = this.item;
@@ -241,7 +260,7 @@ export class PhotoConfirm {
     const line = (cls, t) => a.appendChild(el('p', cls, t));
     const row = el('div', 'lc-btns');
     if (this.mode === 'ask' && this.cand) {
-      q('이곳이 맞습니까?');
+      q('촬영 위치를 확인해 주세요');
       const p = el('p', 'lc-place');
       const name = el('strong', '', '…');
       p.append(name, el('span', '', this.cand.src === 'exif' ? ' · 사진에 담긴 위치' : ' · 지금 내 위치'));
@@ -251,9 +270,9 @@ export class PhotoConfirm {
       else makeLoc(cand, cand.src).then((loc) => { cand.loc = loc; name.textContent = placeText(loc); });
       row.classList.add('yn');
       row.append(
-        button('예', 'btn-primary', () => this.decide(this.cand, this.cand.src)),
-        button('아니오', 'btn-secondary', () => { this.mode = 'pick'; this.picked = null; this.render(); this.moveMap(); }),
-        button('모릅니다', 'btn-quiet', () => this.decide(null)),
+        button('이 위치로 저장', 'btn-primary', () => this.decide(this.cand, this.cand.src)),
+        button('위치 수정', 'btn-secondary', () => { this.mode = 'pick'; this.picked = null; this.render(); this.moveMap(); }),
+        button('위치 없이 저장', 'btn-quiet', () => this.decide(null)),
       );
     } else if (this.mode === 'pick') {
       q(this.cand ? '맞는 위치를 지도에서 눌러 주세요' : '어디에서 찍었나요?');
@@ -266,11 +285,12 @@ export class PhotoConfirm {
       row.append(save);
       if (!this.cand) row.append(button('내 위치 쓰기', 'btn-secondary', () => this.useHere()));
       else row.append(button('돌아가기', 'btn-secondary', () => { this.mode = 'ask'; this.picked = null; this.render(); this.moveMap(); }));
-      row.append(button('모릅니다', 'btn-quiet', () => this.decide(null)));
+      row.append(button('위치 없이 저장', 'btn-quiet', () => this.decide(null)));
     } else {
       const loc = item.loc;
       const p = el('p', 'lc-done');
-      if (loc) { p.append('위치: ', el('strong', '', placeText(loc))); p.appendChild(el('span', 'lc-ok', '저장함')); } else p.append('위치 없이 저장했습니다');
+      if (loc) p.append('위치: ', el('strong', '', placeText(loc))); else p.append('위치 없이');
+      p.appendChild(saveBadge(item.saveState, () => this.save(item, loc)));
       a.appendChild(p);
       row.append(button('위치 바꾸기', 'btn-secondary btn-small', () => { this.mode = this.cand ? 'ask' : 'pick'; this.picked = null; this.render(); this.moveMap(); }));
     }
@@ -411,13 +431,14 @@ export class RouteConfirm {
   }
   answer(ok) {
     const S = this.S; if (!S) return;
-    S.answer = ok ? 'yes' : 'unknown'; S.mode = 'done';
+    S.answer = ok ? 'yes' : 'unknown'; S.mode = 'done'; S.saveState = 'saving';
     this.render(); this.redraw(false);
-    if (!ok) { this.o.onDecide && this.o.onDecide({ ok: false, placed: [] }); return; }
     const tok = S.tok = (S.tok || 0) + 1;
+    const finish = (st) => { if (this.S !== S || S.tok !== tok) return; S.saveState = st === 'mem' || st === 'fail' ? st : 'ok'; this.render(); };
+    if (!ok) { Promise.resolve(this.o.onDecide ? this.o.onDecide({ ok: false, placed: [] }) : 'ok').then(finish, () => finish('fail')); return; }
     Promise.all(S.placed.map(async (p) => ({ drain: p.drain, loc: await makeLoc(p, 'video', { est: true }) })))
-      .then((placed) => { if (this.S === S && S.tok === tok && S.mode === 'done' && this.o.onDecide) this.o.onDecide({ ok: true, placed, km: S.route ? S.route.m / 1000 : 0 }); })
-      .catch(() => {});
+      .then((placed) => { if (this.S === S && S.tok === tok && S.mode === 'done' && this.o.onDecide) return this.o.onDecide({ ok: true, placed, km: S.route ? S.route.m / 1000 : 0 }); return 'ok'; })
+      .then(finish, () => finish('fail'));
   }
   render() {
     const S = this.S, a = this.ui.ask;
@@ -432,17 +453,17 @@ export class RouteConfirm {
     if (S.mode === 'needStart') {
       q('출발한 곳을 지도에서 눌러 주세요');
       line('lc-sub', '영상에 위치 정보가 없습니다');
-      row.append(button('모릅니다', 'btn-quiet', () => this.answer(false)));
+      row.append(button('위치 없이 저장', 'btn-quiet', () => this.answer(false)));
     } else if (S.mode === 'needEnd') {
       q('도착한 곳을 지도에서 눌러 주세요');
       const p = line('lc-place', ''); p.append('출발: ', el('strong', '', nameOf(S.start)), el('span', '', S.start.src === 'meta' ? ' · 영상에 담긴 위치' : ''));
       row.append(
         button('출발한 곳과 같음', 'btn-secondary', () => { S.end = { ...S.start, src: 'same' }; S.mode = 'ask'; this.render(); this.redraw(true); }),
         button('출발 다시 고르기', 'btn-quiet', () => { S.start = null; S.mode = 'needStart'; this.render(); this.redraw(false); }),
-        button('모릅니다', 'btn-quiet', () => this.answer(false)),
+        button('위치 없이 저장', 'btn-quiet', () => this.answer(false)),
       );
     } else if (S.mode === 'ask' || S.mode === 'edit') {
-      q(S.mode === 'ask' ? '이 경로로 간 것이 맞습니까?' : '경로를 고쳐 주세요');
+      q(S.mode === 'ask' ? '지나간 경로를 확인해 주세요' : '경로를 고쳐 주세요');
       const ready = !!S.route && S.routeKey === this.routeKey();
       const p = line('lc-place', '');
       const short = S.start.sgg && S.start.sgg === S.end.sgg && S.start.dong && S.end.dong; // 같은 구 안이면 동 이름만
@@ -452,12 +473,12 @@ export class RouteConfirm {
       else if (S.route && S.route.m < 60 && n > 1) line('lc-sub', '지나간 곳을 더하면 더 정확해집니다');
       if (S.mode === 'ask') {
         row.classList.add('yn');
-        const yes = button('예', 'btn-primary', () => this.answer(true));
+        const yes = button('이 경로로 저장', 'btn-primary', () => this.answer(true));
         yes.disabled = !ready;
         row.append(
           yes,
-          button('아니오', 'btn-secondary', () => { S.mode = 'edit'; S.target = 'end'; S.backup = { start: S.start, end: S.end, via: S.via.slice() }; this.render(); this.redraw(false); }),
-          button('모릅니다', 'btn-quiet', () => this.answer(false)),
+          button('경로 수정', 'btn-secondary', () => { S.mode = 'edit'; S.target = 'end'; S.backup = { start: S.start, end: S.end, via: S.via.slice() }; this.render(); this.redraw(false); }),
+          button('위치 없이 저장', 'btn-quiet', () => this.answer(false)),
         );
       } else {
         const seg = el('div', 'lc-seg'); seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', '지도를 누르면 바뀌는 것');
@@ -486,7 +507,8 @@ export class RouteConfirm {
       }
     } else {
       const p = el('p', 'lc-done');
-      if (S.answer === 'yes') p.append(`빗물받이 ${n}곳의 추정 위치를 저장했습니다`); else p.append('위치 없이 저장했습니다');
+      p.append(S.answer === 'yes' ? `빗물받이 ${n}곳의 추정 위치` : '위치 없이');
+      p.appendChild(saveBadge(S.saveState, () => this.answer(S.answer === 'yes')));
       a.appendChild(p);
       row.append(button('경로 바꾸기', 'btn-secondary btn-small', () => {
         S.mode = S.start && S.end ? 'ask' : (S.start ? 'needEnd' : 'needStart'); this.render(); this.redraw(false);

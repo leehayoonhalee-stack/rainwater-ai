@@ -195,8 +195,9 @@ const HINT = {
  *  opts.heatLabel: 지역 색 범례 이름 (예: '상·중 사진 수'). 없으면 범례를 안 그린다
  *  opts.onNavigate(state), opts.onPick({ lat, lng }), opts.onPoint(point | null, how) — how = 'click' 이면 지도에서 직접 누른 것
  *  opts.pointTip(point) → 말풍선 글 (문자열 배열)
- *  opts.base = { codes: ['11', '11200'], sidoName } : 이 지역에서 시작하고 그 위로는 가지 않는다. 전국 시·도 파일을 받지 않는다 (QR 첫 화면)
+ *  opts.base = { codes: ['11', '11200'], sidoName } : 이 지역에서 시작하고 그 위로는 가지 않는다. 전국 시·도 파일을 받지 않는다 (홈 · 청소 지도)
  *  opts.prefetchRoads = false : 시·군·구 화면에서 도로 파일을 미리 받지 않는다 (동을 눌러야 받는다)
+ *  opts.inset() → { top, bottom } : 지도 위에 겹친 칸의 높이(px). 지역을 맞출 때 그 칸을 피해 가운데에 놓는다
  */
 export class RegionMap {
   constructor(root, opts = {}) {
@@ -393,7 +394,7 @@ export class RegionMap {
     const list = this.listAt();
     const infos = new Map();
     for (const f of list.features) infos.set(f.code, (this.o.regionInfo && this.o.regionInfo(lk, f.code)) || {});
-    // 지역 색: heat 는 0~1 진하기(dash.js 가 상·중 비율과 개수로 계산). 그 값 그대로 칠해 1장뿐인 곳은 아주 옅다
+    // 지역 색: heat 는 0~1 진하기(data.js heatOf 가 상·중 비율과 개수로 계산). 그 값 그대로 칠해 1장뿐인 곳은 아주 옅다
     let max = 0;
     for (const i of infos.values()) if (i.heat > max) max = i.heat;
     for (const p of this.gReg.children) {
@@ -431,6 +432,7 @@ export class RegionMap {
   }
   target() {
     const { level, sido, s, g, d } = this.st;
+    if (level === 2 && this.focusBox) return this.fit(this.focusBox, 0.1); // 미리 보기: 시·군·구 전체 대신 이 범위(예: 경로)에 맞춘다
     if (level === 0) return this.fit(sido.bbox, 0.03);
     if (level === 1) return this.fit(s.bbox, 0.06);
     if (level === 2) return this.fit(g.bbox, 0.06);
@@ -441,25 +443,55 @@ export class RegionMap {
     const cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2;
     return this.fit([cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2], 0.09);
   }
+  /** 지도 위에 겹친 칸(위쪽 단추 줄·아래 목록)을 뺀, 실제로 보이는 세로 범위 (px) */
+  inset() {
+    const H = this.size[1], o = (this.o.inset && this.o.inset()) || {};
+    const t = Math.max(0, o.top || 0), b = Math.max(0, o.bottom || 0);
+    return H - t - b < 80 ? { t: 0, hv: H } : { t, hv: H - t - b };
+  }
   fit(bb, pad) {
     const [W, H] = this.size;
     let w = (bb[2] - bb[0]) * (1 + 2 * pad), h = (bb[3] - bb[1]) * (1 + 2 * pad);
-    const A = W && H ? W / H : 1.2;
+    const { t, hv } = this.inset();
+    const A = W && hv ? W / hv : 1.2;
     if (w / h > A) h = w / A; else w = h * A;
     const cx = (bb[0] + bb[2]) / 2, cy = (bb[1] + bb[3]) / 2;
-    return [cx - w / 2, cy - h / 2, w, h];
+    if (!W || !H) return [cx - w / 2, cy - h / 2, w, h];
+    const k = W / w; // 화면 px / 투영 단위. 보이는 범위의 가운데에 놓는다
+    return [cx - w / 2, cy - (t + hv / 2) / k, w, H / k];
   }
-  animateTo(vb, instant) {
+  /** 시·군·구 화면에서 맞출 범위를 바꾼다 (null 이면 시·군·구 전체) */
+  setFocus(bb) {
+    this.focusBox = bb || null;
+    if (!this.st || !this.size[0]) return;
+    this.goal = this.target(); this.animateTo(this.goal, true);
+  }
+  /** 지금 확대 정도 그대로, 투영 좌표 (x, y) 를 보이는 범위의 가운데로 옮긴다 */
+  centerOn(x, y, dur = 280) {
+    if (!this.vb || !this.size[0]) return;
+    const [W, H] = this.size, { t, hv } = this.inset();
+    const k = Math.min(W / this.vb[2], H / this.vb[3]);
+    this.animateTo([x - W / k / 2, y - (t + hv / 2) / k, W / k, H / k], false, dur);
+  }
+  /** 확대 정도는 그대로 두고 화면을 dy px 만큼 옮긴다 (양수: 지도 내용이 위로). 바닥 시트가 올라오고 내려갈 때 쓴다 */
+  panBy(dx, dy, dur = 260) {
+    if (!this.vb || !this.size[0] || (!dx && !dy)) return;
+    const [W, H] = this.size, base = this.moving && this.target0 ? this.target0 : this.vb;
+    const k = Math.min(W / base[2], H / base[3]);
+    this.animateTo([base[0] + dx / k, base[1] + dy / k, base[2], base[3]], false, dur);
+  }
+  animateTo(vb, instant, dur = 420) {
+    this.target0 = vb;
     cancelAnimationFrame(this.raf);
     const from = this.vb;
-    if (!from || instant || reduceMotion.matches || !this.size[0]) { this.setVb(vb); this.settle(); return; }
-    const t0 = performance.now(), D = 520;
+    if (!from || instant || !(dur > 0) || reduceMotion.matches || !this.size[0]) { this.setVb(vb); this.settle(); return; } // dur 0: 0/0 = NaN 이 되지 않게 바로
+    const t0 = performance.now(), D = dur;
     const lw0 = Math.log(from[2]), lw1 = Math.log(vb[2]);
     const c0 = [from[0] + from[2] / 2, from[1] + from[3] / 2], c1 = [vb[0] + vb[2] / 2, vb[1] + vb[3] / 2];
     const ratio = vb[3] / vb[2];
     this.moving = true; this.labels.classList.add('moving'); this.svg.classList.add('moving');
     const step = (now) => {
-      const t = Math.min(1, (now - t0) / D);
+      const t = Math.max(0, Math.min(1, (now - t0) / D));
       const e = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
       const w = Math.exp(lw0 + (lw1 - lw0) * e), h = w * ratio;
       const cx = c0[0] + (c1[0] - c0[0]) * e, cy = c0[1] + (c1[1] - c0[1]) * e;
@@ -599,22 +631,36 @@ export class RegionMap {
     if (this.sel && !points.includes(this.sel)) this.selectPoint(null);
     this.renderDots();
   }
-  /** 같은 자리의 점(한 신고의 여러 사진)은 화면에서 몇 px 씩 벌려 놓는다 */
+  /** 화면에서 겹치는 점(같은 자리이거나 점 크기보다 가까운 곳)은 묶음 가운데를 둘러 고리 모양으로 벌려 놓는다 */
   layoutDots() {
     const k = this.vb && this.size[0] ? this.toPx(0, 0)[2] : 1;
-    const gap = [3.5, 4.5, 8, 10.5][this.level] || 6; // 점 크기(styles.css 의 --dot)에 맞춘 간격(px)
-    const groups = new Map();
-    for (const p of this.points) {
-      const key = r3(p.x) + ',' + r3(p.y);
-      const g = groups.get(key); if (g) g.push(p); else groups.set(key, [p]);
+    const dot = [5, 6, 14, 22][this.level] || 8; // 점 지름(px) — styles.css 의 --dot 와 같게
+    const near = (dot + 4) / k; // 이보다 가까우면 겹친다
+    const rank = { high: 4, mid: 3, capped: 2, low: 1, unknown: 0 };
+    const list = this.points.slice().sort((a, b) => (rank[b.key] || 0) - (rank[a.key] || 0));
+    const groups = [];
+    for (const p of list) {
+      let g = null;
+      for (const q of groups) { if (Math.hypot(q.cx - p.x, q.cy - p.y) < near) { g = q; break; } }
+      if (!g) groups.push((g = { cx: p.x, cy: p.y, m: [] }));
+      g.m.push(p);
+      g.cx = g.m.reduce((t, x) => t + x.x, 0) / g.m.length; g.cy = g.m.reduce((t, x) => t + x.y, 0) / g.m.length;
     }
-    for (const g of groups.values()) {
-      g.forEach((p, i) => {
-        if (!i) { p.dx = p.x; p.dy = p.y; return; }
-        const a = i * 2.39996, r = (gap * Math.sqrt(i)) / k;
-        p.dx = p.x + Math.cos(a) * r; p.dy = p.y + Math.sin(a) * r;
-      });
+    for (const g of groups) {
+      const n = g.m.length;
+      if (n === 1) { const p = g.m[0]; p.dx = p.x; p.dy = p.y; continue; }
+      const r = Math.max(dot * 0.62, (dot + 3) / (2 * Math.sin(Math.PI / n))) / k; // 이웃 점이 닿지 않는 반지름
+      g.m.forEach((p, i) => { const a = -Math.PI / 2 + (2 * Math.PI * i) / n; p.dx = g.cx + Math.cos(a) * r; p.dy = g.cy + Math.sin(a) * r; });
     }
+  }
+  /** 목록에서 마우스를 올리거나 초점이 간 장소를 지도에서 살짝 밝힌다 */
+  highlight(p) {
+    if (!this.gHi) { this.gHi = svg('g', { class: 'rm-hi', 'aria-hidden': 'true' }); this.svg.insertBefore(this.gHi, this.gSel); }
+    this.gHi.replaceChildren();
+    const q = p && this.points.find((x) => x.id === p.id);
+    if (!q || q.dx == null) return;
+    const s = `M${r3(q.dx)} ${r3(q.dy)}h.0001`;
+    this.gHi.append(svg('path', { class: 'ring', d: s }), svg('path', { class: 'dot c-' + q.key, d: s }));
   }
   renderDots() {
     this.layoutDots();
@@ -801,7 +847,7 @@ export class RegionMap {
   // ── 누르기 ──
   onHover(e) {
     if (this.moving) return;
-    const p = this.st && this.st.level >= 2 ? this.nearestPoint(e.clientX, e.clientY, 9) : null;
+    const p = this.st && this.st.level >= 2 ? this.nearestPoint(e.clientX, e.clientY, 12) : null;
     if (p) { this.svg.style.cursor = 'pointer'; this.hov.removeAttribute('d'); if (!this.sel) this.showTip(p); return; }
     this.svg.style.cursor = '';
     if (!this.sel) this.tip.hidden = true;
@@ -815,7 +861,7 @@ export class RegionMap {
     const pickHere = this.o.mode === 'pick' && this.st.level === 3;
     // 전국·시도 화면에서는 점이 몰려 있어 누르면 확대가 먼저다. 점 고르기는 시·군·구부터
     if (!pickHere && this.points.length && this.st.level >= 2) {
-      const p = this.nearestPoint(e.clientX, e.clientY, touch ? 16 : 9);
+      const p = this.nearestPoint(e.clientX, e.clientY, touch ? 22 : 12); // 손가락은 44px 안을 누르면 된다
       if (p) { this.selectPoint(p, true, 'click'); return; } // 같은 점을 다시 눌러도 그 점의 사진을 다시 연다
     }
     const t = e.target.closest && e.target.closest('[data-code]');

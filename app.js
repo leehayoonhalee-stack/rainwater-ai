@@ -1,35 +1,52 @@
-// 달빗 화면 로직: 화면 전환, 판정 모델 준비, 사진 받기, 판정 요청, 결과 그리기
-// 판정 모델(약 52MB)은 페이지를 열 때 받지 않는다. 내 사진을 고르거나 ‘지금 미리 받기’를 눌렀을 때만 받는다.
-// (이미 이 기기에 받아 둔 경우에만 판정 화면을 열 때 바로 준비한다. QR 첫 화면·예시 사진은 모델을 전혀 쓰지 않는다.)
-import { $, GRADES, ORDER, renderResult } from './ui.js';
-import { showDash, hideDash, noteNewItem } from './dash.js';
+// 달빗 화면 로직: 탭 전환(홈 · 청소 지도 · AI 판정 · 리포트), 판정 모델 준비, 사진 받기, 판정 요청, 결과 그리기
+// 판정 모델(약 52MB)은 페이지를 열 때 받지 않는다. 내 사진을 고르거나 ‘지금 받기’를 눌렀을 때만 받는다.
+// (이미 이 기기에 받아 둔 경우에만 판정 화면을 열 때 바로 준비한다. 홈·예시 사진은 모델을 전혀 쓰지 않는다.)
+import { $, el, GRADES, ORDER, chip, renderResult, photoFrame, closePhoto } from './ui.js';
 import { createBatch } from './batch.js';
 import { createVideoJudge } from './videojudge.js';
-import { showQr, hideQr } from './qr.js';
-import { renderGallery } from './examples.js';
+import { showHome } from './home.js';
+import { showMap, hideMap } from './mapview.js';
+import { showReport } from './report.js';
+import { showMine, hideMine, loadMine } from './mine.js';
+import { renderGallery, pickExamples } from './examples.js';
 import { TOTAL_BYTES, assetsCachedLight } from './assets.js';
 
 const desktop = window.matchMedia('(min-width: 1024px)');
 
-// ───────────── 화면 전환 ─────────────
-const TABS = ['qr', 'judge', 'dash', 'about']; // qr = 발표 자료 QR 로 들어오는 첫 화면 (아래 탭에는 없다)
+// ───────────── 탭 전환 ─────────────
+// 주소: #home(#qr) · #map(#dash) · #map-route · #map-rain · #map-hot · #camera · #judge · #mine · #report · #report-ai(#about)
+const TABS = ['home', 'map', 'judge', 'report'];
+function parse(h) {
+  if (h === '' || h === 'home' || h === 'qr') return ['home', ''];
+  if (h === 'dash' || h === 'map') return ['map', ''];
+  if (h === 'camera') return ['map', 'camera'];
+  if (h.startsWith('map-')) return ['map', h.slice(4)];
+  if (h === 'mine') return ['judge', 'mine'];
+  if (h === 'about' || h === 'report-ai') return ['report', 'ai'];
+  if (h === 'report') return ['report', 'now'];
+  if (h === 'judge') return ['judge', ''];
+  return ['home', ''];
+}
+let lastTab = '';
 function route() {
-  const h = location.hash.slice(1);
-  const sub = h === 'mine' ? 'my' : 'sd'; // #mine = 대시보드의 ‘내가 판정한 사진’ (같은 이름의 id 가 없어야 브라우저가 멋대로 스크롤하지 않는다)
-  const tab = h === 'mine' ? 'dash' : (TABS.includes(h) ? h : 'judge');
+  const [tab, sub] = parse(location.hash.slice(1));
+  closePhoto(); // 뒤로 가기 등으로 화면이 바뀌면 사진 크게 보기를 닫는다 (바깥 inert 도 풀린다)
   for (const t of TABS) {
     $('#view-' + t).hidden = t !== tab;
-    const a = $(`.nav a[data-tab="${t}"]`);
-    if (!a) continue;
+    const a = $(`.tabs a[data-tab="${t}"]`);
     if (t === tab) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   }
   document.body.dataset.tab = tab;
-  if (tab === 'dash') showDash(sub); else hideDash();
-  if (tab === 'qr') showQr(); else hideQr();
-  if (tab === 'judge') onJudgeTab();
-  window.scrollTo(0, 0);
+  if (tab === 'map') showMap(sub); else hideMap();
+  if (tab === 'home') showHome();
+  if (tab === 'report') showReport(sub);
+  if (tab === 'judge') { if (sub === 'mine') showMine(); else { hideMine(); onJudgeTab(); } } else hideMine();
+  if (tab !== lastTab || tab !== 'report') window.scrollTo(0, 0);
+  lastTab = tab;
 }
 window.addEventListener('hashchange', route);
+// ‘본문으로 건너뛰기’: 주소(#)를 바꾸지 않고 본문에 초점만 옮긴다 (라우터가 모르는 주소로 홈으로 가지 않게)
+$('.skip').addEventListener('click', (e) => { e.preventDefault(); const m = $('#main'); m.focus(); m.scrollIntoView({ block: 'start' }); });
 
 // ───────────── 판정 모델 (워커 우선, 안 되면 같은 스레드) ─────────────
 const modelEl = $('#model'), barEl = $('#model-bar'), pctEl = $('#model-pct'), titleEl = $('#model-title'), noteEl = $('#model-note'), retryEl = $('#model-retry'), getEl = $('#model-get');
@@ -165,13 +182,17 @@ function onJudgeTab() {
   if (enginePromise || cacheChecked) return;
   cacheChecked = true;
   if (MOCK) { startEngine().catch(() => {}); return; }
-  assetsCachedLight().then((ok) => { if (ok && !enginePromise) startEngine().catch(() => {}); });
+  assetsCachedLight().then((ok) => {
+    if (!ok) return;
+    $('#j-dl').textContent = '이 기기에서 판정 · AI 파일을 이미 받아 두었습니다';
+    if (!enginePromise) startEngine().catch(() => {});
+  });
 }
 // 휴대폰이 아닌 곳에서는 ‘이 기기’라고 쓴다
 showIdle();
 
 // ───────────── 사진 받기 ─────────────
-const dropEl = $('#drop'), errEl = $('#judge-error'), wrapEl = $('#result-wrap'), resultEl = $('#result'), emptyEl = $('#result-empty'), metaEl = $('#result-meta');
+const dropEl = $('#drop'), errEl = $('#judge-error'), wrapEl = $('#result-wrap'), resultEl = $('#result'), metaEl = $('#result-meta');
 const debug = { last: null }; window.__dalbit = debug; // 단계별 걸린 시간 확인용 (화면에는 쓰지 않음)
 let job = 0, judging = false, stage = 'idle', busyUi = null;
 
@@ -201,27 +222,48 @@ function showError(msg) {
   errEl.textContent = msg; errEl.hidden = false;
   errEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 }
-// ───────────── 최근 판정된 이미지 (저장된 판정 결과를 바로 보여 준다. 판정 모델을 받지 않는다) ─────────────
-let gallery = null;
+// ───────────── 예시로 해 보기: 저장된 판정 결과를 바로 보여 준다 (판정 모델을 받지 않는다) ─────────────
+let gallery = null, ex3Done = false;
 function showJudgeExamples() {
-  if (gallery) return;
-  gallery = renderGallery($('#ex-strip'), showExample, { page: 12 });
+  if (ex3Done) return;
+  ex3Done = true;
+  pickExamples().then((list) => {
+    const ul = $('#ex3'); ul.replaceChildren();
+    for (const ex of list) {
+      const li = el('li');
+      const b = el('button', `ex-t c-${ex.key}`); b.type = 'button';
+      b.setAttribute('aria-label', `예시: ${GRADES[ex.key].name} ${GRADES[ex.key].plain} 사진 판정 결과 보기`);
+      const f = photoFrame(ex.thumb, { ar: ex.rec && ex.rec.ar, box: ex.rec && ex.rec.box, key: ex.key, frameAr: 1, zoom: false, lazy: true, cls: 'ex-tf' }); b.appendChild(f);
+      const cap = el('span', 'ex-tc'); cap.appendChild(chip(ex.key)); cap.append(GRADES[ex.key].plain); b.appendChild(cap);
+      b.addEventListener('click', () => showExample(ex));
+      li.appendChild(b); ul.appendChild(li);
+    }
+  }).catch(() => { ex3Done = false; });
 }
+const exAll = $('#ex-all'), exGal = $('#ex-gallery');
+exAll.addEventListener('click', () => {
+  const open = exGal.hidden;
+  exGal.hidden = !open; exAll.setAttribute('aria-expanded', String(open));
+  exAll.textContent = open ? '접기' : '전체 보기';
+  if (open && !gallery) gallery = renderGallery(exGal, showExample, { page: 12, mine: false }); // 공개 예시만 (내 기록은 ‘내 기록’에서)
+});
+if (desktop.matches) $('#criteria').open = true;
 function showExample(ex) {
   if (judging) return; // 내 사진을 판정하는 중에는 바꾸지 않는다
   ++job; busyUi = null; stage = 'idle'; // 기다리던 내 사진 판정이 있으면 그만둔다
   errEl.hidden = true; batch.reset(); vjudge.reset();
-  emptyEl.hidden = true; wrapEl.hidden = false;
+  wrapEl.hidden = false;
   $('.judge-grid').classList.add('has-result');
-  metaEl.textContent = '';
+  metaEl.textContent = '예시';
   if (ex.mine) renderResult(resultEl, ex.result, {});
-  else renderResult(resultEl, ex.result, { photo: ex.thumb, example: true, place: ex.place });
-  if (!desktop.matches) wrapEl.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  else renderResult(resultEl, ex.result, { photo: ex.thumb, ar: ex.rec && ex.rec.ar, example: true, place: ex.place });
+  wrapEl.scrollIntoView({ block: 'start', behavior: 'smooth' });
 }
+
 
 // ───────────── 사진 여러 장 · 영상 (batch.js · videojudge.js). 판정 뒤 "이곳이 맞습니까?"로 위치를 확인한다 ─────────────
 const resultPane = $('.pane-result');
-const savedHook = () => { noteNewItem(); if (gallery) gallery.refresh(); }; // 새 기록이 ‘최근 판정된 이미지’ 맨 앞에 오도록
+const savedHook = () => { loadMine().catch(() => {}); }; // 내 기록 개수 · 지도 점
 const multiOpts = { getEngine: () => startEngine(), mock: !!MOCK, onSaved: savedHook, onBusy: (b) => setJudging(b) };
 const batch = createBatch(resultPane, multiOpts);
 const vjudge = createVideoJudge(resultPane, multiOpts);
@@ -232,11 +274,11 @@ function handleFiles(list) {
   const files = [...(list || [])];
   if (!files.length || judging) return;
   errEl.hidden = true;
-  if (location.hash.slice(1) !== 'judge' && location.hash !== '') location.hash = '#judge';
+  if (location.hash !== '#judge') location.hash = '#judge';
   const vids = files.filter(isVideo), imgs = files.filter(isImage);
   if (!vids.length && !imgs.length) { showError('사진이나 영상 파일을 골라 주세요.'); return; }
   ++job; busyUi = null; stage = 'idle';
-  wrapEl.hidden = true; emptyEl.hidden = true;
+  wrapEl.hidden = true;
   $('.judge-grid').classList.add('has-result');
   if (!desktop.matches) window.scrollTo(0, 0);
   startEngine().catch(() => {});
@@ -267,7 +309,7 @@ const touchLike = window.matchMedia('(pointer: coarse)').matches || (window.matc
 if (!touchLike) { $('#btn-camera').hidden = true; $('.actions').classList.add('single'); $('#btn-pick').classList.replace('btn-secondary', 'btn-primary'); }
 
 // ───────────── 시작 ─────────────
-route(); // 모델은 여기서 받지 않는다 (onJudgeTab · handleFiles · ‘지금 미리 받기’에서만)
+route(); // 모델은 여기서 받지 않는다 (onJudgeTab · handleFiles · ‘지금 받기’에서만)
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
   window.addEventListener('load', () => { navigator.serviceWorker.register('./sw.js').catch(() => {}); });
 }

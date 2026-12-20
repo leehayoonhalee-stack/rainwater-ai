@@ -1,7 +1,7 @@
 // 사진 여러 장 한 번에 판정: 고른 순서대로 한 장씩(같은 판정 워커) 판정하고, 끝나는 대로 결과를 보여 준다.
 // 각 사진은 한 장 판정과 똑같이 이 기기(IndexedDB)에 저장하고, 위치는 "이곳이 맞습니까?"로 하나씩 확인한다.
 import { decodeForJudge, sourceSize, fitSize } from './imgutil.js';
-import { addItem, updateItem } from './db.js';
+import { addItem, updateItem, persistent } from './db.js';
 import { readGps } from './exif.js';
 import { el, GRADES, ORDER, chip, renderBusy, renderResult } from './ui.js';
 import { PhotoConfirm, makeLoc, placeText } from './locconfirm.js';
@@ -163,8 +163,11 @@ export function createBatch(host, { getEngine, mock = false, onSaved = () => {},
   // ── 위치 ──
   async function decided(it, loc) {
     it.decided = true; it.loc = loc;
-    if (it.id != null) { try { await updateItem(it.id, { loc: loc || null }); onSaved(); } catch { /* 저장 실패: 화면은 그대로 */ } }
+    let st = 'fail'; // 판정 기록 자체를 저장하지 못했으면(id 없음) 위치도 저장되지 않는다
+    if (it.id != null) { try { await updateItem(it.id, { loc: loc || null }); st = (await persistent()) ? 'ok' : 'mem'; onSaved(); } catch { st = 'fail'; } }
+    it.saveState = st;
     updateTile(it); renderExtra();
+    return st;
   }
   function pendingLoc() { return items.filter((x) => x.state === 'done' && !x.decided); }
   function renderExtra() {
@@ -173,7 +176,7 @@ export function createBatch(host, { getEngine, mock = false, onSaved = () => {},
     const pend = pendingLoc();
     const withGps = pend.filter((x) => x.gps);
     if (withGps.length >= 2) {
-      const b = el('button', 'btn btn-secondary btn-small', `위치 정보 있는 ${withGps.length}장 모두 예`); b.type = 'button';
+      const b = el('button', 'btn btn-secondary btn-small', `위치 정보 있는 ${withGps.length}장 모두 이 위치로 저장`); b.type = 'button';
       b.disabled = bulkBusy;
       b.addEventListener('click', async () => {
         if (bulkBusy) return;

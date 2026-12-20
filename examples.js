@@ -1,12 +1,12 @@
-// 최근 판정된 이미지: 성동구 신고 사진 중 미리 보기 이미지(data/thumbs/)가 있는 사진 전부를 최근 날짜부터 보여 준다.
+// 예시 사진: 성동구 신고 사진 중 미리 보기 이미지(data/thumbs/)가 있는 사진. ‘예시로 해 보기’ 세 장과 ‘전체 보기’ 격자.
 // 등급·확률·빗물받이 상자·위험 점수는 data/seongdong.json 에 저장된 판정 결과 그대로다 (판정 모델을 받지 않는다).
 // 이 기기에서 직접 판정한 사진(IndexedDB)이 있으면 맨 앞에 둔다. 사진마다 등급과 위치만 적는다.
-import { el, GRADES, ORDER, chip, placeName } from './ui.js';
-import { loadSd } from './dash.js';
+import { el, GRADES, ORDER, chip, placeName, photoFrame } from './ui.js';
+import { loadSd } from './data.js';
 import { allItems } from './db.js';
 
 /** 성동구 사진 → renderResult 에 넘길 판정 기록 */
-function resultOf(r) {
+export function resultOf(r) {
   const unknown = r.key === 'unknown';
   return {
     gradeKey: r.key, grade: GRADES[r.key].name, prob: unknown ? null : r.p, probs: null, gated: unknown,
@@ -25,6 +25,20 @@ function loadSdGallery() {
     sdP.catch(() => { sdP = null; });
   }
   return sdP;
+}
+/** 예시 세 장 (상 · 중 · 하): 세 사진의 촬영 조건이 비슷하도록 고른다.
+ *  신고 당시 사진 · 빗물받이 상자가 사진 가운데 가까이 · 상자 크기가 비슷한(넓이 약 8%) 것 · AI 확신이 높은 것 순.
+ *  미리 보기는 상자를 가운데에 두고 상자 둘레 약 2.2배로 자르므로 빗물받이가 칸의 절반쯤을 차지한다. */
+export async function pickExamples(keys = ['high', 'mid', 'low']) {
+  const sd = await loadSd();
+  const fit = (r) => {
+    if (!r.box) return -9;
+    const [x0, y0, x1, y1] = r.box, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, area = (x1 - x0) * (y1 - y0);
+    return (r.p || 0) - 1.2 * Math.hypot(cx - 0.5, cy - 0.55) - 0.25 * Math.abs(Math.log(Math.max(area, 1e-3) / 0.08)) + (r.k === '신고당시' ? 0.3 : 0);
+  };
+  return keys.map((k) => sd.recs.filter((r) => r.thumb && r.key === k).sort((a, b) => fit(b) - fit(a) || (b.d || '').localeCompare(a.d || ''))[0])
+    .filter(Boolean)
+    .map((r) => ({ id: r.id, key: r.key, thumb: r.thumb, place: placeName(r), result: resultOf(r), rec: r, mine: false }));
 }
 /** 내가 판정한 사진 (이 기기): 최근 것부터 */
 async function loadMine() {
@@ -73,8 +87,8 @@ export function renderGallery(box, onPick, opts = {}) {
       b.setAttribute('aria-pressed', String(G.sel === x.id));
       b.setAttribute('aria-label', `${x.mine ? '내 사진, ' : ''}${x.place}, ${GRADES[x.key].name} ${GRADES[x.key].plain}. 판정 결과 보기`);
       const fig = el('span', 'gl-f1');
-      const img = el('img'); img.alt = ''; img.loading = 'lazy'; img.decoding = 'async'; img.src = x.thumb;
-      fig.appendChild(img); fig.appendChild(chip(x.key));
+      fig.appendChild(photoFrame(x.thumb, { ar: x.rec && x.rec.ar, box: x.rec && x.rec.box, key: x.key, frameAr: 4 / 3, zoom: false, lazy: true }));
+      fig.appendChild(chip(x.key));
       if (x.mine) fig.appendChild(el('span', 'gl-mine', '내 사진'));
       b.appendChild(fig);
       b.appendChild(el('span', 'gl-pl', x.place));

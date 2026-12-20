@@ -16,3 +16,4 @@
 - 도로: © OpenStreetMap contributors (ODbL)
 - 신고 사진: 성동구 간편신고 지도(map.sd.go.kr) 공개 신고 사진. 신고인 개인정보는 담지 않았습니다.
 - 강수량: Open-Meteo (CC BY 4.0)
+- 글꼴: Pretendard Variable (orioncactus/pretendard 공식 릴리스 v1.3.9 의 `web/variable/woff2/PretendardVariable.woff2`, 수정하지 않은 원본 약 2.06MB). SIL Open Font License 1.1 · 예약 글꼴 이름 "Pretendard". 라이선스 전문: `fonts/OFL.txt`. 이 이름을 유지하려고 글자를 덜어 내지(서브셋) 않고 원본 그대로 씁니다.

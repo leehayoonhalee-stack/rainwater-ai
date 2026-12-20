@@ -3,7 +3,7 @@
 // 결과: 영상 + 시간 막대(빗물받이마다 등급 색 표시) + 목록. 누르면 그 장면으로 옮겨 상자와 등급을 보여 준다.
 // 빗물받이마다 한 건씩 저장한다(가장 잘 보인 장면의 작은 사진만, 영상은 저장하지 않는다).
 import { GATE } from './pipeline.js';
-import { addItem, updateItem } from './db.js';
+import { addItem, updateItem, persistent } from './db.js';
 import { el, GRADES, ORDER, chip, renderResult } from './ui.js';
 import { fitSize } from './imgutil.js';
 import { drawScaled, recordOf } from './batch.js';
@@ -245,7 +245,8 @@ export function createVideoJudge(host, { getEngine, mock = false, onSaved = () =
     paintList();
     const jobs = (res.ok ? res.placed.map((p) => [p.drain, p.loc]) : S.drains.map((d) => [d, null]))
       .filter(([d]) => d.id != null).map(([d, loc]) => updateItem(d.id, { loc }));
-    try { await Promise.all(jobs); onSaved(); } catch { /* 저장 실패: 화면은 그대로 */ }
+    if (!jobs.length) return 'fail'; // 판정 기록을 저장하지 못한 경우
+    try { await Promise.all(jobs); onSaved(); return (await persistent()) ? 'ok' : 'mem'; } catch { return 'fail'; }
   }
 
   // ── 판정 ──

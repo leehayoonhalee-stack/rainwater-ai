@@ -4,7 +4,8 @@
 //  - 청소차는 실제 도로망(routes.js 의 추천 경로 계산)으로 신고 지점을 이어 만든 가상 경로를 달린다. 실제 청소차 영상이 아니다.
 //  - 시각·속도·전송 크기·통신 방식은 예시다. 발표 자료(11쪽 예시 대시보드)의 ‘노면청소차 블랙박스 영상 자동 판독’ 흐름을 따른다.
 //  - 신고인 정보는 자료에 없고 보여 주지도 않는다.
-// 쓰는 곳: 대시보드(#dash) 왼쪽 아래 칸, QR 첫 화면(#qr)의 ‘실시간 판독 보기’. 지도는 바깥(RegionMap)에서 받아 그 위에 차와 판독 표시를 얹는다.
+// 쓰는 곳: 청소 지도(#map)의 ‘청소차 카메라’ — 휴대폰은 전체 화면 판독 화면, 데스크톱은 지도 위 작은 창(dock('pip')).
+// 지도는 바깥(RegionMap)에서 받아 그 위에 차와 판독 표시를 얹는다.
 import { el, GRADES, chip, pctText, num, placeName } from './ui.js';
 import { project, unproject } from './map.js';
 import { planRoute, loadGraph, SPEED_KMH } from './routes.js';
@@ -41,11 +42,10 @@ const OTHER = { high: '상', mid: '중', low: '하' };
 /**
  * createLiveFeed(root, opts)
  *  opts.getMap(): RegionMap (없으면 지도 표시 없이 화면만)
- *  opts.recs: 성동구 사진 기록 전체 (dash.js sdRecord). 위치가 확인되고 미리 보기 사진이 있는 것만 쓴다
- *  opts.compact: 관제 화면 칸(좁고 높이가 정해진 곳)용 배치 · opts.ctlInto: (compact) 단추 줄을 넣을 곳 · opts.feedRows: ‘방금 들어온 판정’ 줄 수
- *  opts.watch: 이 요소들 중 하나라도 화면에 보이면 재생한다 (지도 칸 등). root 는 늘 본다
- *  opts.onJudged(rec): ⑤ 관제 화면 반영 때 · opts.onPick(rec): ‘방금 들어온 판정’ 줄을 눌렀을 때
- * 반환: { place(), setActive(bool), inspect(rec), ready: Promise }
+ *  opts.recs: 성동구 사진 기록 전체 (data.js sdRecord). 위치가 확인되고 미리 보기 사진이 있는 것만 쓴다
+ *  opts.feedRows: ‘방금 들어온 판정’ 줄 수 · opts.onPick(rec): 그 줄을 눌렀을 때
+ *  opts.onExpand(), opts.onCollapse(): 작은 창의 ‘크게’ · ‘접기’
+ * 반환: { place(), setActive(bool), dock('home' | 'pip' | 'none'), inspect(rec), ready: Promise }
  */
 export function createLiveFeed(root, opts = {}) {
   const S = {
@@ -57,11 +57,12 @@ export function createLiveFeed(root, opts = {}) {
 
   // ───────────── 화면 만들기 ─────────────
   root.replaceChildren();
-  const box = el('div', 'lf' + (opts.compact ? ' lf-compact' : ''));
+  const box = el('div', 'lf');
   S.view = 'quad';
 
   const cam = el('div', 'lf-cam');
-  cam.setAttribute('role', 'img');
+  // role="img" 은 안의 단추(영상 재생)를 화면 읽기 프로그램에서 감추므로 group 으로 두고, 그림 요소는 각각 aria-hidden
+  cam.setAttribute('role', 'group');
   // 영상 (주행 중): 처음에는 받지 않고(preload=none), 이 칸이 처음 화면에 보일 때 주소를 넣는다
   const vid = el('video', 'lf-vid');
   vid.muted = true; vid.defaultMuted = true; vid.loop = true; vid.playsInline = true; vid.preload = 'none';
@@ -72,18 +73,18 @@ export function createLiveFeed(root, opts = {}) {
   const ff = el('div', 'lf-ff');
   const img = el('img', 'lf-img'); img.alt = ''; img.decoding = 'async';
   const bx = el('div', 'lf-bx'); bx.hidden = true; bx.appendChild(el('span', '', '빗물받이'));
-  ff.append(img, bx);
+  ff.append(img, bx); ff.setAttribute('aria-hidden', 'true');
   const snap = el('i', 'lf-snap'); snap.setAttribute('aria-hidden', 'true'); // 장면을 꺼낼 때 한 번 번쩍
   const scan = el('i', 'lf-scan'); scan.setAttribute('aria-hidden', 'true');
   const hud = el('div', 'lf-hud'); hud.setAttribute('aria-hidden', 'true');
-  const rec = el('span', 'lf-rec'); rec.appendChild(el('i')); rec.append('REC');
+  const rec = el('span', 'lf-rec'); rec.appendChild(el('i')); rec.append('REC · 시연 영상');
   const hTlTx = el('span', '', VIEWS.quad.cam);
   const hTl = el('span', 'lf-h tl'); hTl.append(rec, hTlTx);
   const hTr = el('span', 'lf-h tr');
   const hBl = el('span', 'lf-h bl', `${CAR} · ${SPEED_KMH}km/h`);
   const hBr = el('span', 'lf-h br');
   hud.append(hTl, hTr, hBl, hBr);
-  const verdict = el('div', 'lf-vd'); verdict.hidden = true;
+  const verdict = el('div', 'lf-vd'); verdict.hidden = true; verdict.setAttribute('aria-hidden', 'true'); // 판정은 cam 의 aria-label 에 함께 적는다
   const pstep = el('div', 'lf-pstep'); pstep.setAttribute('aria-hidden', 'true'); // 작은 화면(지도 위)에서 지금 단계
   const vplay = el('button', 'lf-vplay'); vplay.type = 'button'; vplay.hidden = true; vplay.setAttribute('aria-label', '영상 재생');
   vplay.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>';
@@ -135,64 +136,45 @@ export function createLiveFeed(root, opts = {}) {
   const feedList = el('ol', 'lf-fl');
   feedBox.append(feedHead, feedList);
 
-  if (opts.compact) { box.append(camHome, src, steps, why, out, link, feedBox); (opts.ctlInto || box).appendChild(ctl); }
-  else box.append(camHome, src, steps, why, out, link, ctl, feedBox);
+  box.append(camHome, src, steps, why, out, link, ctl, feedBox);
   root.appendChild(box);
   const loading = el('p', 'lf-load', '준비 중…');
   out.appendChild(loading);
 
-  // ───────────── 휴대폰: 카메라 화면을 지도 오른쪽 아래에 작게 띄운다 (누르면 크게 · 접기) ─────────────
-  const pipMq = opts.pipMq ? window.matchMedia(opts.pipMq) : null;
-  const pip = el('div', 'lf-pip'); pip.dataset.size = 'small';
+  // ───────────── 카메라 화면 자리: 'home' = 판독 화면 안 · 'pip' = 지도 위 작은 창(데스크톱) · 'none' = 닫힘 ─────────────
+  const pip = el('div', 'lf-pip');
   const pipBar = el('div', 'lf-pbar');
-  const pBig = el('button', 'lf-pb2 big'); pBig.type = 'button';
-  const pMin = el('button', 'lf-pb2 min'); pMin.type = 'button'; pMin.setAttribute('aria-label', '카메라 화면 접기');
+  const pBig = el('button', 'lf-pb2 big'); pBig.type = 'button'; pBig.setAttribute('aria-label', '카메라 판독 크게 보기');
+  pBig.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10V4h6M20 14v6h-6"/></svg>';
+  const pMin = el('button', 'lf-pb2 min'); pMin.type = 'button'; pMin.setAttribute('aria-label', '카메라 창 접기');
   pMin.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg>';
-  pipBar.append(pBig, pMin);
-  const pOpen = el('button', 'lf-popen'); pOpen.type = 'button'; pOpen.hidden = true;
-  pOpen.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h1.2l1-1.6A1 1 0 0 1 9.6 4h4.8a1 1 0 0 1 .9.4l1 1.6h1.2A2.5 2.5 0 0 1 20 8.5v8a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5z"/><circle cx="12" cy="12.5" r="3.2"/></svg><span>카메라</span>';
-  pOpen.setAttribute('aria-label', '청소차 카메라 화면 펼치기');
+  pipBar.append(pBig, pMin); // 영상 아래 줄: [지금 단계] [크게] [접기] — 영상 위에 겹치지 않는다
   pip.append(pipBar);
-  for (const t of ['wheel', 'pointerdown', 'pointerup', 'click', 'dblclick', 'gesturestart', 'gesturechange', 'gestureend', 'touchstart']) {
-    pip.addEventListener(t, (e) => e.stopPropagation()); pOpen.addEventListener(t, (e) => e.stopPropagation());
-  }
+  for (const t of ['wheel', 'pointerdown', 'pointerup', 'click', 'dblclick', 'gesturestart', 'gesturechange', 'gestureend', 'touchstart']) pip.addEventListener(t, (e) => e.stopPropagation());
   // pip 안 단추가 받은 click 은 위에서 멈추므로, 단추 click 은 각 단추에서 처리한다 (지도 누르기로 새지 않게)
-  function paintPip() {
-    const big = pip.dataset.size === 'big';
-    pBig.innerHTML = big ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4v6H4M14 20v-6h6"/></svg>' : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10V4h6M20 14v6h-6"/></svg>';
-    pBig.setAttribute('aria-label', big ? '카메라 화면 작게' : '카메라 화면 크게');
-    const min = pip.dataset.size === 'min';
-    pip.hidden = min; pOpen.hidden = !min;
-  }
-  pBig.addEventListener('click', () => { pip.dataset.size = pip.dataset.size === 'big' ? 'small' : 'big'; paintPip(); });
-  cam.addEventListener('click', (e) => {
-    if (vplay.contains(e.target)) return;
-    if (cam.parentNode === pip) { pip.dataset.size = pip.dataset.size === 'big' ? 'small' : 'big'; paintPip(); }
-  });
-  pMin.addEventListener('click', () => { pip.dataset.size = 'min'; paintPip(); pOpen.focus({ preventScroll: true }); syncVideo(); });
-  pOpen.addEventListener('click', () => { pip.dataset.size = 'small'; paintPip(); syncVideo(); });
-  /** 카메라 화면 자리: 휴대폰(pipMq)이면 지도 위, 아니면 칸 안 */
-  function seat() {
+  pBig.addEventListener('click', () => { if (opts.onExpand) opts.onExpand(); });
+  pMin.addEventListener('click', () => { if (opts.onCollapse) opts.onCollapse(); });
+  cam.addEventListener('click', (e) => { if (!vplay.contains(e.target) && cam.parentNode === pip && opts.onExpand) opts.onExpand(); });
+  function dock(mode) {
     const m = opts.getMap && opts.getMap();
-    const usePip = !!(pipMq && pipMq.matches && m && m.stage);
-    box.classList.toggle('lf-pipped', usePip);
-    if (usePip) {
+    if (mode === 'pip' && m && m.stage) {
       if (cam.parentNode !== pip) pip.insertBefore(cam, pipBar);
-      if (pip.parentNode !== m.stage) m.stage.append(pip, pOpen);
-      paintPip();
+      if (pstep.parentNode !== pipBar) pipBar.insertBefore(pstep, pBig);
+      if (pip.parentNode !== m.stage) m.stage.appendChild(pip);
     } else {
       if (cam.parentNode !== camHome) camHome.appendChild(cam);
-      pip.remove(); pOpen.remove();
+      if (pstep.parentNode !== cam) cam.insertBefore(pstep, vplay);
+      pip.remove();
     }
+    box.classList.toggle('lf-pipped', mode === 'pip');
+    syncVideo();
   }
-  if (pipMq) pipMq.addEventListener('change', seat);
 
   // ───────────── 지도 위 그림: 지나온 길 · 청소차 · 이번 주행에서 판독한 곳 ─────────────
   let gTrail = null, pDone = null, pLeg = null, carEl = null;
   function mapParts() {
     const m = opts.getMap && opts.getMap();
     if (!m) return null;
-    if (pipMq && (pipMq.matches ? !pip.isConnected : cam.parentNode !== camHome)) seat();
     if (!gTrail || !gTrail.isConnected) {
       gTrail = svg('g', { class: 'lf-trail' });
       pDone = svg('path', { class: 'done', d: '' }); pLeg = svg('path', { class: 'leg', d: '' });
@@ -233,7 +215,7 @@ export function createLiveFeed(root, opts = {}) {
     return [pts[lo][0] + (pts[hi][0] - pts[lo][0]) * f, pts[lo][1] + (pts[hi][1] - pts[lo][1]) * f, lo];
   }
   async function build() {
-    const usable = (opts.recs || []).filter((r) => r.located && r.thumb && r.codes && r.codes.sgg === '11200');
+    const usable = (opts.recs || []).filter((r) => r.located && r.thumb && r.k === '신고당시' && r.codes && r.codes.sgg === '11200'); // 처리 결과 사진은 뺀다
     if (!usable.length) throw new Error('위치가 확인된 사진이 없습니다');
     const stops = usable.map((r) => ({ lat: r.lat, lng: r.lng, rank: 0, rec: r }));
     const [R, G] = await Promise.all([planRoute(stops), loadGraph()]);
@@ -353,7 +335,7 @@ export function createLiveFeed(root, opts = {}) {
   }
   function syncVideo() {
     const driving = S.phase === 'drive' || !S.cur;
-    const onScreen = visible && !docHidden && S.active && !(cam.parentNode === pip && pip.dataset.size === 'min');
+    const onScreen = visible && !docHidden && S.active;
     const want = driving && onScreen && (reduceMotion.matches ? userPlay : S.playing);
     vplay.hidden = !((reduceMotion.matches && driving && !userPlay) || (autoBlocked && driving));
     if (want) {
@@ -472,7 +454,7 @@ export function createLiveFeed(root, opts = {}) {
     card.appendChild(th);
     const body = el('div', 'lf-cb');
     const l1 = el('div', 'l1'); l1.appendChild(chip(r.key));
-    l1.append(` ${GRADES[r.key].plain} · 위험 ${r.risk}점`);
+    l1.append(` ${GRADES[r.key].plain}`);
     if (sent) l1.appendChild(el('span', 'lf-ok', '구청 도착'));
     body.appendChild(l1);
     body.appendChild(el('div', 'l2', `${clock(new Date())} · ${placeText(r)}`));
@@ -542,7 +524,6 @@ export function createLiveFeed(root, opts = {}) {
       place();
       fly(r, m, x, y);
     }
-    if (opts.onJudged) opts.onJudged(r);
   }
   /** 기록 카드 자리에서 지도 위 그 점까지 작은 점이 날아간다 (둘 다 화면에 보일 때만) */
   function fly(r, m, x, y) {
@@ -685,7 +666,7 @@ export function createLiveFeed(root, opts = {}) {
 
   // 화면 밖이거나 탭이 뒤에 있으면 멈춘다 (지도 칸이 보이면 계속 달린다)
   const shown = new Set();
-  const watched = [root, ...(opts.watch || [])].filter(Boolean);
+  const watched = [root, pip, ...(opts.watch || [])].filter(Boolean);
   if ('IntersectionObserver' in window) {
     visible = false;
     const io = new IntersectionObserver((ents) => {
@@ -701,7 +682,7 @@ export function createLiveFeed(root, opts = {}) {
   paintAll();
   const ready = build().then(() => {
     S.ready = true;
-    seat(); paintAll(); place();
+    paintAll(); place();
     sync();
   }).catch((e) => {
     out.replaceChildren(el('p', 'lf-load', `준비하지 못했습니다. (${String((e && e.message) || e)})`));
@@ -710,8 +691,9 @@ export function createLiveFeed(root, opts = {}) {
   return {
     ready,
     place,
-    /** 이 화면이 열려 있는지 (대시보드·QR 탭을 떠나면 false) */
+    /** 판독 화면이나 지도 위 작은 창이 보이는지 */
     setActive(v) { S.active = !!v; sync(); },
+    dock,
     /** 목록에서 고른 사진(위치 미상 포함)을 다섯 단계로 한 번 보여 주고 멈춘다 */
     inspect(r) {
       if (!S.ready || !r || !r.thumb) return;

@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="ko" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0B0F14">
+<meta name="color-scheme" content="dark light">
+<meta name="description" content="달빗 관제 대시보드: 성동구 지난 신고 사진의 AI 판정으로 우선 확인 지점, 작업 대기열, 강수 대응, 처리 현황을 한 화면에서 봅니다.">
+<title>달빗 관제 · 성동구</title>
+<link rel="icon" href="./icon.svg" type="image/svg+xml">
+<script>
+  // 저장한 화면 밝기를 그리기 전에 맞춘다 (깜빡임 방지)
+  try { var t = localStorage.getItem('dalbit.ops.theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch (e) {}
+</script>
+<link rel="preload" href="./fonts/PretendardVariable.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="./ops.css">
+</head>
+<body>
+<a class="skip" href="#o-main">본문으로 건너뛰기</a>
+
+<header class="o-top">
+  <a class="o-brand" href="./ops.html" aria-label="달빗 관제 · 성동구">
+    <img src="./icon.svg" alt="" width="26" height="26">
+    <b>달빗 관제</b><span class="o-sep" aria-hidden="true">·</span><span>성동구</span>
+  </a>
+  <span class="o-asof" id="o-asof">지난 신고 기준 —</span>
+  <span class="o-flex"></span>
+  <button type="button" class="o-pill" id="o-rainpill" data-lv="none" aria-label="강수 대응 보기">
+    <i aria-hidden="true"></i><span id="o-rainpill-t">강수 —</span>
+  </button>
+  <time class="o-clock" id="o-clock" aria-label="현재 시각">--:--:--</time>
+  <nav class="o-tools" aria-label="도구">
+    <a class="o-ibtn" href="./#home" aria-label="앱으로 돌아가기">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10.5 12 4l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z"/></svg>
+      <span>앱으로</span>
+    </a>
+    <button type="button" class="o-ibtn" id="o-theme" aria-label="밝은 화면으로 바꾸기">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg>
+      <span id="o-theme-t">밝게</span>
+    </button>
+    <button type="button" class="o-ibtn" id="o-full" aria-pressed="false" aria-label="전체 화면">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+      <span id="o-full-t">전체 화면</span>
+    </button>
+  </nav>
+</header>
+
+<div class="o-filter" role="group" aria-label="모든 칸에 적용하는 거르기">
+  <label class="o-f">
+    <span class="o-fk">동</span>
+    <select id="f-dong" class="o-sel"><option value="">성동구 전체</option></select>
+  </label>
+  <div class="o-f" role="group" aria-labelledby="f-gk">
+    <span class="o-fk" id="f-gk">등급</span>
+    <div class="o-gchips" id="f-grades"></div>
+  </div>
+  <div class="o-f" role="group" aria-labelledby="f-pk">
+    <span class="o-fk" id="f-pk">기간</span>
+    <div class="o-seg" id="f-preset"></div>
+    <span class="o-dates">
+      <input type="date" id="f-from" class="o-date" aria-label="시작일">
+      <span aria-hidden="true">~</span>
+      <input type="date" id="f-to" class="o-date" aria-label="종료일">
+    </span>
+  </div>
+  <button type="button" class="o-btn o-btn-q" id="f-reset">초기화</button>
+  <span class="o-fsum" id="f-sum" aria-live="polite"></span>
+</div>
+
+<main id="o-main" tabindex="-1">
+  <p class="o-msg" id="o-msg" hidden></p>
+
+  <section class="o-kpis" id="o-kpis" aria-label="핵심 지표"></section>
+
+  <div class="o-grid">
+    <section class="o-pn o-queue" aria-labelledby="q-h">
+      <div class="o-ph">
+        <h2 id="q-h">작업 대기열</h2>
+        <span class="o-phs" id="q-sub"></span>
+      </div>
+      <div class="o-qtools">
+        <input type="search" id="q-search" class="o-inp" placeholder="주소 검색" aria-label="주소 검색" autocomplete="off">
+        <label class="visually-hidden" for="q-sort">정렬</label>
+        <select id="q-sort" class="o-sel">
+          <option value="pri">우선순위</option>
+          <option value="grade">등급</option>
+          <option value="dong">동</option>
+          <option value="recent">최근 신고</option>
+          <option value="route">경로 순서</option>
+        </select>
+      </div>
+      <div class="o-seg o-qstat" id="q-stat" role="group" aria-label="처리 상태"></div>
+      <div class="o-qhead">
+        <label class="o-chk"><input type="checkbox" id="q-all"><span>전체 선택</span></label>
+        <span id="q-count" class="o-qcount"></span>
+      </div>
+      <ol class="o-qlist" id="q-list" aria-label="장소 목록"></ol>
+      <div class="o-bulk" id="q-bulk" role="group" aria-label="선택한 장소 처리">
+        <span class="o-bsel" id="q-bsel">선택 없음</span>
+        <label class="visually-hidden" for="q-car">담당 차량</label>
+        <select id="q-car" class="o-sel o-sel-s"></select>
+        <button type="button" class="o-btn" id="q-assign">배정</button>
+        <button type="button" class="o-btn o-btn-ok" id="q-done">완료 처리</button>
+        <button type="button" class="o-btn o-btn-q" id="q-wait">대기로</button>
+        <span class="o-bdiv" aria-hidden="true"></span>
+        <button type="button" class="o-btn o-btn-q" id="q-csv">CSV</button>
+        <button type="button" class="o-btn o-btn-q" id="q-print">작업지시서</button>
+      </div>
+    </section>
+
+    <section class="o-pn o-mapp" aria-labelledby="m-h">
+      <div class="o-ph o-mph">
+        <h2 id="m-h">지도</h2>
+        <div class="o-layers" id="m-layers" role="group" aria-label="지도 레이어"></div>
+      </div>
+      <div class="o-mapwrap">
+        <div id="o-map" class="o-map"></div>
+        <ul class="o-mleg" id="m-leg" aria-label="범례"></ul>
+      </div>
+    </section>
+
+    <div class="o-side">
+      <section class="o-pn o-sit" aria-label="상황">
+        <div class="o-tabs" role="tablist" aria-label="상황 칸">
+          <button type="button" role="tab" id="t-alert" aria-controls="p-alert" aria-selected="true">알림 <b class="o-badge" id="t-alert-n"></b></button>
+          <button type="button" role="tab" id="t-rain" aria-controls="p-rain" aria-selected="false" tabindex="-1">강수 대응</button>
+          <button type="button" role="tab" id="t-dong" aria-controls="p-dong" aria-selected="false" tabindex="-1">처리 현황</button>
+        </div>
+        <div class="o-tp" role="tabpanel" id="p-alert" aria-labelledby="t-alert" tabindex="0"></div>
+        <div class="o-tp" role="tabpanel" id="p-rain" aria-labelledby="t-rain" tabindex="0" hidden></div>
+        <div class="o-tp" role="tabpanel" id="p-dong" aria-labelledby="t-dong" tabindex="0" hidden></div>
+      </section>
+
+      <section class="o-pn o-cam" id="o-cam" aria-labelledby="c-h">
+        <div class="o-ph">
+          <button type="button" class="o-cambtn" id="c-tg" aria-expanded="false" aria-controls="c-body">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+            <h2 id="c-h">차량 카메라</h2>
+            <span class="o-demo">시연</span>
+          </button>
+          <span class="o-phs">4채널 · 녹화 영상</span>
+        </div>
+        <div class="o-cbody" id="c-body" hidden></div>
+      </section>
+    </div>
+  </div>
+
+  <section class="o-ana" aria-label="분석">
+    <section class="o-pn o-feed" aria-labelledby="fd-h">
+      <div class="o-ph"><h2 id="fd-h">최근 판정</h2><span class="o-phs" id="fd-sub"></span></div>
+      <ol class="o-strip" id="fd-list"></ol>
+    </section>
+    <div class="o-cards">
+      <section class="o-pn" aria-labelledby="mo-h">
+        <div class="o-ph"><h2 id="mo-h">월별 등급 구성</h2><span class="o-phs" id="mo-sub"></span></div>
+        <div class="o-pb" id="mo-body"></div>
+      </section>
+      <section class="o-pn" aria-labelledby="pr-h">
+        <div class="o-ph"><h2 id="pr-h">신고 전후 비교</h2><span class="o-phs" id="pr-sub"></span></div>
+        <div class="o-pb" id="pr-body"></div>
+      </section>
+      <section class="o-pn" aria-labelledby="un-h">
+        <div class="o-ph"><h2 id="un-h">판단 불가 사유</h2><span class="o-phs" id="un-sub"></span></div>
+        <div class="o-pb" id="un-body"></div>
+      </section>
+      <section class="o-pn" aria-labelledby="ai-h">
+        <div class="o-ph"><h2 id="ai-h">AI 성능</h2><span class="o-phs" id="ai-sub"></span></div>
+        <div class="o-pb" id="ai-body"></div>
+      </section>
+    </div>
+  </section>
+
+  <footer class="o-foot">
+    <span>자료: 성동구 간편신고 지도 공개 신고 사진 · 좌표 OpenStreetMap Nominatim · 강수 Open-Meteo 모델 예보</span>
+    <span>지난 신고 사진의 AI 판정 · 실시간 출동 정보 아님 · 작업 상태는 이 기기에만 저장</span>
+  </footer>
+</main>
+
+<aside class="o-drawer" id="o-drawer" role="dialog" aria-modal="false" aria-labelledby="d-title" hidden>
+  <div class="o-dh">
+    <div class="o-dt" id="d-head"><h2 id="d-title">장소</h2></div>
+    <button type="button" class="o-x" id="d-x" aria-label="닫기">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+    </button>
+  </div>
+  <div class="o-db" id="d-body"></div>
+</aside>
+
+<noscript><p class="o-msg">이 화면은 자바스크립트가 필요합니다.</p></noscript>
+<script type="module" src="./ops.js"></script>
+</body>
+</html>
