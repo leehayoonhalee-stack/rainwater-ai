@@ -4,7 +4,7 @@ export const ASSET_CACHE = 'dalbit-assets-v1';
 export const ASSETS = [
   { key: 'runtime', url: new URL('./vendor/ort-wasm-simd-threaded.wasm', import.meta.url).href, size: 11210254 },
   { key: 'det', url: new URL('./models/det_dyn.b64.txt', import.meta.url).href, size: 14298584, b64: true },
-  { key: 'cls', url: new URL('./models/cls.b64.txt', import.meta.url).href, size: 29078204, b64: true },
+  { key: 'cls', url: new URL('./models/cls.b64.txt', import.meta.url).href, size: 29078264, b64: true },
 ];
 export const TOTAL_BYTES = ASSETS.reduce((s, a) => s + a.size, 0);
 

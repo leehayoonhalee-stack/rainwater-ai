@@ -449,10 +449,12 @@ function renderAi(s, sd) {
     };
     rate('점검 필요 판정 일치율', h.predOk, h.pred, 'AI가 상·중·덮개로 본 사진 중 팀도 그렇게 본 비율', `${num(over)}장 과다 판정`);
     rate('전체 등급 일치율', h.same, h.n, '상·중·하·덮개·판단 불가 5등급이 팀 판정과 같은 비율');
+    const jg = sd.items.filter((it) => it.hg && it.hg !== 'unknown');
+    if (jg.length) rate('판단 가능한 사진의 등급 일치율', jg.filter((it) => it.hg === it.key).length, jg.length, '팀이 판단 불가로 본 사진을 뺀 나머지에서 5등급이 같은 비율');
     hoverRows(rates, [...rates.children], (d) => d._t);
   }
   const kv = (box, rows) => { box.replaceChildren(); for (const [k, v] of rows) { const d = el('div'); d.append(el('dt', '', k), el('dd', '', v)); box.appendChild(d); } };
-  kv($('#ai-items'), [['학습 사진', '959장'], ['시험 사진', `${num(h.n || 107)}장`], ['비교 기준', '팀 육안 판정'], ['사진 종류', '시민 신고 사진'], ['판단 불가', '어둡거나 흐리면 보류']]);
+  kv($('#ai-items'), [['현재 모델', '7차 · 2026-12-21 학습'], ['학습 사진', '959장 (학습 823 · 검증 136)'], ['학습용 정답', 'Gemini가 매긴 등급'], ['시험 사진', `${num(h.n || 107)}장`], ['비교 기준', '팀 육안 판정'], ['사진 종류', '시민 신고 사진'], ['판단 불가', '어둡거나 흐리면 보류']]);
   const tbl = $('#ai-items').closest('section');
   if (tbl && !tbl.querySelector('.ai-limits')) {
     const lim = el('div', 'ai-limits');
@@ -469,7 +471,67 @@ function renderAi(s, sd) {
     const cf = confusing(sd, h);
     if (cf) tbl.insertBefore(cf, tech || null);
   }
-  kv($('#ai-tech'), [['모델 구조', 'YOLO11 (AGPL-3.0)'], ['브라우저 실행', 'ONNX Runtime Web'], ['사진 전송', '없음 · 기기 안에서 판정'], ['학습 장비', 'RTX 3060 Ti 1장']]);
+  renderTrainHistory();
+  kv($('#ai-tech'), [['모델 구조', 'YOLO11s-cls (AGPL-3.0)'], ['입력 크기', '384 × 384'], ['학습 반복', '40회 · 묶음 16장'], ['모델 고르기', '검증 136장 점수 (시험 사진 미사용)'], ['브라우저 실행', 'ONNX Runtime Web'], ['사진 전송', '없음 · 기기 안에서 판정'], ['학습 장비', 'RTX 3060 Ti 1장']]);
+}
+
+// ───────────── 학습 단계: 등급 분류 모델을 학습할 때마다 시험 사진 107장에서 잰 값 (학습 기록 파일에서 옮겨 적은 고정값) ─────────────
+// [맞은 수, 전체]. null = 그 학습에서는 같은 기준으로 잰 값이 없다.
+const TRAIN_HIST = [
+  { n: 1, d: '12-17', what: '차량 시점 사진 959장 · 5등급', how: '시험 사진을 보고 모델을 골라 점수가 실제보다 높게 나옴. 참고용',
+    all: [66, 107], jg: [65, 91], rec: [42, 54], prec: [42, 52], bin: [85, 107], flag: 'ref' },
+  { n: 2, d: '12-17', what: '신고 사진 287장 · 5등급 · 5번 나눠 학습', how: '시험 사진이 달라(273장) 아래 숫자와 비교할 수 없음. 그 273장에서는 5등급 78.0%, 점검 필요 발견 84.5%',
+    all: null, jg: null, rec: null, prec: null, bin: null, flag: 'ref' },
+  { n: 3, d: '12-17', what: '차량 시점 959장 · 5등급 · 시험 사진과 분리', how: '학습 사진의 일부로만 모델을 고름. 12월 21일까지 사이트에 쓴 모델',
+    all: [59, 107], jg: [55, 91], rec: [32, 54], prec: [32, 42], bin: [75, 107] },
+  { n: 4, d: '12-18', what: '상·중·하 3등급으로 줄여 학습', how: '덮개는 상으로 합치고 판단 불가 16장은 뺌. 3등급 기준이라 5등급 칸은 비움. 3등급 일치 60/91 (65.9%)',
+    all: null, jg: null, rec: [39, 54], prec: [39, 40], bin: [75, 91], flag: 'ref' },
+  { n: 5, d: '12-21', what: '학습 방법 손질 · 정답은 그대로', how: '학습 설정을 바꿔 여러 번 학습하고 검증 점수로 고름',
+    all: [62, 107], jg: [57, 91], rec: [33, 54], prec: [33, 39], bin: [80, 107] },
+  { n: 6, d: '12-21', what: '정답을 GPT(Codex)·Claude로 다시 매김', how: '959장 전부 다시 판정. 점검 필요 발견이 가장 높았던 학습',
+    all: [64, 107], jg: [56, 91], rec: [35, 54], prec: [35, 39], bin: [84, 107] },
+  { n: 7, d: '12-21', what: '정답을 Gemini로 다시 매김', how: '959장 전부 다시 판정. 지금 사이트에 쓰는 모델',
+    all: [67, 107], jg: [62, 91], rec: [33, 54], prec: [33, 39], bin: [80, 107], flag: 'now' },
+];
+const TRAIN_COLS = [['all', '5등급 일치'], ['jg', '판단 가능 사진의 5등급'], ['rec', '점검 필요 발견'], ['prec', '점검 필요 판정 일치'], ['bin', '필요·불필요 구분']];
+function renderTrainHistory() {
+  const grid = document.querySelector('#rp-ai .ai-grid');
+  if (!grid || grid.querySelector('.ai-hist')) return;
+  const sec = el('section', 'card ai-hist'); sec.setAttribute('aria-labelledby', 'h-ai-hist');
+  const h2 = el('h2', 't-card', '학습 단계 · 1차부터 7차까지'); h2.id = 'h-ai-hist'; sec.appendChild(h2);
+  sec.appendChild(el('p', 'ai-hist-lead', '등급 분류 모델을 지금까지 7번 학습했습니다. 숫자는 시험 사진 107장에서 팀 육안 판정과 비교한 값이고, 비율 아래 작은 숫자는 맞은 장수와 전체 장수입니다.'));
+  const wrap = el('div', 'ai-hist-wrap'); wrap.tabIndex = 0; wrap.setAttribute('role', 'region'); wrap.setAttribute('aria-labelledby', 'h-ai-hist');
+  const tb = el('table', 'ai-hist-t');
+  const hr = el('tr'); for (const t of ['학습', '바꾼 것', ...TRAIN_COLS.map((c) => c[1])]) { const th = el('th', '', t); th.scope = 'col'; hr.appendChild(th); }
+  const th0 = el('thead'); th0.appendChild(hr); tb.appendChild(th0);
+  const bd = el('tbody');
+  const base = TRAIN_HIST.find((r) => r.n === 3);
+  for (const r of TRAIN_HIST) {
+    const tr = el('tr', r.flag === 'now' ? 'now' : (r.flag === 'ref' ? 'ref' : ''));
+    const th = el('th', '', `${r.n}차`); th.scope = 'row'; th.appendChild(el('small', '', r.d + (r.flag === 'now' ? ' · 현재' : ''))); tr.appendChild(th);
+    const td = el('td', 'what'); td.appendChild(el('b', '', r.what)); td.appendChild(el('small', '', r.how)); tr.appendChild(td);
+    for (const [k] of TRAIN_COLS) {
+      const v = r[k]; const c = el('td', 'num');
+      if (!v) c.appendChild(el('span', 'na', '–'));
+      else {
+        c.appendChild(el('b', '', pct1(v[0], v[1]) + '%')); c.appendChild(el('small', '', `${v[0]}/${v[1]}`));
+        if (!r.flag || r.flag === 'now') { const b0 = base[k]; if (r.n > 3 && b0 && b0[1] === v[1]) { const dlt = v[0] - b0[0]; c.appendChild(el('small', 'dl ' + (dlt > 0 ? 'up' : dlt < 0 ? 'dn' : ''), dlt === 0 ? '3차와 같음' : `3차보다 ${dlt > 0 ? '+' : '−'}${Math.abs(dlt)}장`)); } }
+      }
+      tr.appendChild(c);
+    }
+    bd.appendChild(tr);
+  }
+  tb.appendChild(bd); wrap.appendChild(tb); sec.appendChild(wrap);
+  const ul = el('ul', 'rp-notes');
+  for (const t of [
+    '3차부터 7차까지는 사이트와 같은 판정 과정으로 잰 값이라 서로 비교할 수 있습니다. 1차·2차·4차는 조건이 달라 참고용입니다.',
+    '3차 → 7차: 5등급 일치 59장 → 67장, 판단 가능한 사진의 5등급 55장 → 62장, 점검 필요 발견 32장 → 33장, 필요·불필요 구분 75장 → 80장.',
+    '점검 필요 발견은 6차(35장)가 7차(33장)보다 높습니다. 7차는 등급을 정확히 맞히는 쪽이 좋아진 모델입니다.',
+    '5차·6차·7차는 같은 시험 사진 107장으로 차례로 확인했습니다. 여러 번 본 뒤 고른 결과라 새 사진에서는 이보다 낮게 나올 수 있습니다.',
+    '3차부터는 시험 사진 107장과 같은 신고의 사진을 학습에 넣지 않았고, 모델을 고를 때도 쓰지 않았습니다. 학습용 정답은 사람이 아니라 AI가 매긴 등급입니다.',
+  ]) ul.appendChild(el('li', '', t));
+  sec.appendChild(ul);
+  grid.appendChild(sec);
 }
 
 /** AI가 헷갈리기 쉬운 경우: 시험 사진 중 팀 육안 판정과 AI 등급이 실제로 엇갈린 사진(공개 사진이 있는 것)에서 유형별로 한 장씩.

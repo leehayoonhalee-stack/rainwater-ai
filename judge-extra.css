@@ -274,3 +274,22 @@
 .ai-miss { margin-top: var(--sp-2); font: var(--t-sub); color: var(--text-2); }
 .ai-miss b { color: var(--danger-t); font-variant-numeric: tabular-nums; }
 .ai-limits { margin-top: var(--sp-4); padding-top: var(--sp-3); border-top: 1px solid var(--divider); }
+
+/* 리포트 · AI 성능 · 학습 단계 표 */
+.ai-hist { grid-column: 1 / -1; }
+.ai-hist h2 { margin-bottom: var(--sp-2); }
+.ai-hist-lead { font: var(--t-sub); color: var(--text-2); margin-bottom: var(--sp-3); }
+.ai-hist-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; margin: 0 calc(var(--sp-3) * -1) var(--sp-3); padding: 0 var(--sp-3); }
+.ai-hist-t { width: 100%; min-width: 760px; border-collapse: collapse; font: var(--t-sub); font-variant-numeric: tabular-nums; }
+.ai-hist-t th, .ai-hist-t td { padding: 10px 8px; border-top: 1px solid var(--divider); text-align: left; vertical-align: top; }
+.ai-hist-t thead th { border-top: 0; color: var(--text-2); font-weight: var(--fw-medium); white-space: nowrap; }
+.ai-hist-t tbody th { white-space: nowrap; font-weight: var(--fw-bold); color: var(--text); }
+.ai-hist-t small { display: block; margin-top: 2px; font-weight: var(--fw-medium); color: var(--text-3); line-height: 1.45; }
+.ai-hist-t td.what { min-width: 220px; }
+.ai-hist-t td.what b { font-weight: var(--fw-semibold); color: var(--text); }
+.ai-hist-t td.num { white-space: nowrap; }
+.ai-hist-t td.num b { font-weight: var(--fw-bold); color: var(--text); }
+.ai-hist-t .na { color: var(--text-3); }
+.ai-hist-t tr.ref td.num b, .ai-hist-t tr.ref th { color: var(--text-3); }
+.ai-hist-t tr.now { background: var(--surface-2); }
+.ai-hist-t small.dl.up { color: var(--text-2); font-weight: var(--fw-semibold); }
