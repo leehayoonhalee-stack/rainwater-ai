@@ -1,0 +1,94 @@
+/* 1분 둘러보기 (tour.js): 실제 화면 위 강조 상자 · 포인터 · 설명 말풍선 · 조작 막대.
+   홈·예상 대시보드·관제 대시보드(어두운 화면) 어디서나 같은 모양이라 색을 여기서 정한다.
+   --wt-k: 화면을 축소해 보여 주는 쪽(휴대폰의 관제 대시보드 등)에서 둘러보기를 제 크기로 되돌리는 배율 (tour.js fit) */
+.wt-on { scroll-behavior: auto; }
+.wt-ui { box-sizing: border-box; font-family: "Pretendard Variable", "Pretendard", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", system-ui, sans-serif; }
+/* 둘러보기 동안 앱은 눌리지 않는다 (누르면 일시정지) */
+.wt-blk { position: fixed; inset: 0; z-index: 2147482990; background: transparent; }
+/* 강조 상자가 없는 동안(화면이 바뀌는 사이)은 화면 전체를 같은 어둡기로 덮는다 */
+.wt-dim { position: fixed; inset: 0; z-index: 2147482991; pointer-events: none; background: rgba(7, 12, 22, .44); opacity: 0; transition: opacity .2s ease; }
+.wt-dim.on { opacity: 1; }
+/* 스포트라이트: 대상 둘레 테두리 + 바깥을 어둡게. 옮겨 다니지 않고 사라졌다가(0.2초) 새 대상에서 살짝 커지며 나타난다(0.25초) */
+.wt-ring {
+  position: fixed; left: 0; top: 0; width: 0; height: 0; z-index: 2147482992; pointer-events: none;
+  border-radius: calc(14px * var(--wt-k, 1));
+  box-shadow: 0 0 0 calc(3px * var(--wt-k, 1)) #3D8BFF, 0 0 0 calc(8px * var(--wt-k, 1)) rgba(61, 139, 255, .28), 0 0 0 200vmax rgba(7, 12, 22, .44);
+  transform-origin: 50% 50%;
+  transition: opacity .25s ease-out, transform .25s ease-out;
+}
+.wt-ring.off { opacity: 0; transform: scale(.96); transition-duration: .2s; }
+/* 어두운 화면(관제 대시보드)은 더 어둡게 덮어야 대상이 드러난다 */
+[data-theme="dark"] .wt-ring { box-shadow: 0 0 0 calc(3px * var(--wt-k, 1)) #5CA0FF, 0 0 0 calc(8px * var(--wt-k, 1)) rgba(92, 160, 255, .3), 0 0 0 200vmax rgba(0, 0, 0, .62); }
+[data-theme="dark"] .wt-dim { background: rgba(0, 0, 0, .62); }
+/* 포인터: 바깥(.wt-fing)은 위치만, 안쪽(.wt-p)만 눌린다 → 누를 때 자리가 흔들리지 않는다.
+   컴퓨터는 화살표(끝이 가리키는 점), 휴대폰·터치는 손가락 점 */
+.wt-fing { position: fixed; left: 0; top: 0; width: 0; height: 0; z-index: 2147482996; pointer-events: none; opacity: 0; transition: opacity .25s; }
+.wt-fing.show { opacity: 1; }
+.wt-p { position: absolute; display: block; transform: scale(var(--wt-k, 1)); transition: transform .1s ease-out; }
+.wt-fing.arrow .wt-p { left: -3px; top: -2px; width: 24px; height: 32px; transform-origin: 3px 2px; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .4)); }
+.wt-fing.arrow svg { display: block; width: 24px; height: 32px; fill: #FFFFFF; stroke: #111A26; stroke-width: 1.6; stroke-linejoin: round; }
+.wt-fing.touch .wt-p {
+  left: -22px; top: -22px; width: 44px; height: 44px; transform-origin: 50% 50%;
+  border-radius: 50%; background: rgba(255, 255, 255, .6); border: 3px solid #FFFFFF; box-sizing: border-box;
+  box-shadow: 0 0 0 2px #1764D8, 0 6px 18px rgba(0, 0, 0, .35);
+}
+.wt-fing.touch svg { display: none; }
+.wt-fing.touch .wt-p::after { content: ""; position: absolute; inset: 8px; border-radius: 50%; background: #1764D8; }
+.wt-fing.down .wt-p { transform: scale(calc(.86 * var(--wt-k, 1))); }
+.wt-rip {
+  position: fixed; width: calc(44px * var(--wt-k, 1)); height: calc(44px * var(--wt-k, 1)); margin: calc(-22px * var(--wt-k, 1)) 0 0 calc(-22px * var(--wt-k, 1));
+  z-index: 2147482995; pointer-events: none;
+  border-radius: 50%; border: calc(3px * var(--wt-k, 1)) solid #3D8BFF; animation: wt-rip .5s ease-out forwards;
+}
+@keyframes wt-rip { from { transform: scale(.4); opacity: .95; } to { transform: scale(2.3); opacity: 0; } }
+/* 설명 말풍선: 글만. 대상 옆(아래·위·오른쪽·왼쪽)에 꼬리를 달고 생긴다. 자리를 옮길 때는 사라졌다가(0.15초) 새 자리에서 나타난다(0.25초) */
+.wt-cap {
+  position: fixed; left: 0; top: 0; z-index: 2147482994; pointer-events: none;
+  width: max-content; max-width: min(calc(300px * var(--wt-k, 1)), calc(100vw - 20px * var(--wt-k, 1)));
+  padding: calc(10px * var(--wt-k, 1)) calc(14px * var(--wt-k, 1)); border-radius: calc(12px * var(--wt-k, 1));
+  background: #FFFFFF; color: #111A26;
+  box-shadow: 0 0 0 1px rgba(17, 26, 38, .08), 0 10px 26px rgba(0, 0, 0, .3);
+  opacity: 0; transition: opacity .15s ease;
+}
+.wt-cap.show { opacity: 1; transition-duration: .25s; }
+.wt-tail { position: absolute; width: calc(12px * var(--wt-k, 1)); height: calc(12px * var(--wt-k, 1)); background: #FFFFFF; transform: rotate(45deg); }
+.wt-cap[data-side="none"] .wt-tail { display: none; }
+.wt-cap[data-side="below"] .wt-tail { top: calc(-6px * var(--wt-k, 1)); left: calc(var(--tx, 50%) - 6px * var(--wt-k, 1)); box-shadow: -1px -1px 0 rgba(17, 26, 38, .08); }
+.wt-cap[data-side="above"] .wt-tail { bottom: calc(-6px * var(--wt-k, 1)); left: calc(var(--tx, 50%) - 6px * var(--wt-k, 1)); box-shadow: 1px 1px 0 rgba(17, 26, 38, .08); }
+.wt-cap[data-side="right"] .wt-tail { left: calc(-6px * var(--wt-k, 1)); top: calc(var(--ty, 50%) - 6px * var(--wt-k, 1)); box-shadow: -1px 1px 0 rgba(17, 26, 38, .08); }
+.wt-cap[data-side="left"] .wt-tail { right: calc(-6px * var(--wt-k, 1)); top: calc(var(--ty, 50%) - 6px * var(--wt-k, 1)); box-shadow: 1px -1px 0 rgba(17, 26, 38, .08); }
+.wt-txt { position: relative; margin: 0; font-family: inherit; font-size: calc(15px * var(--wt-k, 1)); line-height: calc(22px * var(--wt-k, 1)); font-weight: 700; letter-spacing: -.01em; word-break: keep-all; color: #111A26; }
+.wt-txt b { font-weight: 800; color: #1764D8; }
+/* 조작 막대: 화면 아래 가운데(휴대폰은 아래 탭 막대 바로 위)에 늘 같은 자리. 둥근 반투명 막대, 단추 44px */
+.wt-bar {
+  position: fixed; left: 50%; bottom: var(--wt-bb, 18px); z-index: 2147482997;
+  display: flex; align-items: center; gap: 2px; padding: 4px 6px 4px 14px; border-radius: 999px;
+  background: rgba(17, 26, 38, .86); color: #FFFFFF; -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .35);
+  transform: translateX(-50%) scale(var(--wt-k, 1)); transform-origin: 50% 100%;
+  opacity: 0; transition: opacity .25s;
+}
+.wt-bar.show { opacity: 1; }
+.wt-ct { flex: none; min-width: 3.2em; font-size: 13px; line-height: 16px; font-weight: 700; color: #C9D3E0; font-variant-numeric: tabular-nums; }
+.wt-prog { flex: none; display: flex; gap: 2px; width: 120px; margin-right: 6px; }
+.wt-seg { flex: 1; height: 3px; border-radius: 2px; background: rgba(255, 255, 255, .22); overflow: hidden; }
+.wt-seg i { display: block; height: 100%; width: 0; background: #7FB2FF; }
+.wt-b {
+  flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 4px; width: 44px; height: 44px; padding: 0;
+  border: 0; border-radius: 50%; background: none; color: #FFFFFF; font-family: inherit; font-size: 14px; font-weight: 700; cursor: pointer;
+}
+.wt-b:hover { background: rgba(255, 255, 255, .12); }
+.wt-b span { display: none; }
+.wt-b.lbl { width: auto; padding: 0 16px; border-radius: 999px; background: #1764D8; }
+.wt-b.lbl span { display: inline; }
+.wt-b svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.wt-b svg:empty { display: none; }
+.wt-b svg .f { fill: currentColor; stroke: none; }
+.wt-b:disabled { opacity: .35; cursor: default; background: none; }
+.wt-b[hidden] { display: none; }
+.wt-b:focus-visible { outline: none; box-shadow: 0 0 0 2px #FFFFFF; }
+.wt-narrow .wt-prog { width: 64px; } .wt-narrow .wt-bar { padding-left: 10px; } /* 휴대폰 (실제 화면 폭 기준, tour.js fit) */
+@media (prefers-reduced-motion: reduce) {
+  .wt-ring, .wt-dim, .wt-fing, .wt-p, .wt-cap, .wt-bar { transition: none !important; }
+  .wt-rip { animation-duration: .01s; }
+}

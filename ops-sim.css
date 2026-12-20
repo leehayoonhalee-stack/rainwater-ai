@@ -1,0 +1,170 @@
+/* 관제 대시보드 · 가상 운행 (ops-sim.js 가 붙인다). html.o-sim 일 때만 실제 화면 일부를 감추고 가상 운행 화면을 겹친다 */
+
+/* ── 단추 ── */
+.sim-ctl { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.sim-go { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.sim-gi { display: inline-block; width: 10px; height: 10px; flex: none; }
+.sim-gi.play { width: 0; height: 0; border-style: solid; border-width: 5px 0 5px 9px; border-color: transparent transparent transparent currentColor; }
+.sim-gi.stop { background: currentColor; border-radius: 2px; }
+.sim-go.on { border-color: var(--mid); color: var(--warn-tx); }
+.sim-spd button { min-height: 32px; padding: 0 9px; font-size: 13px; font-weight: 700; }
+.sim-spd[hidden] { display: none !important; }
+
+/* ── 가상 운행 동안 실제 화면에서 감추는 것 (지우지 않는다: 끝내면 그대로 돌아온다) ── */
+html.o-sim #o-work { position: relative; }
+html.o-sim #o-kpis { visibility: hidden; }
+html.o-sim #q-list, html.o-sim .o-qtools, html.o-sim .o-qfilters, html.o-sim .o-qhead, html.o-sim #q-bulk, html.o-sim #q-cond,
+html.o-sim #q-export, html.o-sim #q-sub { display: none !important; }
+html.o-sim .o-mph .o-mmode, html.o-sim #m-car, html.o-sim .o-mset, html.o-sim #m-leg, html.o-sim #m-cmp, html.o-sim .o-rchip2, html.o-sim #m-note { display: none !important; }
+html.o-sim .rm-marks, html.o-sim .rm-legend, html.o-sim .rm-clu, html.o-sim .rm-dots, html.o-sim .rm-hl, html.o-sim .rm-hi, html.o-sim .rm-extra > :not(.sim-g) { display: none !important; }
+
+/* ── 지표 (실제 지표 자리에 겹친다) ── */
+.sim-kpis { position: absolute; z-index: 2; margin: 0; }
+.sim-kpis .o-kpi { cursor: default; border-style: dashed; border-color: var(--ln2); }
+.sim-kpis .o-kpi:hover { background: var(--pn); border-color: var(--ln2); }
+.sim-kpis .k { font-size: 13px; }
+.sim-k-done .v { color: var(--ok-tx); }
+.sim-k-clk .v { font-variant-numeric: tabular-nums; }
+
+/* ── 목록 ── */
+.sim-lnote { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 0; padding: 8px 14px; border-bottom: 1px solid var(--ln); color: var(--tx2); font-size: 13px; font-weight: 600; }
+.sim-mode { display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px; border-radius: 999px; background: var(--warn-soft); color: var(--warn-tx); border: 1px dashed var(--mid); font-size: 12px; font-weight: 750; white-space: nowrap; }
+.sim-mode::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--mid); }
+.sim-row { grid-template-columns: minmax(0, 1fr); }
+.sim-row .o-qmain { cursor: default; padding-left: 14px; }
+.sim-st { font-size: 12px; }
+.sim-st.st-new { background: var(--acc-soft); border-color: transparent; color: var(--acc-tx); }
+.sim-st.st-go { background: var(--pn2); color: var(--tx); }
+.sim-st.st-work { background: var(--warn-soft); border-color: transparent; color: var(--warn-tx); }
+.sim-st.st-done { background: var(--ok-soft); border-color: transparent; color: var(--ok-tx); }
+.sim-row.s-done .o-qt b { color: var(--tx2); font-weight: 600; }
+.sim-in { animation: sim-in .5s ease-out; }
+@keyframes sim-in { from { background: var(--acc-soft); } to { background: transparent; } }
+.sim-list .o-empty { padding: 16px 14px; color: var(--tx3); font-size: 13px; }
+
+/* ── 지도 위 판 ── */
+.sim-layer { position: absolute; inset: 0; z-index: 2; pointer-events: none; overflow: hidden; }
+.sim-layer > div { position: absolute; inset: 0; }
+.sim-pm, .sim-tr { position: absolute; left: 0; top: 0; width: 0; height: 0; }
+.sim-pm[hidden], .sim-tr[hidden] { display: none; }
+.sim-pm.g-high { --c: var(--hi); } .sim-pm.g-mid { --c: var(--mid); } .sim-pm.g-capped { --c: var(--cap); } .sim-pm.g-low { --c: var(--low); } .sim-pm.g-unknown { --c: var(--unk); }
+.sim-pm i {
+  position: absolute; left: 0; top: 0; width: 12px; height: 12px; transform: translate(-50%, -50%); border-radius: 50%;
+  background: var(--c); box-shadow: 0 0 0 2px var(--rm-halo); display: flex; align-items: center; justify-content: center;
+  font-style: normal; font-size: 12px; font-weight: 800; line-height: 1; color: var(--on-grade);
+}
+.sim-pm[data-s="go"] i { box-shadow: 0 0 0 2px var(--rm-halo), 0 0 0 4px var(--tone, var(--acc)); }
+.sim-pm[data-s="work"] i { box-shadow: 0 0 0 2px var(--rm-halo), 0 0 0 4px var(--tone, var(--mid)); animation: sim-work 1s ease-in-out infinite alternate; }
+.sim-pm[data-s="done"] i { width: 18px; height: 18px; background: var(--ok); color: #06231A; box-shadow: 0 0 0 2px var(--rm-halo); }
+.sim-pm[data-tone="c1"], .sim-tr.c1, .sim-lcar-i.c1 { --tone: #2F7DE1; }
+.sim-pm[data-tone="c2"], .sim-tr.c2, .sim-lcar-i.c2 { --tone: #14A39A; }
+.sim-pm[data-tone="c3"], .sim-tr.c3, .sim-lcar-i.c3 { --tone: #C78A00; }
+.sim-pm.pop::after {
+  content: ""; position: absolute; left: 0; top: 0; width: 12px; height: 12px; border-radius: 50%; transform: translate(-50%, -50%);
+  border: 2px solid var(--c); animation: sim-pop 0.8s ease-out 2;
+}
+@keyframes sim-pop { from { transform: translate(-50%, -50%) scale(1); opacity: 1; } to { transform: translate(-50%, -50%) scale(3.2); opacity: 0; } }
+@keyframes sim-work { to { box-shadow: 0 0 0 2px var(--rm-halo), 0 0 0 7px color-mix(in srgb, var(--tone, var(--mid)) 45%, transparent); } }
+/* 차량: 번호가 보이는 작은 표 (트럭 그림 + 번호) */
+.sim-tri {
+  position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); display: inline-flex; align-items: center; gap: 3px;
+  height: 24px; padding: 0 7px 0 5px; border-radius: 7px; background: var(--tone); color: #0B1119;
+  box-shadow: 0 0 0 2px var(--rm-halo), 0 3px 8px rgba(0, 0, 0, .35); font-size: 13px; font-weight: 800; line-height: 1; white-space: nowrap;
+}
+.sim-tri svg { width: 16px; height: 16px; fill: #0B1119; stroke: none; }
+.sim-tri svg circle { fill: var(--tone); stroke: #0B1119; stroke-width: 1.6; }
+.sim-cars { z-index: 1; }
+/* 서울·전국 화면: 장소·차량을 작은 점으로 */
+.sim-layer.far .sim-pm i { width: 6px; height: 6px; font-size: 0; box-shadow: 0 0 0 1.5px var(--rm-halo); animation: none; }
+.sim-layer.far .sim-pm[data-s="done"] i { width: 6px; height: 6px; }
+.sim-layer.far .sim-pm.pop::after { display: none; }
+.sim-layer.far .sim-tri { width: 10px; height: 10px; padding: 0; gap: 0; border-radius: 50%; font-size: 0; box-shadow: 0 0 0 2px var(--rm-halo); }
+.sim-layer.far .sim-tri svg, .sim-layer.far .sim-tri span { display: none; }
+
+/* 지도 선: 지나온 길(실선) · 가는 길(점선) */
+.sim-g path { fill: none; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; pointer-events: none; }
+.sim-g .trail { stroke-width: 3px; opacity: .55; }
+.sim-g .leg { stroke-width: 3px; stroke-dasharray: 2 6; }
+.sim-g .c1 { stroke: #2F7DE1; } .sim-g .c2 { stroke: #14A39A; } .sim-g .c3 { stroke: #C78A00; }
+
+/* 왼쪽 위: 모드 칩 + 범례 */
+.sim-tl { position: absolute; left: 10px; top: 10px; z-index: 3; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; max-width: calc(100% - 20px); pointer-events: none; }
+.sim-chip {
+  display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; max-width: 100%; padding: 5px 10px 5px 6px; border-radius: 999px;
+  background: color-mix(in srgb, var(--pn) 94%, transparent); border: 1px solid var(--ln2); box-shadow: var(--shadow);
+  font-size: 13px; font-weight: 700; color: var(--tx); font-variant-numeric: tabular-nums;
+}
+.sim-chip.end { border-radius: var(--r); border-color: var(--ok); }
+.sim-ct { min-width: 0; overflow-wrap: anywhere; }
+.sim-leg {
+  display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 0; padding: 4px 10px; list-style: none; border-radius: var(--r);
+  background: color-mix(in srgb, var(--pn) 92%, transparent); border: 1px solid var(--ln); font-size: 12px; font-weight: 600; color: var(--tx2);
+}
+.sim-leg li { display: flex; align-items: center; gap: 5px; }
+.sim-lnew { width: 10px; height: 10px; border-radius: 50%; background: var(--hi); box-shadow: 0 0 0 2px var(--acc-soft); }
+.sim-ldone { display: inline-flex; align-items: center; justify-content: center; width: 17px; height: 17px; border-radius: 50%; background: var(--ok); color: #06231A; font-size: 12px; font-weight: 800; font-style: normal; }
+.sim-lcar-i { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 5px; background: var(--tone); color: #0B1119; font-size: 12px; font-weight: 800; font-style: normal; }
+
+/* 아래 왼쪽: 소식 (새 신고 · 청소 완료) */
+.sim-feed { position: absolute; left: 10px; bottom: 30px; z-index: 3; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; max-width: min(420px, calc(100% - 20px)); pointer-events: none; }
+.sim-fi {
+  display: flex; align-items: center; gap: 6px; max-width: 100%; padding: 6px 10px; border-radius: var(--r);
+  background: color-mix(in srgb, var(--pn) 95%, transparent); border: 1px solid var(--ln2); box-shadow: var(--shadow);
+  font-size: 13px; font-weight: 650; color: var(--tx); animation: sim-fi .25s ease-out;
+}
+.sim-fi.k-done { border-color: color-mix(in srgb, var(--ok) 60%, var(--ln)); }
+.sim-fi.k-new { border-color: color-mix(in srgb, var(--acc) 60%, var(--ln)); }
+.sim-fi.k-end { border-color: var(--ok); font-weight: 750; }
+.sim-fi.k-dz { border-color: var(--hi); color: var(--dz-tx); }
+.sim-fic { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 17px; height: 17px; border-radius: 50%; background: var(--ok); color: #06231A; font-size: 12px; font-weight: 800; font-style: normal; }
+.sim-fic.n { width: 9px; height: 9px; background: var(--acc); }
+@keyframes sim-fi { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.sim-flash { position: absolute; left: 10px; bottom: 30px; z-index: 4; padding: 6px 10px; border-radius: var(--r); background: var(--pn); border: 1px solid var(--ln2); font-size: 13px; font-weight: 650; }
+.sim-flash.t-dz { border-color: var(--hi); color: var(--dz-tx); }
+
+@media (max-width: 767px) {
+  .sim-k-car { display: none !important; }
+  .sim-kx { display: none; }
+  .sim-feed { bottom: 12px; }
+  .sim-spd button { min-height: 40px; padding: 0 10px; }
+  .sim-go { min-height: 40px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sim-pm.pop::after { display: none; }
+  .sim-pm[data-s="work"] i, .sim-fi, .sim-in { animation: none; }
+}
+
+/* ── 방금 들어온 신고 카드 (사진 → AI 판정 중… → 저장된 판정 등급) · 판정 기록 ── */
+.sim-now { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 12px; align-items: center; margin: 10px 12px 4px; padding: 10px; border: 1px solid var(--acc); border-radius: var(--r); background: color-mix(in srgb, var(--acc) 7%, var(--pn)); }
+.sim-now[hidden] { display: none; }
+.sim-nph { position: relative; width: 92px; border-radius: var(--r-sm); overflow: hidden; }
+.sim-nph .pf { border-radius: var(--r-sm); }
+.sim-nph.judging .pf-bx { opacity: 0; }
+.sim-nph .pf-bx { transition: opacity .25s; }
+.sim-scan { position: absolute; inset: 0; pointer-events: none; opacity: 0; }
+.sim-nph.judging .sim-scan { opacity: 1; background: linear-gradient(180deg, transparent 0 40%, rgba(99, 170, 255, .55) 48%, rgba(99, 170, 255, .9) 50%, rgba(99, 170, 255, .55) 52%, transparent 60% 100%); background-size: 100% 220%; animation: sim-scan .7s linear infinite; box-shadow: inset 0 0 0 2px var(--acc); }
+@keyframes sim-scan { from { background-position: 0 100%; } to { background-position: 0 0; } }
+.sim-nt { min-width: 0; display: grid; gap: 2px; }
+.sim-nk { color: var(--acc-tx); font-size: 12px; font-weight: 750; }
+.sim-na { font-size: 15px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sim-nm { color: var(--tx3); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sim-res { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; min-height: 26px; margin-top: 2px; }
+.sim-rsrc { color: var(--tx3); font-size: 12px; font-weight: 600; }
+.sim-judging { color: var(--acc-tx); font-size: 13px; font-weight: 750; }
+.sim-judging::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 6px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; vertical-align: -1px; animation: sim-spin .8s linear infinite; }
+@keyframes sim-spin { to { transform: rotate(360deg); } }
+.sim-rh { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; margin: 0; padding: 8px 14px 6px; border-bottom: 1px solid var(--ln); font-size: 12px; color: var(--tx3); }
+.sim-rh b { color: var(--tx); font-size: 13px; font-weight: 750; }
+.sim-row .o-qmain.sim-qm { grid-template-columns: 52px auto minmax(0, 1fr) auto; padding-top: 6px; padding-bottom: 6px; }
+.sim-rthumb { width: 52px; border-radius: var(--r-sm); }
+.sim-rthumb .pf-bx { border-width: 1.5px; }
+.sim-noph { display: flex; align-items: center; justify-content: center; aspect-ratio: 1; background: var(--well); color: var(--tx3); font-size: 12px; border-radius: var(--r-sm); text-align: center; }
+@media (max-width: 767px) {
+  .sim-now { grid-template-columns: 76px minmax(0, 1fr); margin: 8px 10px 4px; }
+  .sim-nph { width: 76px; }
+  .sim-row .o-qmain.sim-qm { grid-template-columns: 44px auto minmax(0, 1fr) auto; }
+  .sim-rthumb { width: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sim-nph.judging .sim-scan, .sim-judging::before { animation: none; }
+}

@@ -57,7 +57,12 @@ export function initLayers(o) {
   const demoTag = el('div', 'ly-demotag', '예시 비'); demoTag.hidden = true;
   rmap.marks.appendChild(demoTag);
 
-  const inSd = () => { const st = rmap.st; return !!(st && st.level >= 2 && st.g && st.g.code === ROUTE_SGG); };
+  // 성동구 전용 그림(동선·경로·집중 지역): 성동구 화면과, 성동구가 통째로 들어오는 서울특별시·대한민국 화면에서 보인다
+  const inSd = () => {
+    const st = rmap.st; if (!st) return false;
+    if (st.level >= 2) return !!(st.g && st.g.code === ROUTE_SGG);
+    return st.level === 0 || !!(st.s && st.s.code === SD_CODES[0]);
+  };
 
   async function set(id, v) {
     v = !!v;

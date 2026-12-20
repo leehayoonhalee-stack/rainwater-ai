@@ -214,7 +214,7 @@ export function workOrderHTML(places, opts = {}) {
   <header>
     <div>
       <h1>${title}</h1>
-      <div class="sub">성동구 · 과거 신고 사진 AI 판정 기반 점검 시연${hasRoute ? ' · 추천 경로 순서' : ' · 우선순위 순서'}${opts.start ? ` · 출발 ${esc(opts.start)}` : ''}</div>
+      <div class="sub">성동구 · 과거 신고 사진 AI 판정 기반${hasRoute ? ' · 추천 경로 순서' : ' · 우선순위 순서'}${opts.start ? ` · 출발 ${esc(opts.start)}` : ''}</div>
     </div>
     <div class="sign"><div><b>작업자</b><i></i></div><div><b>확인</b><i></i></div></div>
   </header>

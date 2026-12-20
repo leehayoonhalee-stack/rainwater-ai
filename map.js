@@ -15,6 +15,11 @@ let mapUid = 0;
 /** 두 손가락 벌리기·오므리기 민감도: 손가락 거리 변화의 이 제곱만큼 확대·축소 */
 const PINCH_GAIN = 1.8;
 /** 마우스 휠인지(트랙패드 쓸기가 아닌지) 어림: 줄·쪽 단위이거나, 가로 없이 큰 정수 단위로만 온다 */
+/** 대한민국 전체 범위(투영 좌표, 독도·마라도 포함). wide 지도는 이 범위까지 축소·이동할 수 있다 */
+const KOREA = [...project(124.5, 38.75), ...project(132, 33)];
+/** wide 지도의 확대 정도별 자세히 보기(투영 1단위 ≈ 1.1km, 보이는 가로 폭 기준):
+ *  다른 시·도의 시·군·구 경계는 폭 170 아래, 그 이름은 60 아래 · 다른 시·군·구의 동 경계는 7 아래, 이름은 4 아래 · 바깥 시·도 이름은 60 이상 */
+const LOD = { sgg: 170, sggName: 60, dong: 7, dongName: 4, maxDong: 8 };
 const isMouseWheel = (e) => e.deltaMode !== 0 || (e.deltaX === 0 && Number.isInteger(e.deltaY) && Math.abs(e.deltaY) >= 50);
 
 // ───────────── 자료 읽기 (한 번 받은 파일은 다시 받지 않는다) ─────────────
@@ -221,6 +226,8 @@ const DOT_ORDER = ['unknown', 'low', 'capped', 'mid', 'high']; // 뒤에 그린 
  *  opts.base = { codes: ['11', '11200'], sidoName } : 이 지역에서 시작하고 그 위로는 가지 않는다. 구에서 시작하면 전국 시·도 파일을 받지 않는다
  *  opts.prefetchRoads = false : 시·군·구 화면에서 도로 파일을 미리 받지 않는다 (동을 눌러야 받는다)
  *  opts.inset() → { top, bottom } : 지도 위에 겹친 칸의 높이(px). 지역을 맞출 때 그 칸을 피해 가운데에 놓는다
+ *  opts.wide = true : 대한민국 전체까지 축소·이동할 수 있다. 손으로 확대·축소하면 지금 단계 밖의 시·도 이름, 다른 시·도의 시·군·구,
+ *                     다른 시·군·구의 동 경계를 확대 정도에 맞춰 그린다(필요한 파일만 그때 받는다). 낮은 단계(전국·시·도)에서는 점을 묶음 원으로
  */
 export class RegionMap {
   constructor(root, opts = {}) {
@@ -251,6 +258,9 @@ export class RegionMap {
     this.gSel = svg('g', { class: 'rm-hl', 'aria-hidden': 'true' });
     // 덧그림(청소차 동선·추천 경로·비 경계선, layers.js): 경계선 위·점 아래. 누르기는 아래로 통과
     this.gExtra = svg('g', { class: 'rm-extra', 'aria-hidden': 'true' });
+    // wide: 손으로 확대·축소했을 때 덧그리는 다른 지역의 하위 경계 (누르면 그 지역으로 들어간다)
+    this.gLod = svg('g', { class: 'rm-lod', fill: 'transparent', stroke: '#8193a6', 'stroke-width': '1', 'vector-effect': 'non-scaling-stroke' }); // 속성: CSS가 늦게 와도 검게 칠해지지 않게
+    this.lod = null; this.lodKey = ''; this.lodSeq = 0; this.lodUser = false;
     this.hov = svg('path', { class: 'rm-hov' });
     this.gOut.appendChild(this.hov);
     // 고른 동 모양으로 자르는 틀: 작은 길은 이 틀 안(고른 동)에서만 보인다
@@ -258,7 +268,7 @@ export class RegionMap {
     const defs = svg('defs'), clip = svg('clipPath', { id: this.clipId });
     this.clipShape = svg('path', { d: '' });
     clip.appendChild(this.clipShape); defs.appendChild(clip);
-    this.svg.append(defs, this.gCtx, this.gReg, this.gRoads, this.gOut, this.gExtra, this.gDots, this.gSel);
+    this.svg.append(defs, this.gCtx, this.gReg, this.gLod, this.gRoads, this.gOut, this.gExtra, this.gDots, this.gSel);
     this.labels = el('div', 'rm-labels'); this.labels.setAttribute('aria-hidden', 'true');
     // 지도 위 표식(경로 순번·주의 표시·강수량, layers.js). 판 자체는 누르기를 통과시키고 표식 단추만 받는다
     this.marks = el('div', 'rm-marks');
@@ -285,7 +295,7 @@ export class RegionMap {
     this.svg.addEventListener('keydown', (e) => {
       if (e.key !== 'Enter' && e.key !== ' ') return;
       const t = e.target.closest && e.target.closest('[data-code]'); if (!t) return;
-      e.preventDefault(); this.activate(t.dataset.layer, t.dataset.code, null);
+      e.preventDefault(); this.activate(t.dataset.layer, t.dataset.code, null, t);
     });
     this.svg.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse') this.onHover(e); });
     this.svg.addEventListener('pointerleave', () => { this.hov.removeAttribute('d'); if (!this.sel) this.tip.hidden = true; });
@@ -322,18 +332,23 @@ export class RegionMap {
       clearTimeout(slow); this.msg.hidden = true;
       const sameLayer = this.st && this.st.level >= 2 && st.level >= 2 && this.st.g === st.g;
       this.st = st;
+      if (!opt.keepView) this.lodUser = false; // 새 단계로 옮기면 그 단계의 맞춘 화면부터 (덧그림은 다시 손으로 확대·축소할 때)
       if (!sameLayer || !this.gReg.firstChild) this.draw(); else this.markSel();
       this.syncRoads();
       this.paint();
       this.drawCrumbs();
       this.renderDots();
       this.goal = this.target();
-      this.animateTo(this.goal, opt.instant);
-      if (this.o.onNavigate) this.o.onNavigate(this.state());
+      if (opt.keepView) { if (!this.gesturing) this.settle(); } // 줌아웃으로 단계가 올라갈 때: 보던 화면 그대로
+      else this.animateTo(this.goal, opt.instant);
+      if (this.o.onNavigate) this.o.onNavigate({ ...this.state(), auto: !!opt.auto });
     } catch (e) {
       clearTimeout(slow);
       if (seq !== this.seq) return;
-      this.showMsg(String((e && e.message) || e), true, () => this.go(codes, opt));
+      // 화면에는 짧은 한국어만 (자료 받기 실패 문구는 그대로, 그 밖의 오류는 콘솔에만 자세히)
+      const m = String((e && e.message) || e);
+      if (!/^지도 자료/.test(m)) console.error(e);
+      this.showMsg(/^지도 자료/.test(m) ? m : '지도를 그리지 못했습니다.', true, () => this.go(codes, opt));
     }
   }
   up() {
@@ -465,7 +480,7 @@ export class RegionMap {
   listAt() { const { level, sido, sgg, dong } = this.st; return level === 0 ? sido : (level === 1 ? sgg : dong); }
   drawCrumbs() {
     const { s, g, d } = this.st;
-    const items = [['전국', []]];
+    const items = [['대한민국', []]];
     if (s) items.push([s.name, [s.code]]);
     if (g) items.push([g.name, [s.code, g.code]]);
     if (d) items.push([d.name, [s.code, g.code, d.code]]);
@@ -556,6 +571,47 @@ export class RegionMap {
     this.labels.classList.remove('moving'); this.svg.classList.remove('moving');
     if (this.points.length) this.renderDots();
     this.renderLabels();
+    if (this.o.wide) this.renderLod();
+  }
+  // ── wide: 확대 정도별 자세히 보기 ──
+  /** 보이는 범위에 걸친 다른 지역의 하위 경계를 정한다. 받을 파일은 그때만 받고(한 번 받은 파일은 다시 받지 않는다) 모두 준비되면 한 번에 그린다 */
+  renderLod() {
+    const st = this.st, vb = this.vb;
+    if (!st || !vb || !this.size[0]) return;
+    const w = vb[2], view = [vb[0], vb[1], vb[0] + vb[2], vb[1] + vb[3]];
+    const hit = (b) => b[0] < view[2] && b[2] > view[0] && b[1] < view[3] && b[3] > view[1];
+    const on = this.lodUser;
+    const sidos = on && w < LOD.sgg ? st.sido.features.filter((f) => (!st.s || f !== st.s) && hit(f.bbox)).map((f) => f.code) : [];
+    const seq = ++this.lodSeq;
+    Promise.all(sidos.map((c) => loadSgg(c).then((l) => [c, l]))).then(async (sl) => {
+      if (seq !== this.lodSeq) return;
+      let dongs = [];
+      if (on && w < LOD.dong) {
+        const cand = [];
+        for (const [sc, l] of sl) for (const f of l.features) if (hit(f.bbox)) cand.push([sc, f]);
+        if (st.level >= 1 && st.sgg) for (const f of st.sgg.features) if (f !== st.g && hit(f.bbox)) cand.push([st.s.code, f]);
+        const cx = view[0] + w / 2, cy = view[1] + vb[3] / 2;
+        const dist = (f) => Math.hypot((f.bbox[0] + f.bbox[2]) / 2 - cx, (f.bbox[1] + f.bbox[3]) / 2 - cy);
+        dongs = cand.sort((a, b) => dist(a[1]) - dist(b[1])).slice(0, LOD.maxDong);
+      }
+      const dl = await Promise.all(dongs.map(([sc, f]) => loadDong(f.code).then((l) => [sc, f, l])));
+      if (seq !== this.lodSeq) return;
+      const key = sl.map((x) => x[0]).join() + '|' + dl.map((x) => x[1].code).join();
+      if (key === this.lodKey) { this.queueLabels(); return; }
+      this.lodKey = key;
+      const sggF = [], dongF = [], frag = document.createDocumentFragment();
+      for (const [sc, l] of sl) for (const f of l.features) {
+        sggF.push(f);
+        const p = this.regionPath(f, 'lodg', 'lod-g'); p.dataset.sido = sc; frag.appendChild(p);
+      }
+      for (const [sc, g, l] of dl) for (const f of l.features) {
+        dongF.push(f);
+        const p = this.regionPath(f, 'lodd', 'lod-d'); p.dataset.sido = sc; p.dataset.sgg = g.code; frag.appendChild(p);
+      }
+      this.gLod.replaceChildren(frag);
+      this.lod = { sgg: sggF, dong: dongF };
+      this.queueLabels();
+    }).catch(() => {});
   }
   setVb(vb) {
     this.vb = vb;
@@ -621,13 +677,13 @@ export class RegionMap {
     const left = (l - ox) / k, top = (t - oy) / k, right = left + wv / k, bottom = top + hv / k;
     const placed = [], markers = this.markerBoxes();
     const items = [];
-    const add = (features, near) => {
+    const add = (features, near, short = level === 0) => {
       // 고른 동, 면적이 큰 구역, 주변 구 순서. 보이는 조각이 없는 구역은 측정하지 않는다.
       for (const f of features.slice().sort((a, b) => (b === d) - (a === d) || b.area - a.area)) {
         const [x0, y0, x1, y1] = f.bbox;
         if (f === g || x1 <= left || x0 >= right || y1 <= top || y0 >= bottom) continue;
         const lab = el('span', 'rm-lab' + (near ? ' near' : f === d ? ' on' : ''));
-        const name = level === 0 ? shortSido(f.name) : f.name;
+        const name = short ? shortSido(f.name) : f.name;
         const nm = el('span', 'nm', name);
         lab.appendChild(nm);
         const count = !near && this.regionInfos?.get(f.code)?.count;
@@ -638,6 +694,12 @@ export class RegionMap {
     };
     add(this.listAt().features, false);
     if (g) add(sgg.features, true);
+    if (this.o.wide && this.lodUser) {
+      const w = this.vb[2];
+      if (this.st.s && w >= LOD.sggName) add(this.st.sido.features.filter((f) => f !== this.st.s), true, true); // 바깥 시·도 이름
+      if (this.lod && w < LOD.sggName) add(this.lod.sgg, true, false);
+      if (this.lod && w < LOD.dongName) add(this.lod.dong, true, false);
+    }
     // 읽기와 쓰기를 분리해 라벨마다 레이아웃을 다시 계산하지 않는다.
     for (const item of items) {
       item.w = item.lab.offsetWidth; item.h = item.lab.offsetHeight;
@@ -776,7 +838,9 @@ export class RegionMap {
     const rank = { high: 4, mid: 3, capped: 2, low: 1, unknown: 0 };
     const list = this.points.slice().sort((a, b) => (rank[b.key] || 0) - (rank[a.key] || 0));
     this.clusters = [];
-    if (this.o.cluster && this.st && this.st.level >= 2) {
+    // wide: 전국·시·도 단계이거나, 지금 단계의 맞춘 화면보다 크게 줌아웃했으면 고리로 펼치지 않고 묶음 원으로 (화면 기준 26px)
+    const zoomedOut = !!(this.vb && this.goal && this.vb[2] > this.goal[2] * 1.6);
+    if (this.st && ((this.o.cluster && this.st.level >= 2) || (this.o.wide && (this.st.level < 2 || zoomedOut || this.cluForce)))) {
       const near = 26 / k;
       for (const p of list) {
         p.clu = null;
@@ -811,6 +875,8 @@ export class RegionMap {
       g.m.push(p);
       g.cx = g.m.reduce((t, x) => t + x.x, 0) / g.m.length; g.cy = g.m.reduce((t, x) => t + x.y, 0) / g.m.length;
     }
+    // wide: 한 자리에 9곳 넘게 겹치면 큰 고리로 펼치지 않고 묶음 원(개수)으로 (예: 다른 구 화면 옆에 몰린 성동구 점)
+    if (this.o.wide && !this.cluForce && groups.some((g) => g.m.length > 8)) { this.cluForce = true; try { this.layoutDots(); } finally { this.cluForce = false; } return; }
     for (const g of groups) {
       const n = g.m.length;
       if (n === 1) { const p = g.m[0]; p.dx = p.x; p.dy = p.y; continue; }
@@ -950,10 +1016,18 @@ export class RegionMap {
   /** 지금 보는 범위를 맞춘 화면(goal) 근처로 묶는다: 너무 멀리 가거나 너무 크게·작게 되지 않게 */
   clampVb(vb) {
     const g = this.goal || vb, ratio = vb[3] / vb[2];
-    let w = Math.min(Math.max(vb[2], Math.max(g[2] / 10, 0.06)), g[2] * 2.2);
+    // wide: 가장 넓게는 대한민국 전체가 들어오는 폭, 가장 좁게는 약 130m. 가운데는 대한민국 범위 안(맞춘 화면 근처도 허용)
+    const wide = this.o.wide, [W, H] = this.size, A = W && H ? W / H : 1;
+    const minW = wide ? Math.max(Math.min(g[2] / 10, 0.12), 0.06) : Math.max(g[2] / 10, 0.06);
+    const maxW = wide ? Math.max(KOREA[2] - KOREA[0], (KOREA[3] - KOREA[1]) * A) * 1.15 : g[2] * 2.2;
+    let w = Math.min(Math.max(vb[2], minW), maxW);
     const h = w * ratio;
     const gcx = g[0] + g[2] / 2, gcy = g[1] + g[3] / 2, rx = g[2] * 0.75, ry = g[3] * 0.75;
-    const cx = Math.min(Math.max(vb[0] + vb[2] / 2, gcx - rx), gcx + rx), cy = Math.min(Math.max(vb[1] + vb[3] / 2, gcy - ry), gcy + ry);
+    // wide: 화면이 대한민국 범위를 벗어나는 만큼은 화면의 20%까지만 (넓게 줄이면 대한민국이 가운데로 모인다)
+    const span = (lo, hi, half, m) => { const a = lo + half - m, b = hi - half + m; return a <= b ? [a, b] : [(a + b) / 2, (a + b) / 2]; };
+    const [x0, x1] = wide ? span(KOREA[0], KOREA[2], w / 2, w * 0.2) : [gcx - rx, gcx + rx];
+    const [y0, y1] = wide ? span(KOREA[1], KOREA[3], h / 2, h * 0.2) : [gcy - ry, gcy + ry];
+    const cx = Math.min(Math.max(vb[0] + vb[2] / 2, x0), x1), cy = Math.min(Math.max(vb[1] + vb[3] / 2, y0), y1);
     return [cx - w / 2, cy - h / 2, w, h];
   }
   /** 화면 좌표(cx, cy)에 있는 지점을 고정한 채 s 배로 범위를 바꾼다 (s < 1 이면 확대) */
@@ -966,7 +1040,7 @@ export class RegionMap {
   }
   gestureStart() {
     if (this.moving && !this.gesturing) { cancelAnimationFrame(this.raf); this.svg.classList.remove('moving'); }
-    this.gesturing = true; this.moving = true;
+    this.gesturing = true; this.moving = true; this.lodUser = true;
     this.labels.classList.add('moving'); this.stage.classList.add('dragging');
     this.hov.removeAttribute('d');
   }
@@ -974,6 +1048,20 @@ export class RegionMap {
     if (!this.gesturing) return;
     this.gesturing = false; this.stage.classList.remove('dragging');
     this.settle();
+    this.autoUp();
+  }
+  /** wide: 손으로 줌아웃해 윗단계 지역이 화면에 거의 다 들어올 만큼 넓어지면 그 단계로 올라간다 (동 → 구 → 시·도 → 대한민국).
+   *  고른 동·도로는 풀리고, 화면은 보던 그대로. 내려가는 것은 누를 때만이라 경계에서 오락가락하지 않는다 */
+  autoUp() {
+    const st = this.st;
+    if (!this.o.wide || !st || !st.level || !this.vb || !this.size[0]) return;
+    const w = this.vb[2], fw = (bb) => this.fit(bb, 0.06)[2];
+    const box = (lv) => (lv === 3 ? st.g.bbox : lv === 2 ? (st.s.bbox[2] > st.s.bbox[0] ? st.s.bbox : st.sgg.bbox) : st.sido.bbox);
+    const own = (lv) => (lv === 3 ? st.d.bbox : lv === 2 ? st.g.bbox : st.s.bbox);
+    // 윗단계가 거의 다 들어오거나, 지금 지역보다 3.5배 넘게 넓게 보면 올라간다 (큰 도 안의 작은 구에서도 바로 풀리게)
+    let n = st.level;
+    while (n > 0 && (w > 0.75 * fw(box(n)) || w > 3.5 * (n === st.level && this.goal ? this.goal[2] : fw(own(n))))) n--;
+    if (n < st.level) this.go(this.state().codes.slice(0, n), { keepView: true, auto: true });
   }
   onDown(e) {
     if (!this.vb || !this.size[0] || !this.svg.contains(e.target) || (e.pointerType === 'mouse' && e.button !== 0)) return;
@@ -1074,13 +1162,38 @@ export class RegionMap {
     }
     const t = e.target.closest && e.target.closest('[data-code]');
     if (!t) { if (this.sel) this.selectPoint(null); return; }
-    this.activate(t.dataset.layer, t.dataset.code, e);
+    this.activate(t.dataset.layer, t.dataset.code, e, t);
   }
-  activate(layer, code, e) {
+  /** wide: 지금 보는 지역 밖을 눌렀을 때는 '시' 단위로 옮긴다.
+   *  다른 시·도: 특별시·광역시·세종은 그 시·도(구 목록), 도는 누른 자리의 시·군 · 같은 도의 다른 시·군: 그 시·군 (동·읍·면으로 바로 가지 않는다)
+   *  같은 특별시·광역시 안의 이웃 구·동: 지금과 같은 단계로 */
+  crossGo(sc, gc, dc, e) {
+    const { level, s, sido } = this.st;
+    if (!sc) return;
+    const f = sido.byCode.get(String(sc));
+    const metro = !!f && /^(서울특별시|.+광역시|세종특별자치시)$/.test(f.name);
+    if (metro) {
+      if (s && s.code === String(sc) && gc) { this.go(level === 3 && dc ? [sc, gc, dc] : [sc, gc]); return; }
+      this.go([sc]); return;
+    }
+    if (gc) { this.go([sc, gc]); return; }
+    // 도 모양만 눌렀으면 누른 자리의 시·군을 찾아 그리로 (못 찾으면 그 도)
+    const pt = e && e.clientX != null && (e.clientX || e.clientY) ? this.fromClient(e.clientX, e.clientY) : null;
+    if (!pt) { this.go([sc]); return; }
+    loadSgg(sc).then((l) => { const hit = findFeature(l, pt[0], pt[1], 1); this.go(hit ? [sc, hit.code] : [sc]); }).catch(() => this.go([sc]));
+  }
+  activate(layer, code, e, t) {
     const { level, s, g, d } = this.st;
     if (this.sel) this.selectPoint(null);
     if (this.o.base && (layer === 'up0' || (layer === 'up1' && this.o.base.codes.length >= 2))) return; // 바닥 지역 밖(이웃 구)으로는 옮겨 가지 않는다
+    if (this.o.wide && (layer === 'up0' || layer === 'lodg' || layer === 'lodd')) {
+      const sc = layer === 'up0' ? code : t && t.dataset.sido, gc = layer === 'lodg' ? code : (layer === 'lodd' && t ? t.dataset.sgg : null);
+      this.crossGo(sc, gc, layer === 'lodd' ? code : null, e);
+      return;
+    }
     if (layer === 'up0') { this.go([code]); return; }
+    if (layer === 'lodg' && t) { this.go([t.dataset.sido, code]); return; } // 덧그린 다른 시·도의 시·군·구
+    if (layer === 'lodd' && t) { this.go([t.dataset.sido, t.dataset.sgg, code]); return; } // 덧그린 다른 시·군·구의 동
     if (layer === 'up1') { this.go([s.code, code]); return; }
     if (level === 0) this.go([code]);
     else if (level === 1) this.go([s.code, code]);

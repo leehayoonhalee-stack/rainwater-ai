@@ -3,6 +3,25 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<script>
+/* 휴대폰·태블릿: 기본은 컴퓨터 화면과 같은 배치(1280 폭)를 화면 폭에 맞춰 축소해 보여 준다(두 손가락으로 확대).
+   머리의 ‘휴대폰 보기’를 고르면(dalbit.dash.view = phone) 휴대폰 배치. 컴퓨터의 휴대폰 미리보기 틀 안(?view=phone)도 휴대폰 배치. */
+(function () {
+  try {
+    var w = Math.min(screen.width, screen.height) || 375;
+    var mob = matchMedia('(hover: none) and (pointer: coarse)').matches || screen.width < 1024; // 1440×900 노트북은 휴대 기기가 아니다
+    if (mob) document.documentElement.classList.add('mob');
+    var phone = /[?&]view=phone(&|$)/.test(location.search);
+    try { if (localStorage.getItem('dalbit.dash.view') === 'phone') phone = true; } catch (e2) { /* 무시 */ }
+    if (mob && !phone) {
+      var k = Math.min(1, Math.round(w / 1280 * 1000) / 1000);
+      document.querySelector('meta[name="viewport"]').setAttribute('content', 'width=1280, initial-scale=' + k + ', minimum-scale=' + k + ', viewport-fit=cover');
+      document.documentElement.classList.add('desk');
+    }
+  } catch (e) { /* 무시 */ }
+})();
+</script>
+<script src="./viewmode-boot.js" data-key="dalbit.dash.view" data-phone="phone" data-desk="desk" data-bg="#F5F6F8" data-title="예상 대시보드 · 달빗"></script>
 <meta name="theme-color" content="#FFFFFF">
 <meta name="description" content="달빗 예상 대시보드 (시연): 성동구 지난 신고 사진과 녹화 영상을 순서대로 다시 판정해, 판정 결과가 지도와 목록에 쌓이는 모습을 한 화면에서 보여 줍니다. 실제 출동 정보가 아닙니다.">
 <title>예상 대시보드 · 달빗</title>
@@ -22,14 +41,13 @@
     <span class="hb-t">달빗 홈</span>
   </a>
   <h1 class="dh-title">예상 대시보드</h1>
-  <span class="dh-demo">지난 결과 재생</span>
   <div class="dh-top-r">
     <button type="button" class="dh-ib" id="dh-basis" aria-label="자료 기준: 어떤 자료를 사용했나요?" title="자료 기준">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.2M12 7.8v.2"/></svg>
     </button>
-    <button type="button" class="dh-ib" id="dh-full" aria-label="전체 화면" title="전체 화면" aria-pressed="false">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
-      <span>전체 화면</span>
+    <button type="button" class="dh-ib dh-view" id="dh-view" aria-label="휴대폰 보기" title="휴대폰 보기">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="2.5" width="11" height="19" rx="2.4"/><path d="M11 18.3h2"/></svg>
+      <span>휴대폰 보기</span>
     </button>
   </div>
 </header>
@@ -61,7 +79,6 @@
     </div>
     <div class="dh-distribution">
       <div class="dh-stack" id="dh-stack" role="img" aria-label="판정 등급 구성"></div>
-      <div id="dh-reasons" class="dh-reasons" aria-label="판단 불가 사유 누적 상위 3개"></div>
     </div>
     <div class="dh-time">
       <label for="dh-range" class="dh-tl">신고일 순서</label>
@@ -76,28 +93,34 @@
   </section>
 
   <div class="dh-grid">
-    <!-- 왼쪽: 카메라 · 방금 판정된 사진 -->
+    <!-- 왼쪽: 위 = 녹화 영상(계속 반복 재생) · 아래 = 한 장씩 판별되는 사진 (영상과 사진은 다른 자료) -->
     <section class="dh-col dh-left">
       <article class="dh-card dh-camcard" aria-labelledby="dh-cam-t">
-        <header class="dh-ch"><h2 id="dh-cam-t">청소차 녹화 영상</h2><span class="dh-tag">영상: 강서구청 제공</span></header>
-        <div class="dh-camwrap" id="dh-cam"><p class="lf-load">불러오는 중…</p></div>
+        <header class="dh-ch"><h2 id="dh-cam-t">시연 영상 · 1번 차량</h2><span class="dh-live" id="dh-live"><i aria-hidden="true"></i>가상 주행</span></header>
+        <div class="dh-camwrap" id="dh-cam">
+          <video class="dh-vid" id="dh-vid" muted loop playsinline preload="auto" poster="./media/fourch.jpg" aria-hidden="true" disablepictureinpicture>
+            <source src="./media/fourch.mp4" type="video/mp4">
+          </video>
+          <span class="dh-vlab">강서구청 녹화</span>
+          <button type="button" class="dh-vbtn" id="dh-vbtn" aria-label="영상 멈춤"></button>
+        </div>
       </article>
       <article class="dh-card dh-streamcard" aria-labelledby="dh-st-t">
-        <header class="dh-ch"><h2 id="dh-st-t">신고 사진 판정 재생</h2><span class="dh-tag" id="dh-st-n"></span></header>
-        <ol class="dh-stream" id="dh-stream" aria-label="방금 판정된 사진 (최근 것이 위)"></ol>
+        <header class="dh-ch"><h2 id="dh-st-t">판별</h2><span class="dh-tag" id="dh-st-n"></span></header>
+        <ol class="dh-stream" id="dh-stream" aria-label="판별한 사진 (맨 위가 지금)"></ol>
       </article>
     </section>
 
     <!-- 오른쪽: 지도 · 먼저 확인할 곳 · 동별 순위 · 고른 곳 -->
     <section class="dh-col dh-right">
       <article class="dh-card dh-mapcard" aria-labelledby="dh-map-t">
-        <header class="dh-ch"><h2 id="dh-map-t">판정 지도</h2><span class="dh-tag">성동구만 자료 있음</span></header>
+        <header class="dh-ch"><h2 id="dh-map-t">판정 지도</h2></header>
         <div class="dh-map" id="dh-map"></div>
       </article>
       <aside class="dh-side" aria-label="목록">
         <article class="dh-card dh-detail" id="dh-detail" aria-labelledby="dh-dt-t" hidden></article>
         <article class="dh-card" aria-labelledby="dh-top-t">
-          <header class="dh-ch"><h2 id="dh-top-t">성동구 누적 요약</h2><button type="button" class="dh-context-go" id="dh-context-go">동별로 보기 →</button></header>
+          <header class="dh-ch"><h2 id="dh-top-t">누적 요약</h2><button type="button" class="dh-context-go" id="dh-context-go">동별로 보기 →</button></header>
           <div id="dh-context" class="dh-context"></div>
         </article>
         <article class="dh-card" aria-labelledby="dh-rank-t">
@@ -126,5 +149,6 @@
 </main>
 <noscript><p class="noscript">이 화면은 자바스크립트가 필요합니다.</p></noscript>
 <script type="module" src="./dashboard.js"></script>
+<script type="module" src="./tour-resume.js"></script>
 </body>
 </html>

@@ -47,7 +47,6 @@
       <span>리포트</span>
     </a>
   </nav>
-  <span class="demo-badge">성동구 시연</span>
 </header>
 
 <main id="main" tabindex="-1">
@@ -56,8 +55,10 @@
   <section id="view-home" class="view page home" aria-labelledby="h-home" hidden>
     <div class="home-head">
       <h1 id="h-home" class="t-title">비 오기 전, 막힌 빗물받이부터</h1>
-      <p class="home-sub"><span id="home-sub">성동구 지난 신고 사진 분석</span><button type="button" class="info-btn" id="home-basis" aria-label="자료 기준: 어떤 자료를 사용했나요?" aria-haspopup="dialog">
+      <p class="home-sub"><span id="home-sub">지난 신고 사진 분석</span><button type="button" class="info-btn" id="home-basis" aria-label="자료 기준: 어떤 자료를 사용했나요?" aria-haspopup="dialog">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.2M12 7.8v.2"/></svg></button></p>
+      <button type="button" class="tour-pill" id="home-tour" aria-haspopup="dialog">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg><span>1분 둘러보기</span></button>
     </div>
     <div class="home-msg" id="home-msg" role="status" hidden></div>
     <nav class="launch" aria-label="화면 선택">
@@ -73,15 +74,13 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V11M12 20V5M19 20v-7M3.5 20h17"/></svg>
         <span class="lc-t"><b>리포트</b><span>통계·AI 시험 결과</span></span>
       </a>
-      <a class="lc lc-win" href="./dashboard.html" target="_blank" rel="noopener" data-win="dalbit-dashboard" aria-label="예상 대시보드: 결과를 지도에 재생 (발표용), 새 창">
+      <a class="lc lc-win" href="./dashboard.html" aria-label="예상 대시보드: 결과를 지도에 재생 (발표용)">
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="7" height="6" rx="1"/><rect x="13.5" y="4.5" width="7" height="15" rx="1"/><rect x="3.5" y="13.5" width="7" height="6" rx="1"/></svg>
         <span class="lc-t"><b>예상 대시보드</b><span>결과를 지도에 재생 (발표용)</span></span>
-        <i class="lc-new" aria-hidden="true">새 창</i>
       </a>
-      <a class="lc lc-win" href="./ops.html" target="_blank" rel="noopener" data-win="dalbit-ops" aria-label="관제 대시보드: 구청 점검·배정 업무, 새 창">
+      <a class="lc lc-win" href="./ops.html" aria-label="관제 대시보드: 구청 점검·배정 업무">
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="12" rx="1.5"/><path d="M8.5 20h7M12 16.5V20M7 12.5l3-3 2.5 2 4-4"/></svg>
         <span class="lc-t"><b>관제 대시보드</b><span>구청 점검·배정 업무</span></span>
-        <i class="lc-new" aria-hidden="true">새 창</i>
       </a>
     </nav>
     <div id="home-safety" hidden></div>
@@ -105,8 +104,6 @@
         <dl class="rc-nums" id="home-route" hidden></dl>
       </section>
     </div>
-    <p class="home-foot"><button type="button" class="link-btn tour-link" id="home-tour" aria-haspopup="dialog">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg><span>30초 둘러보기</span></button></p>
   </section>
 
   <!-- ───────────── 청소 지도 ───────────── -->
@@ -126,7 +123,7 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 4 8.5 4.5L12 13 3.5 8.5z"/><path d="m3.5 12.5 8.5 4.5 8.5-4.5"/><path d="m3.5 16.5 8.5 4.5 8.5-4.5"/></svg>
           <span id="mv-lylab">지도 설정</span>
         </button>
-        <button type="button" class="fab icon mv-cam" id="mv-cam" aria-label="청소차 카메라 판독 시연" title="청소차 카메라">
+        <button type="button" class="fab icon mv-cam" id="mv-cam" aria-label="청소차 주행 보기 (녹화 영상)" title="청소차 주행">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7.5h10.5v8H3zM13.5 10h4l3 3v2.5h-7z"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/></svg>
           <span class="mv-cam-t">카메라</span>
         </button>
@@ -134,7 +131,7 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><circle cx="12" cy="12" r="7.5"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2"/></svg>
           <span>내 주변</span>
         </button>
-        <button type="button" class="fab icon mv-up" id="mv-up" aria-label="성동구 전체 보기" title="성동구 전체 보기">
+        <button type="button" class="fab icon mv-up" id="mv-up" aria-label="서울 전체 보기" title="서울 전체 보기">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
         </button>
       </div>
@@ -155,7 +152,7 @@
   <!-- 청소차 카메라 (어두운 화면: 휴대폰은 전체 화면, 데스크톱은 크게 보기) -->
   <div class="camview" id="camview" role="dialog" aria-modal="true" aria-labelledby="h-cam" hidden>
     <div class="cv-bar">
-      <h2 id="h-cam">녹화 영상 판독 시연</h2>
+      <h2 id="h-cam">녹화 영상 판독</h2>
       <button type="button" class="cv-x" id="cv-x" aria-label="닫기">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
       </button>
@@ -329,5 +326,6 @@
 
 <noscript><p class="noscript">이 페이지는 자바스크립트가 켜져 있어야 동작합니다.</p></noscript>
 <script type="module" src="./app.js"></script>
+<script type="module" src="./tour-resume.js"></script>
 </body>
 </html>

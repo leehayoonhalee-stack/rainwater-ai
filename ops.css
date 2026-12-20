@@ -28,7 +28,7 @@
   --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 20px;
   --r-sm: 6px; --r: 10px; --r-lg: 10px;
   /* 배치 (1440×900 기준, 1920 은 아래 @media) */
-  --out: 16px; --gap: 12px; --top-h: 52px; --bar-h: 48px; --kpi-h: 92px; --left-w: 352px; --right-w: 352px; --row-h: 62px;
+  --out: 16px; --gap: 12px; --top-h: 52px; --bar-h: 48px; --kpi-h: 74px; --left-w: 352px; --right-w: 352px; --row-h: 62px;
 }
 [data-theme="light"] {
   color-scheme: light;
@@ -129,13 +129,11 @@ body.drawer-open { overflow-x: hidden; }
 @media (hover: hover) { .hub-back:hover { border-color: var(--acc); background: color-mix(in srgb, var(--acc) 26%, var(--pn)); } }
 .hub-back:active { transform: translateY(1px); }
 .hub-back:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
-/* 데스크톱 보기 (휴대폰·태블릿에서 1440 배치를 축소해 본다). 실제 휴대 기기에서만 보인다 (html.mob 은 ops.html 머리 스크립트가 붙인다) */
-.o-tools .o-ibtn.o-desk { display: none; min-height: 44px; padding: 0 12px; font-weight: 700; }
-@media (max-width: 1023px) { html.mob .o-tools .o-ibtn.o-desk { display: inline-flex; } }
-html.desk .o-tools .o-ibtn.o-desk { display: inline-flex; }
-.o-tools .o-ibtn.o-desk span { display: inline; }
-/* 데스크톱 보기 중인 휴대폰: 화면 전체가 작게 줄어드니 머리의 ‘달빗 홈’과 ‘모바일 보기’만 크게 둔다 */
-html.desk.mob .hub-back, html.desk.mob .o-tools .o-desk { zoom: 2; }
+/* 보기 전환 단추 (휴대폰 보기 ⇄ 데스크톱 보기, viewmode.js). 모든 폭에서 글자를 보인다. 휴대폰·태블릿의 데스크톱 배치는 html.desk (ops.html 머리 스크립트) */
+.o-tools .o-ibtn.o-view { min-height: 44px; padding: 0 12px; font-weight: 700; }
+.o-tools .o-ibtn.o-view span { display: inline; }
+/* 데스크톱 보기 중인 휴대폰: 화면 전체가 작게 줄어드니 머리의 ‘달빗 홈’과 ‘휴대폰 보기’만 크게 둔다 */
+html.desk.mob .hub-back, html.desk.mob .o-tools .o-view { zoom: 2; }
 /* 휴대폰 세로 화면은 1440 폭으로 보면 배치 높이가 3000px 를 넘는다 → 지도·목록 칸은 실제 데스크톱(1440×900) 비율로 둔다 */
 html.desk.mob .o-grid { height: max(560px, calc(900px - var(--chrome, 230px) - var(--gap) * 2)); }
 .o-brand { display: flex; align-items: baseline; gap: 8px; color: var(--tx); white-space: nowrap; flex: none; }
@@ -206,7 +204,7 @@ main { padding: var(--gap) var(--out) var(--out); }
 /* 지표 4개 */
 .o-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--gap); margin-bottom: var(--gap); }
 .o-kpi {
-  display: grid; align-content: center; gap: 2px; min-width: 0; min-height: var(--kpi-h); padding: 10px 16px; text-align: left;
+  display: grid; align-content: center; gap: 1px; min-width: 0; min-height: var(--kpi-h); padding: 8px 14px; text-align: left;
   background: var(--pn); border: 1px solid var(--ln); border-radius: var(--r-lg); cursor: pointer; overflow: hidden; color: var(--tx);
 }
 .o-kpi:hover { border-color: var(--ln2); background: var(--pn2); }
@@ -335,7 +333,6 @@ main { padding: var(--gap) var(--out) var(--out); }
 .rm-crumbs { display: flex; flex-wrap: wrap; align-items: center; font-size: var(--fs-md); }
 .rm-crumbs li { display: flex; align-items: center; }
 .rm-crumbs li + li::before { content: "›"; color: var(--tx3); margin: 0 6px; }
-.rm-crumbs li:first-child::before { content: "서울특별시\00a0›"; color: var(--tx2); margin-right: 6px; font-weight: 600; }
 .rm-crumbs button { min-height: 30px; padding: 0 2px; border: 0; background: none; color: var(--acc-tx); cursor: pointer; }
 .rm-crumbs .cur { font-weight: 700; color: var(--tx); }
 .rm-stage { position: relative; flex: 1 1 auto; min-height: 0; background: var(--rm-sea); overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }
@@ -381,6 +378,12 @@ main { padding: var(--gap) var(--out) var(--out); }
 .rm-dots .halo { stroke: var(--rm-halo); stroke-width: calc(var(--dot) + 4px); }
 .rm-dots .dot, .rm-hl .dot { stroke: var(--c); stroke-width: var(--dot); }
 .rm-dots .core { stroke: #FFFFFF; stroke-width: calc(var(--dot) * .42); }
+/* 묶음 점 (map.js cluster): 서울특별시·대한민국 화면에서 성동구 점을 32px 원 + 개수로 */
+.rm-dots .clu-halo { stroke: var(--rm-halo); stroke-width: 36px; }
+.rm-dots .clu { stroke: var(--c); stroke-width: 32px; }
+.rm-clu { position: absolute; inset: 0; pointer-events: none; z-index: 0; }
+.rm-cn { position: absolute; left: 0; top: 0; translate: -50% -50%; font: 800 13px/1 inherit; font-family: inherit; color: #FFFFFF; font-variant-numeric: tabular-nums; }
+.rm-cn.c-mid { color: #191F28; }
 .rm-hl .halo { stroke: var(--tx); stroke-width: calc(var(--dot) + 8px); }
 .rm-hl .dot { stroke-width: calc(var(--dot) + 3px); }
 .rm-hl .ring { stroke: var(--acc); stroke-opacity: .3; stroke-width: calc(var(--dot) + 22px); animation: rmpulse 1.6s ease-out infinite; }
@@ -584,6 +587,87 @@ main { padding: var(--gap) var(--out) var(--out); }
 .o-cambtn[aria-expanded="true"] svg { transform: rotate(90deg); }
 .o-demo { padding: 0 6px; border-radius: 4px; background: var(--hot); color: #191F28; font-size: 11.5px; font-weight: 800; line-height: 1.6; }
 .o-cbody { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; border-top: 1px solid var(--ln); }
+
+/* 시연 영상: 블랙박스 한 화면만 (전환 없음) */
+.o-cam .o-ph { min-height: 40px; padding: 6px 12px 4px; }
+.o-cvid { padding: 0 10px 10px; }
+.o-cvid video { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: #000; border-radius: var(--r); }
+
+/* ───────────── 판정 시연 (ops-judge.js · 점검 목록 위) ─────────────
+   사진 위로 스캔이 지나가고 → 빗물받이 상자 → 위치 → 등급 도장. data-ph: 0 대기 · 1 스캔 · 2 상자 · 3 위치 · 4 등급 · 5 물러남 */
+.o-judge { flex: none; padding: 8px 8px 0; }
+.o-judge:empty { display: none; }
+html.o-sim .o-judge { display: none; }
+.oj-stage {
+  position: relative; display: block; width: 100%; aspect-ratio: 16 / 10; padding: 0; overflow: hidden; cursor: pointer;
+  border: 1px solid var(--ln2); border-radius: var(--r); background: #070B11; color: #fff; font: inherit; text-align: left;
+}
+.oj-stage[hidden] { display: none; }
+.oj-stage:hover { border-color: var(--acc); }
+.oj-ph { position: absolute; inset: 0; overflow: hidden; transition: opacity .3s, filter .6s; }
+.oj-img { position: absolute; max-width: none; display: block; }
+.oj-stage[data-ph="0"] .oj-ph { filter: brightness(.55) saturate(.7); }
+.oj-stage[data-ph="1"] .oj-ph { filter: brightness(.8) saturate(.85); }
+.oj-stage[data-ph="5"] .oj-ph { opacity: 0; }
+/* 화면 네 귀퉁이 · 격자 · 스캔 띠 */
+.oj-vf { position: absolute; inset: 8px; pointer-events: none; opacity: .75;
+  background:
+    linear-gradient(#fff, #fff) left top / 14px 2px, linear-gradient(#fff, #fff) left top / 2px 14px,
+    linear-gradient(#fff, #fff) right top / 14px 2px, linear-gradient(#fff, #fff) right top / 2px 14px,
+    linear-gradient(#fff, #fff) left bottom / 14px 2px, linear-gradient(#fff, #fff) left bottom / 2px 14px,
+    linear-gradient(#fff, #fff) right bottom / 14px 2px, linear-gradient(#fff, #fff) right bottom / 2px 14px;
+  background-repeat: no-repeat; }
+.oj-grid { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity .4s;
+  background: repeating-linear-gradient(0deg, rgba(142, 194, 255, .13) 0 1px, transparent 1px 22px), repeating-linear-gradient(90deg, rgba(142, 194, 255, .13) 0 1px, transparent 1px 22px); }
+.oj-stage[data-ph="1"] .oj-grid { opacity: 1; }
+.oj-scan { position: absolute; inset: 0; pointer-events: none; opacity: 0; }
+.oj-scan::before { content: ""; position: absolute; left: 0; right: 0; top: -46px; height: 46px;
+  background: linear-gradient(180deg, rgba(99, 170, 255, 0), rgba(99, 170, 255, .34)); border-bottom: 2px solid rgba(190, 222, 255, .95); box-shadow: 0 6px 18px rgba(99, 170, 255, .35); }
+.oj-stage[data-ph="1"] .oj-scan { animation: oj-scan 1.3s cubic-bezier(.45, .05, .25, 1) both; }
+@keyframes oj-scan { 0% { transform: translateY(0); opacity: 0; } 8% { opacity: 1; } 92% { opacity: 1; } 100% { transform: translateY(calc(100% + 46px)); opacity: 0; } }
+/* 빗물받이 상자 (저장된 상자 좌표가 있을 때만) */
+.oj-bx { position: absolute; border: 2px solid var(--c, var(--acc)); border-radius: 4px; background: color-mix(in srgb, var(--c, var(--acc)) 14%, transparent);
+  opacity: 0; transform: scale(1.3); transition: opacity .25s, transform .3s cubic-bezier(.2, .8, .3, 1); pointer-events: none; }
+.oj-bx[hidden] { display: none; }
+.oj-bx .c { position: absolute; width: 10px; height: 10px; border: 2.5px solid #fff; }
+.oj-bx .c.a { left: -5px; top: -5px; border-right: 0; border-bottom: 0; }
+.oj-bx .c.b { right: -5px; top: -5px; border-left: 0; border-bottom: 0; }
+.oj-bx .c.d { left: -5px; bottom: -5px; border-right: 0; border-top: 0; }
+.oj-bx .c.e { right: -5px; bottom: -5px; border-left: 0; border-top: 0; }
+.oj-bx b { position: absolute; left: -2px; bottom: calc(100% + 5px); padding: 2px 6px; border-radius: 4px; background: rgba(11, 17, 25, .82); color: #fff; font-size: 11.5px; font-weight: 700; line-height: 1.3; white-space: nowrap; }
+.oj-bx.flip b { bottom: auto; top: calc(100% + 5px); }
+.oj-stage[data-ph="2"] .oj-bx, .oj-stage[data-ph="3"] .oj-bx, .oj-stage[data-ph="4"] .oj-bx { opacity: 1; transform: none; }
+/* 시연 꼬리표 · 위치 · 등급 */
+.oj-demo { position: absolute; left: 10px; top: 10px; display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px;
+  background: rgba(11, 17, 25, .72); color: #fff; font-size: 11.5px; font-weight: 700; line-height: 1.5; }
+.oj-demo::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--hot); animation: oj-blink 1.4s steps(1) infinite; }
+@keyframes oj-blink { 50% { opacity: .25; } }
+.oj-loc { position: absolute; left: 10px; bottom: 10px; max-width: calc(100% - 20px); display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px 3px 5px; border-radius: 999px;
+  background: rgba(11, 17, 25, .78); color: #fff; font-size: 12.5px; font-weight: 700; line-height: 1.3; opacity: 0; transform: translateY(6px); transition: opacity .25s, transform .3s; }
+.oj-pin { position: relative; flex: none; width: 18px; height: 18px; color: var(--acc); }
+.oj-pin svg { width: 18px; height: 18px; fill: currentColor; stroke: #fff; stroke-width: 1.4; }
+.oj-pin svg circle { fill: #fff; stroke: none; }
+.oj-pin::after { content: ""; position: absolute; left: 50%; bottom: 0; width: 18px; height: 6px; margin-left: -9px; border-radius: 50%; border: 1.5px solid var(--acc); opacity: 0; }
+.oj-addr { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.oj-stage[data-ph="3"] .oj-loc, .oj-stage[data-ph="4"] .oj-loc { opacity: 1; transform: none; }
+.oj-stage[data-ph="3"] .oj-pin svg { animation: oj-drop .45s cubic-bezier(.3, 1.4, .5, 1) both; }
+.oj-stage[data-ph="3"] .oj-pin::after { animation: oj-rip .9s .3s ease-out both; }
+@keyframes oj-drop { from { transform: translateY(-14px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes oj-rip { 0% { opacity: .9; transform: scale(.3); } 100% { opacity: 0; transform: scale(1.9); } }
+.oj-stamp { position: absolute; right: 10px; top: 10px; display: inline-flex; align-items: center; justify-content: center; min-width: 40px; height: 40px; padding: 0 10px;
+  border-radius: 999px; border: 2.5px solid rgba(255, 255, 255, .92); background: var(--c); color: var(--on-grade); font-size: 19px; font-weight: 850; line-height: 1; white-space: nowrap;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, .4); opacity: 0; transform: scale(1.6) rotate(-14deg); transition: opacity .18s, transform .28s cubic-bezier(.2, 1.3, .4, 1); }
+.oj-stamp.long { font-size: 14.5px; }
+.oj-stage[data-ph="4"] .oj-stamp { opacity: 1; transform: rotate(-7deg); }
+.oj-stage[data-ph="5"] .oj-loc, .oj-stage[data-ph="5"] .oj-stamp, .oj-stage[data-ph="5"] .oj-bx { opacity: 0; transition-duration: .25s; }
+@media (prefers-reduced-motion: reduce) {
+  .oj-scan, .oj-grid, .oj-demo::before { display: none; animation: none !important; }
+  .oj-bx, .oj-loc, .oj-stamp { transform: none !important; transition: opacity .4s; }
+  .oj-stage .oj-pin svg, .oj-stage .oj-pin::after { animation: none !important; }
+  .oj-stage[data-ph="0"] .oj-ph { filter: none; opacity: 0; }
+  .oj-ph { transition: opacity .4s; }
+  .oj-stage[data-ph="4"] .oj-stamp { transform: rotate(-7deg) !important; }
+}
 
 /* livefeed.js (카메라 시연) */
 .o-live .lf { display: flex; flex-direction: column; gap: 10px; padding: 10px 12px 14px; min-width: 0; color: var(--tx); }
@@ -895,6 +979,7 @@ body.room .o-qrow { grid-template-columns: 12px minmax(0, 1fr); }
   .o-side:has(.o-cam.open) { grid-template-rows: none; }
   .o-sit { height: 520px; }
   .o-cam.open { height: 520px; }
+  .o-cvid video { max-width: 430px; }
   .o-pill { max-width: 15em; }
 }
 @media (max-width: 1023px) {
@@ -937,7 +1022,7 @@ body.room .o-qrow { grid-template-columns: 12px minmax(0, 1fr); }
 @media (max-width: 767px) {
   :root { --out: 10px; --gap: 8px; --fs-kpi: 22px; --fs-xl: 17px; --row-h: 64px; --kpi-h: 64px; --fs-addr: 16px; --fs-sub: 13px; }
   .o-top { padding: 6px 10px; gap: 4px 8px; }
-  .o-gu, .o-clock, .o-pill, #o-full, .hub-back img { display: none; }
+  .o-gu, .o-clock, .o-pill, .hub-back img { display: none; }
   .o-anago { flex: none; min-height: 44px; padding: 0 10px; }
   .o-ctx { order: 10; flex: 1 1 12em; font-size: 12px; }
   .o-save { order: 2; max-width: 10.5em; min-height: 36px; padding: 0 10px; }
@@ -974,6 +1059,11 @@ body.room .o-qrow { grid-template-columns: 12px minmax(0, 1fr); }
   /* 상세는 오른쪽 칸 안에 있으므로, 목록·지도 탭에서도 상세만은 보이게 */
   .o-grid:not([data-m="side"]):has(> .o-side > .o-drawer:not([hidden])) > .o-side { display: block; height: 0; overflow: visible; }
   .o-grid:not([data-m="side"]) > .o-side > :not(.o-drawer) { display: none; }
+  /* 목록 탭: 판정 시연 → 점검 목록 → 시연 영상 (영상은 상황 칸에서 빌려 목록 아래에 보인다) */
+  .o-grid[data-m="queue"] > .o-side { display: block; margin-top: 8px; }
+  .o-grid[data-m="queue"] > .o-side > .o-cam { display: flex; }
+  .o-judge { padding: 6px 6px 0; }
+  .oj-stage { aspect-ratio: 2 / 1; }
   .o-toast { bottom: calc(12px + env(safe-area-inset-bottom)); }
   .o-foot { flex-direction: column; }
 }
@@ -1127,3 +1217,64 @@ body.room .o-qrow { grid-template-columns: 12px minmax(0, 1fr); }
   .lym-stop::before, .lym-grp::before { content: ""; position: absolute; inset: -10px; border-radius: 50%; }
   .lym-stop, .lym-grp { position: absolute; }
 }
+
+/* ── 읽기 쉽게 (관제 대시보드 정리) ──
+   · 글자는 12px 아래로 내리지 않는다 · 숫자 카드 설명 · 목록 둘째 줄은 말줄임 대신 두 줄까지
+   · 데스크톱 거르기 줄: 동 · 등급만 늘 보이고, 신고 기간 · 날짜 · 초기화는 ‘필터’ 단추 아래 접이 칸 (폰 시트와 같은 단추·동작) */
+:root:not([data-theme="light"]) { --tx3: #A3B0C0; } /* 보조 글자: 어두운 칸 위 대비 7:1 이상 */
+.o-st, .o-lv, .o-tag, .o-demo, .o-tri .k, .o-tri .s, .o-ai .k, .o-ai .s, .o-rfig figcaption, .lf-cap { font-size: 12px; }
+.o-badge, .o-kv dt, .o-lchip small { font-size: 12px; }
+.o-mchart .mt { font-size: 12px; letter-spacing: -.05em; }
+.o-tri .k { white-space: normal; word-break: keep-all; } .o-trio { align-items: end; } /* 긴 이름은 두 줄, 숫자 줄은 네 칸이 같은 높이 */
+.o-mchart .ml { font-size: 12px; }
+.o-mchart .ml small { font-size: 12px; }
+.o-mx th.cn, .o-mx thead .chip, .o-mx tbody th .chip { font-size: 12px; }
+.o-alt span { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; word-break: keep-all; overflow-wrap: anywhere; }
+@media (min-width: 768px) { .o-kpi .s { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; word-break: keep-all; overflow-wrap: anywhere; } } /* 폰은 설명 줄을 숨긴 그대로 */
+@media (min-width: 1024px) and (max-width: 1279px) { .o-pill { max-width: 17em; } }
+/* 머리: ‘자료 기준’ 날짜 칩 · ‘저장 기록 없음’ 칩은 화면에서 뺀다 (백업은 알림 · 차량 칸의 ‘백업’ 단추가 그대로 #o-save 를 누른다) */
+.o-top .o-ctx, .o-top .o-save { display: none; }
+@media (min-width: 1024px) {
+  .o-ftg { display: inline-flex; order: 1; }
+  .o-ftg b { color: var(--tx3); } .o-ftg.on b { color: var(--acc-tx); }
+  .o-fsum, .o-anago { order: 2; }
+  @media (min-width: 1440px) { .o-fsum + .o-anago { margin-left: 4px; } } /* 후보 수가 보이는 폭: 분석 단추 바로 옆 (가운데 떠 있지 않게) */
+  .o-bar:not(.sheet) .o-f:has(#f-preset), .o-bar:not(.sheet) #f-reset { display: none; }
+  .o-bar.sheet .o-fbody {
+    position: absolute; top: calc(100% + 6px); left: var(--out); z-index: 70; display: grid; justify-items: start; gap: 12px; min-width: 380px; padding: 12px 14px 14px;
+    background: var(--pn); border: 1px solid var(--ln2); border-radius: var(--r-lg); box-shadow: var(--shadow);
+  }
+  .o-bar.sheet .o-fsheet-h { display: flex; align-items: center; justify-content: space-between; justify-self: stretch; }
+  .o-bar.sheet .o-f { flex-wrap: wrap; }
+  .o-bar.sheet .o-sheetbg { background: transparent; }
+}
+
+/* 점검 목록 칸: 시작선 · 비율 · 상자 안에 들기 */
+.o-queue { container: oq / inline-size; }
+.o-qhead { padding-left: 0; }
+.o-qhead .o-chk { justify-content: flex-start; padding-left: calc((44px - 17px) / 2); } /* 목록 행 체크 칸(44px 가운데)과 같은 시작선 */
+.o-qtools { display: grid; grid-template-columns: minmax(0, 1fr) repeat(2, minmax(0, 7.4em)); }
+.o-qtools .o-inp, .o-qtools .o-sel { width: 100%; min-width: 0; }
+.o-qtools .o-sel { text-align: left; text-align-last: left; padding-left: 10px; }
+@container oq (max-width: 340px) { .o-qtools { grid-template-columns: repeat(2, minmax(0, 1fr)); } .o-qtools .o-inp { grid-column: 1 / -1; } } /* 좁은 칸: 검색은 한 줄 통째로 */
+@media (max-width: 767px), (pointer: coarse) and (max-width: 1439px) { .o-qhead { min-height: 44px; } }
+.o-qstat { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+.o-qstat button { min-width: 0; padding: 0 4px; gap: 4px; }
+@container oq (max-width: 380px) { .o-qstat button { flex-direction: column; gap: 0; padding: 3px 2px; line-height: 1.2; } } /* 좁은 칸: 이름 위 · 숫자 아래 */
+.o-ph .o-menu > summary { min-height: 36px; padding: 0 12px; font-size: var(--fs-sm); }
+.o-qrow .o-qm { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; height: 20px; overflow: hidden; } /* 한 줄만 보인다: 안 들어가는 표는 통째로 다음(숨은) 줄로 */
+.o-qrow .o-qm .o-otag { flex: none; margin-right: 0; }
+.o-qmt { flex: 0 0 auto; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.o-qx { flex: none; white-space: nowrap; padding: 0 5px; border: 1px solid var(--ln2); border-radius: 4px; color: var(--tx2); font-size: 12px; font-weight: 600; line-height: 18px; }
+
+/* ───────────── 점검 목록 작은 사진 (ops.js queueRow · 가상 운행 작업에서 추가) ───────────── */
+.o-qmain.th { grid-template-columns: 44px auto minmax(0, 1fr) auto; }
+.o-qlist.rv .o-qmain.th { grid-template-columns: 28px 44px auto minmax(0, 1fr) auto; }
+.o-qth { width: 44px; border-radius: var(--r-sm); box-shadow: inset 0 0 0 1px var(--ln); }
+.o-qth .pf-bx { border-width: 1.5px; }
+@media (max-width: 767px) {
+  .o-qmain.th { grid-template-columns: 40px auto minmax(0, 1fr) auto; }
+  .o-qlist.rv .o-qmain.th { grid-template-columns: 28px 40px auto minmax(0, 1fr) auto; }
+  .o-qth { width: 40px; }
+}
+/* ───────────── (점검 목록 작은 사진 끝) ───────────── */

@@ -7,8 +7,8 @@
 //  - 상세를 닫으면(뒤로 단추·휴대폰 뒤로 가기) 열기 전의 지도 범위·모드·시트 단계·목록 위치로 돌아간다
 //  - 지점이 화면에서 26px 보다 가까우면 묶음 원(개수), 경로 순번이 겹치면 ‘6–9’ 묶음 (map.js cluster · layers.js declutter)
 //  - 주소·동 검색(search.js): 휴대폰은 위 검색 단추 → 검색 화면, 데스크톱은 왼쪽 목록 위 검색창
-//  - 청소차 카메라: 휴대폰은 전체 화면, 데스크톱은 지도 위 작은 창(처음에는 접혀 있음). 작은 창이 가리는 쪽은 지도 맞춤 범위에서 뺀다
-import { $, el, GRADES, ORDER, chip, renderResult, placeName, photoPager, trapOutside, infoDialog } from './ui.js';
+//  - 차량 단추(차량 주행): 지도 위 작은 창(녹화 영상만) + 경로를 따라 움직이는 차. 지난 신고 지점 카드는 왼쪽(휴대폰은 목록 위). 작은 창이 가리는 쪽은 지도 맞춤 범위에서 뺀다 (데스크톱)
+import { $, el, GRADES, ORDER, chip, renderResult, placeName, photoPager, infoDialog } from './ui.js';
 import { loadSd, routeStops, myRecord, heatOf, kakaoTo, dateText, SCORE_PARTS, SD_SGG } from './data.js';
 import { HOT_LABEL, MULTI_LABEL } from './hotspots.js';
 import { RegionMap, project, locate } from './map.js';
@@ -20,11 +20,12 @@ import { createSearch } from './search.js';
 import { downloadCSV, printWorkOrder } from './export.js';
 
 const SD_CODES = ['11', SD_SGG];
+const HOME = ['11']; // 처음 화면: 서울특별시 (구 경계·이름). 줌아웃하면 대한민국 전체, 구·동으로 들어갈 수 있다
 const desktop = window.matchMedia('(min-width: 1024px)');
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 const view = $('#view-map'), sheet = $('#mv-sheet'), head = $('#mv-head'), body = $('#mv-body'), lyBox = $('#mv-layers'), grabBtn = $('#mv-grabbtn');
 const M = {
-  mode: 'status', grades: new Set(ORDER), hot: false, heat: false, rain: false, sweep: false, mine: false,
+  mode: 'status', grades: new Set(ORDER), hot: false, heat: true, rain: false, sweep: false, mine: false,
   view: 'list', sel: null, snap: 'peek', route: null, routeBusy: false, routeErr: '', others: false, mapSheetH: 0, listTop: 0,
 };
 let sd = null, rmap = null, layers = null, started = null, myRecs = [], live = null, liveP = null, cam = 'none', showSeq = 0, search = null;
@@ -69,12 +70,13 @@ function aggregate() {
     }
   }
 }
-// 동 색(막힘 분포)은 레이어에서 켤 때만. 강수량을 켜면 끈다 (면 색 두 가지를 겹치지 않는다)
+// 동 색(막힘 분포): 기본으로 켜져 아주 옅게, 동 단계에만 (구·시·도 면은 칠하지 않는다). 강수량을 켜면 끈다 (면 색 두 가지를 겹치지 않는다)
+const HEAT_SOFT = 0.45;
 function regionInfo(lk, code) {
-  if (M.mode !== 'status' || !M.heat || M.rain || !agg || !agg[lk]) return null;
+  if (lk !== 'dong' || M.mode !== 'status' || !M.heat || M.rain || !agg || !agg[lk]) return null;
   const a = agg[lk].get(code);
   if (!a) return null;
-  return { heat: heatOf(a), label: `장소 ${a.n}곳, 상 ${a.hi}곳·중 ${a.md}곳` };
+  return { heat: heatOf(a) * HEAT_SOFT, label: `장소 ${a.n}곳, 상 ${a.hi}곳·중 ${a.md}곳` };
 }
 function refreshMap() {
   if (!rmap) return;
@@ -539,9 +541,16 @@ function setMode(m, keepView) {
   if (layers) layers.set('route', M.mode === 'route');
   refreshMap(); renderSheet();
   // 모드를 바꾸면 성동구 전체가 보이게 되돌린다 (상세에서 옮겨 둔 화면이 경로를 자르지 않게)
-  if (!keepView && rmap && rmap.st) { if (rmap.st.level === 2) { rmap.goal = rmap.target(); rmap.animateTo(rmap.goal, false); } else rmap.go(SD_CODES); }
+  // 서울특별시·대한민국 화면의 막힘 현황은 그 화면 그대로 둔다 (성동구 점이 그 위에 보인다)
+  if (!keepView && rmap && rmap.st) {
+    const st = rmap.st;
+    const inSdGu = st.level === 2 && st.g && st.g.code === SD_SGG;
+    if (M.mode === 'route' && !inSdGu) rmap.go(SD_CODES); // 추천 경로는 성동구
+    else if (st.level === 3) rmap.go([st.s.code, st.g.code]);
+    else { rmap.goal = rmap.target(); rmap.animateTo(rmap.goal, false); }
+  }
 }
-function filterCount() { return (ORDER.length - M.grades.size) + M.hot + M.heat + M.rain + M.sweep + M.mine; }
+function filterCount() { return (ORDER.length - M.grades.size) + M.hot + !M.heat + M.rain + M.sweep + M.mine; } // 동별 막힘 분포는 켜진 것이 기본
 function paintLyBtn() {
   const n = filterCount();
   $('#mv-lylab').textContent = n ? `지도 설정 ${n}` : '지도 설정';
@@ -552,8 +561,8 @@ function renderLayers() {
   const h = el('div', 'ly-h'); h.appendChild(el('b', '', '지도 설정'));
   const x = el('button', 'kbtn', '닫기'); x.type = 'button'; x.dataset.id = 'close'; x.addEventListener('click', () => openLayers(false)); h.appendChild(x);
   lyBox.appendChild(h);
-  const g = el('div', 'ly-sec'); g.appendChild(el('span', 'ly-k', '등급 · 지도 점 색'));
-  const row = el('div', 'ly-grades');
+  const g = el('div', 'ly-sec'); g.appendChild(el('span', 'ly-k', '등급 · 신고 당시 사진 기준'));
+  const row = el('div', 'ly-grades'); row.setAttribute('role', 'group'); row.setAttribute('aria-label', '지도에 보일 등급 (지금 막혀 있다는 뜻은 아닙니다)');
   for (const k of ORDER) {
     const b = el('button', `gbtn c-${k}`); b.type = 'button'; b.setAttribute('aria-pressed', String(M.grades.has(k))); b.dataset.id = 'g-' + k;
     b.appendChild(el('i')); b.append(GRADES[k].name);
@@ -564,7 +573,6 @@ function renderLayers() {
     row.appendChild(b);
   }
   g.appendChild(row);
-  g.appendChild(el('p', 'ly-note', '지난 신고의 신고 당시 사진 기준입니다. 지금 막혀 있다는 뜻은 아닙니다.'));
   lyBox.appendChild(g);
   const sw = (id, name, sub, on, fn) => {
     const b = el('button', 'ly-sw'); b.type = 'button'; b.setAttribute('role', 'switch'); b.setAttribute('aria-checked', String(on)); b.dataset.id = id;
@@ -574,14 +582,9 @@ function renderLayers() {
     lyBox.appendChild(b);
     return b;
   };
-  sw('hot', HOT_LABEL, sd ? `${sd.hot.length}곳 · 50m 안 막힘 신고 2건 이상 · ${MULTI_LABEL} ${sd.hot.filter((h) => h.multiDay).length}곳` : '', M.hot, () => { M.hot = !M.hot; layers.set('hot', M.hot); afterFilter(); });
-  sw('heat', '동별 막힘 분포', '상·중 장소 비율이 높을수록 붉게', M.heat, () => { M.heat = !M.heat; if (M.heat && M.rain) { M.rain = false; layers.set('rain', false); } afterFilter(); });
-  if (M.heat && !M.rain) {
-    const lg = el('div', 'ly-heatlg'); lg.setAttribute('aria-hidden', 'true');
-    lg.append(el('span', '', '적음'), el('i'), el('span', '', '많음'));
-    lyBox.appendChild(lg);
-  }
-  sw('rain', '강수량', layers && layers.demo() ? '예시 비' : '지난 1시간 · Open-Meteo', M.rain, () => { M.rain = !M.rain; if (M.rain) M.heat = false; layers.set('rain', M.rain); afterFilter(); });
+  sw('hot', HOT_LABEL, sd ? `${sd.hot.length}곳 · ${MULTI_LABEL} ${sd.hot.filter((h) => h.multiDay).length}곳` : '', M.hot, () => { M.hot = !M.hot; layers.set('hot', M.hot); afterFilter(); });
+  sw('heat', '동별 막힘 분포', '상·중 많을수록 붉게', M.heat, () => { M.heat = !M.heat; if (M.heat && M.rain) { M.rain = false; layers.set('rain', false); } afterFilter(); });
+  sw('rain', '강수량', layers && layers.demo() ? '예시 비' : '지난 1시간', M.rain, () => { M.rain = !M.rain; if (M.rain) M.heat = false; layers.set('rain', M.rain); afterFilter(); });
   if (M.rain) {
     const d = el('div', 'ly-demo seg small');
     for (const [v, name] of [[true, '예시 비'], [false, '실제 강수']]) {
@@ -597,7 +600,7 @@ function renderLayers() {
   if (filterCount()) {
     const r = el('button', 'kbtn ly-reset', '모두 처음대로'); r.type = 'button'; r.dataset.id = 'reset';
     r.addEventListener('click', () => {
-      M.grades = new Set(ORDER); M.heat = false;
+      M.grades = new Set(ORDER); M.heat = true;
       for (const id of ['hot', 'rain', 'sweep']) if (M[id]) { M[id] = false; layers.set(id, false); }
       M.mine = false; afterFilter();
     });
@@ -646,7 +649,7 @@ function inset() {
 }
 async function initMap() {
   if (!rmap) rmap = new RegionMap($('#mv-map'), {
-    mode: 'browse', base: { codes: SD_CODES, sidoName: '서울특별시' }, inset, cluster: true,
+    mode: 'browse', wide: true, inset, cluster: true,
     label: '청소 지도: 점을 누르면 그 장소를 봅니다. 동을 누르면 확대하고, 끌어서 옮깁니다',
     regionInfo,
     // 상세를 연 동안에는 지도 위 말풍선을 띄우지 않는다 (아래 칸에 같은 주소·등급이 있다)
@@ -674,7 +677,7 @@ async function initMap() {
   aggregate();
   rmap.setPoints(points());
   M.mapSheetH = desktop.matches ? 0 : snapPx(M.snap);
-  await rmap.go(SD_CODES, { instant: true });
+  await rmap.go(HOME, { instant: true });
   initSearch();
   setControlsReady(true);
 }
@@ -720,7 +723,7 @@ function initSearch() {
   });
 }
 $('#mv-find').addEventListener('click', (e) => { if (ready() && search) search.open(e.currentTarget); });
-$('#mv-up').addEventListener('click', () => { if (rmap) { M.mapSheetH = snapPx(M.snap === 'full' ? 'half' : M.snap); rmap.go(SD_CODES); } });
+$('#mv-up').addEventListener('click', () => { if (rmap) { M.mapSheetH = snapPx(M.snap === 'full' ? 'half' : M.snap); rmap.go(HOME); } });
 
 // ───────────── 내 주변 300m (누를 때만 현재 위치를 읽는다 · 이 기기 안에서만 계산 · 저장·전송 없음) ─────────────
 const NEAR_M = 300;
@@ -769,8 +772,8 @@ async function showNear(pos) {
   try { r = await locate(me.lat, me.lng); } catch { r = null; }
   if (my !== nearSeq || !rmap) return;
   if (!r || !r.sgg || r.sgg.code !== SD_SGG) {
-    nearShow([el('b', '', '현재 위치는 성동구 밖입니다'), el('span', '', '이 지도는 성동구 공개 신고로 만든 시연 지도입니다.')],
-      [nbtn('성동구 시연 지도 보기', () => { clearNear(); if (rmap) { M.mapSheetH = snapPx(M.snap === 'full' ? 'half' : M.snap); rmap.go(SD_CODES); } }, 'kbtn primary')]);
+    nearShow([el('b', '', '현재 위치는 성동구 밖입니다'), ],
+      [nbtn('성동구 지도 보기', () => { clearNear(); if (rmap) { M.mapSheetH = snapPx(M.snap === 'full' ? 'half' : M.snap); rmap.go(SD_CODES); } }, 'kbtn primary')]);
     return;
   }
   // 300m 안의 지난 신고(신고번호 기준, 위치가 확인된 신고 당시 사진)
@@ -835,52 +838,80 @@ $('#mv-near').addEventListener('click', () => {
   }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 });
 });
 
-// ───────────── 청소차 카메라 (livefeed.js) ─────────────
-const camview = $('#camview');
-let camRelease = null;
+// ───────────── 차량 주행 (livefeed.js driveOnly) ─────────────
+// 차량 단추: 지도 위 작은 창(강서구청 블랙박스 녹화 영상만, 사진으로 바뀌지 않음) + 추천 경로를 따라 움직이는 1번 차량.
+// 차가 신고 지점을 지날 때마다 왼쪽(휴대폰은 목록 위 띠)에 그 지점의 ‘신고 사진’ 카드를 위에서부터 쌓는다.
+// 카드는 영상에서 잡아낸 장면이 아니라 그 지점에 이미 있는 성동구 신고 사진이다. 저장하지 않고, 끄면 지운다.
+const drv = el('section', 'mv-drv'); drv.hidden = true; drv.setAttribute('aria-label', '1번 차량이 지난 신고 지점');
+const drvHead = el('div', 'mv-drv-h'); const drvCount = el('span', 'n', '');
+drvHead.append(el('b', '', '지난 신고 지점'), drvCount);
+const drvList = el('ol', 'mv-drv-l'); drvList.setAttribute('aria-live', 'polite');
+const drvEmpty = el('p', 'mv-drv-0', '차가 신고 지점을 지나면 여기에 쌓입니다.');
+drv.append(drvHead, drvEmpty, drvList);
+let drvN = 0;
+/** 데스크톱: 왼쪽 목록 칸 맨 위(검색 아래) · 휴대폰: 아래 목록 바로 위 띠 */
+function placeDrv() {
+  if (desktop.matches) { if (drv.parentNode !== sheet || drv.nextSibling !== $('#mv-grab')) sheet.insertBefore(drv, $('#mv-grab')); }
+  else if (drv.parentNode !== view || drv.nextSibling !== sheet) view.insertBefore(drv, sheet);
+}
+function clearDrv() { drvList.replaceChildren(); drvN = 0; drvCount.textContent = ''; drvEmpty.hidden = false; }
+function addDrv(r) {
+  const p = sd && sd.places.find((x) => x.addr === r.addr);
+  drvN++; drvCount.textContent = `${drvN}곳`; drvEmpty.hidden = true;
+  const li = el('li', 'new');
+  const b = el('button', 'mv-drv-c'); b.type = 'button';
+  const th = el('img', 'th'); th.alt = ''; th.decoding = 'async'; th.loading = 'lazy'; th.src = r.thumb;
+  const tx = el('span', 'tx');
+  const l1 = el('span', 'l1'); l1.append(chip(r.key), el('small', 'src', '신고 사진'));
+  tx.append(l1, el('span', 'ad', placeName(r, true)));
+  b.append(th, tx);
+  b.setAttribute('aria-label', `${placeName(r)}, 등급 ${GRADES[r.key].name}, 신고 사진. 이 장소 보기`);
+  b.addEventListener('click', () => { if (p) openPlace(p, b); });
+  li.appendChild(b);
+  for (const o of drvList.children) o.classList.remove('new');
+  drvList.prepend(li);
+  while (drvList.children.length > 30) drvList.lastChild.remove();
+  drvList.scrollTop = 0; drvList.scrollLeft = 0;
+}
 function ensureLive() {
   if (liveP) return liveP;
   liveP = import('./livefeed.js').then(({ createLiveFeed }) => {
     live = createLiveFeed($('#cv-live'), {
-      getMap: () => rmap, recs: sd.recs, feedRows: 4,
-      onPick: (r) => { const p = sd.places.find((x) => x.addr === r.addr); setCam(desktop.matches ? 'pip' : 'none'); if (p) openPlace(p); },
-      onExpand: () => setCam('full'), onCollapse: () => setCam('none'),
+      getMap: () => rmap, recs: sd.recs, driveOnly: true,
+      onPass: (r) => { if (cam === 'pip') addDrv(r); },
+      onCollapse: () => setCam('none'),
       // 작은 창을 다른 귀퉁이로 옮기면 고른 지점을 다시 보이는 범위 가운데로
       onMove: () => { if (M.sel && M.sel.lat != null && rmap) { const [x, y] = project(M.sel.lng, M.sel.lat); rmap.centerOn(x, y); } },
     });
     return live;
-  }).catch(() => { liveP = null; $('#cv-live').replaceChildren(el('p', 'lf-load', '불러오지 못했습니다.')); });
+  }).catch(() => { liveP = null; });
   return liveP;
 }
-/** cam: 'none' 닫힘 · 'pip' 지도 위 작은 창(데스크톱) · 'full' 전체 화면 */
-let camOpener = null;
+/** cam: 'none' 꺼짐 · 'pip' 차량 주행 (지도 위 작은 영상 창 + 움직이는 차). 전체 화면 카메라는 쓰지 않는다 */
 async function setCam(v) {
-  if (v === 'pip' && !desktop.matches) v = 'none';
+  if (v !== 'pip') v = 'none';
   const was = cam; cam = v;
-  if (v === 'full' && was !== 'full') camOpener = document.activeElement;
-  camview.hidden = v !== 'full';
-  document.body.classList.toggle('lock', v === 'full');
-  // 전체 화면 카메라가 열린 동안 바깥(지도·탭)은 Tab 으로 갈 수 없다
-  if (v === 'full' && !camRelease) camRelease = trapOutside(camview);
-  if (v !== 'full' && camRelease) { camRelease(); camRelease = null; }
   $('#mv-cam').setAttribute('aria-pressed', String(v !== 'none'));
+  if (v === 'pip') { placeDrv(); drv.hidden = false; if (was !== 'pip') clearDrv(); }
+  else { drv.hidden = true; clearDrv(); }
   if (v === 'none' && !live) return;
   await ensureLive();
   if (!live || cam !== v) return;
-  live.dock(v === 'pip' ? 'pip' : 'home');
+  live.dock(v === 'pip' ? 'pip' : 'none');
+  if (v === 'none' && was === 'pip') live.clearTrail();
   live.setActive(v !== 'none' && !view.hidden);
-  const camBtn = $('#mv-cam'), ae = document.activeElement;
-  if (v === 'full') $('#cv-x').focus({ preventScroll: true });
-  else if (was === 'full' && camOpener && camOpener.isConnected && camOpener.offsetParent) camOpener.focus({ preventScroll: true });
-  else if (v === 'pip' && was !== 'pip' && (ae === camBtn || ae === document.body || !ae)) {
-    // 데스크톱: 작은 창이 열리면 카메라 단추가 숨으므로 초점을 작은 창의 ‘접기’로 옮긴다
-    const pm = view.querySelector('.lf-pip .lf-pb2.min'); if (pm) pm.focus({ preventScroll: true });
-  } else if (v === 'none' && was !== 'none' && (!ae || ae === document.body || !ae.isConnected || !ae.offsetParent)) camBtn.focus({ preventScroll: true });
+  if (v === 'pip' && was !== 'pip') {
+    // 켤 때: 서울 전체처럼 넓게 보고 있으면 성동구로 들어가 차가 움직이는 게 보이게 한다 (동까지 들어가 있으면 그대로)
+    if (rmap && rmap.state().level < 2) { M.mapSheetH = snapPx(M.snap === 'full' ? 'half' : M.snap); rmap.go(SD_CODES); }
+    const ae = document.activeElement;
+    if (desktop.matches && (ae === $('#mv-cam') || ae === document.body || !ae)) { const pm = view.querySelector('.lf-pip .lf-pb2.min'); if (pm) pm.focus({ preventScroll: true }); }
+  } else if (v === 'none' && was !== 'none') {
+    const ae = document.activeElement;
+    if (!ae || ae === document.body || !ae.isConnected || !ae.offsetParent) $('#mv-cam').focus({ preventScroll: true });
+  }
 }
-$('#mv-cam').addEventListener('click', () => { if (ready()) setCam(desktop.matches ? (cam === 'pip' ? 'none' : 'pip') : 'full'); });
-$('#cv-x').addEventListener('click', () => setCam(desktop.matches ? 'pip' : 'none'));
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && cam === 'full') setCam(desktop.matches ? 'pip' : 'none'); });
-desktop.addEventListener('change', () => { if (!started) return; if (!view.hidden) setSnap(M.snap, true); if (cam === 'pip') setCam('none'); });
+$('#mv-cam').addEventListener('click', () => { if (ready()) setCam(cam === 'pip' ? 'none' : 'pip'); });
+desktop.addEventListener('change', () => { if (!started) return; if (!view.hidden) setSnap(M.snap, true); if (cam === 'pip') placeDrv(); });
 
 // ───────────── 시작 · 탭 전환 ─────────────
 onMineChange((items) => {
@@ -922,17 +953,12 @@ export async function showMap(opt = '') {
     const p = sd.places.find((x) => x.id === opt.slice(6));
     if (p) { if (M.mode !== 'route') setMode('route'); openPlace(p); }
   }
-  if (opt === 'camera') setCam(desktop.matches ? 'pip' : 'full');
-  else if (cam === 'full') setCam(desktop.matches ? 'pip' : 'none'); // #camera 에서 뒤로 가기 등으로 지도 주소가 되면 전체 화면을 닫는다
+  if (opt === 'camera') setCam('pip'); // #camera 도 차량 주행으로 연다 (전체 화면 카메라는 없다)
   else if (cam !== 'none') setCam(cam); // 다른 탭에서 돌아왔을 때 작은 창을 실제로 다시 붙인다
 }
 export function hideMap() {
   showSeq++;
   if (live) live.setActive(false);
-  if (cam === 'full') {
-    cam = desktop.matches ? 'pip' : 'none'; camview.hidden = true; document.body.classList.remove('lock');
-    if (camRelease) { camRelease(); camRelease = null; }
-  }
   $('#mv-cam').setAttribute('aria-pressed', String(cam !== 'none'));
   if (!lyBox.hidden) { lyBox.hidden = true; $('#mv-lybtn').setAttribute('aria-expanded', 'false'); }
 }

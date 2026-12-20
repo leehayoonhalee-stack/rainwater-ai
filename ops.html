@@ -2,7 +2,7 @@
 <html lang="ko" data-theme="dark">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, viewport-fit=cover">
 <script>
 /* 데스크톱 보기: 휴대폰·태블릿에서 1440 배치를 축소해 본다. CSS 보다 먼저 적용해 깜빡임을 막는다 (ops.js 의 단추가 켜고 끈다) */
 (function () {
@@ -10,13 +10,15 @@
     var d = document.documentElement;
     var mob = matchMedia('(hover: none) and (pointer: coarse)').matches || screen.width < 1024;
     if (mob) d.classList.add('mob');
-    if (mob && localStorage.getItem('dalbit.ops.desk') === '1') {
+    var phone = /[?&]view=phone(&|$)/.test(location.search); // 컴퓨터의 휴대폰 미리보기 틀 안 (viewmode.js)
+    if (mob && !phone && localStorage.getItem('dalbit.ops.desk') !== '0') { // 휴대폰도 기본은 데스크톱 배치. '휴대폰 보기'를 고른 경우만 끔
       d.classList.add('desk');
-      document.querySelector('meta[name="viewport"]').setAttribute('content', 'width=1440, viewport-fit=cover');
+      var k = Math.min(1, Math.round((Math.min(screen.width, screen.height) || 375) / 1440 * 1000) / 1000); document.querySelector('meta[name="viewport"]').setAttribute('content', 'width=1440, initial-scale=' + k + ', minimum-scale=' + k + ', viewport-fit=cover');
     }
   } catch (e) { /* 무시 */ }
 })();
 </script>
+<script src="./viewmode-boot.js" data-key="dalbit.ops.desk" data-phone="0" data-desk="1" data-bg="#0B1119" data-title="관제 대시보드 · 달빗"></script>
 <meta name="theme-color" content="#0B1119">
 <meta name="color-scheme" content="dark">
 <meta name="description" content="달빗 관제 대시보드 (시연): 성동구 과거 신고 사진의 AI 판정을 바탕으로 예방 점검 후보, 점검 목록, 차량별 경로, 강수 대응을 한 화면에서 봅니다.">
@@ -37,7 +39,6 @@
   </a>
   <span class="o-brand"><b>관제 대시보드</b><span class="o-gu">성동구</span></span>
   <p class="o-ctx" id="o-ctx">
-    <span class="o-demo-b">과거 신고 기반 점검 시연</span>
     <span class="o-asof" id="o-asof">자료 기준 —</span>
   </p>
   <span class="o-flex"></span>
@@ -49,21 +50,17 @@
   </button>
   <time class="o-clock" id="o-clock" aria-label="현재 시각">--:--</time>
   <nav class="o-tools" aria-label="도구">
-    <button type="button" class="o-ibtn o-desk" id="o-desk" aria-pressed="false" title="휴대폰에서 데스크톱 화면(1440) 그대로 보기">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="12" rx="1.5"/><path d="M9 20h6M12 16.5V20"/></svg>
-      <span id="o-desk-t">데스크톱 보기</span>
-    </button>
-    <button type="button" class="o-ibtn" id="o-full" aria-pressed="false" aria-label="전체 화면">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
-      <span id="o-full-t">전체 화면</span>
+    <button type="button" class="o-ibtn o-view" id="o-view" aria-label="휴대폰 보기" title="휴대폰 보기">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="2.5" width="11" height="19" rx="2.4"/><path d="M11 18.3h2"/></svg>
+      <span>휴대폰 보기</span>
     </button>
   </nav>
 </header>
 
 <div class="o-bar">
   <label class="o-f o-fdong">
-    <span class="visually-hidden">동</span>
-    <select id="f-dong" class="o-sel"><option value="">성동구 전체</option></select>
+    <span class="visually-hidden">성동구 동 고르기</span>
+    <select id="f-dong" class="o-sel"><option value="">모든 동</option></select>
   </label>
   <button type="button" class="o-btn o-btn-q o-ftg" id="f-toggle" aria-expanded="false" aria-controls="f-body">필터 <b id="f-n">0</b></button>
   <button type="button" class="o-btn o-btn-q o-fsrch" id="f-search" aria-label="주소 검색">
@@ -87,11 +84,10 @@
     <button type="button" class="o-btn o-btn-q" id="f-reset">필터 초기화</button>
   </div>
   <span class="o-fsum" id="f-sum" aria-live="polite"></span>
-  <button type="button" class="o-btn o-btn-q o-anago" id="o-anago" aria-controls="o-ana">분석 <span aria-hidden="true">↓</span></button>
 </div>
 
 <main id="o-main" tabindex="-1">
-  <h1 class="visually-hidden">관제 대시보드 · 성동구 빗물받이 점검 (과거 신고 기반 시연)</h1>
+  <h1 class="visually-hidden">관제 대시보드 · 성동구 빗물받이 점검</h1>
   <p class="o-msg" id="o-msg" hidden></p>
   <div class="o-mockbar" id="o-mockbar" role="status" hidden>
     <b id="o-mockbar-t">도상훈련용 가상 강수 · 실제 기상 예보 아님</b>
@@ -109,6 +105,7 @@
 
     <div class="o-grid" data-m="queue">
       <section class="o-pn o-queue" id="o-queue" aria-labelledby="q-h">
+        <div class="o-judge" id="o-judge" role="group" aria-label="판정 시연"></div>
         <div class="o-ph">
           <h2 id="q-h">점검 목록</h2>
           <span class="o-phs" id="q-sub"></span>
@@ -119,6 +116,7 @@
               <button type="button" class="o-mi" id="q-route-csv">경로 CSV</button>
               <button type="button" class="o-mi" id="q-route-print">경로 작업지시서 인쇄</button>
               <button type="button" class="o-mi" id="q-list-csv">지금 목록 CSV</button>
+              <button type="button" class="o-mi" id="q-xlsx">엑셀(.xlsx) · 목록·경로</button>
               <div class="o-menu-opt" role="group" aria-label="작업지시서에 넣을 것">
                 <label class="o-chk"><input type="checkbox" id="q-opt-photo"><span>작업지시서에 현장 사진</span></label>
                 <label class="o-chk"><input type="checkbox" id="q-opt-qr"><span>작업지시서에 길찾기 QR</span></label>
@@ -195,13 +193,12 @@
 
         <section class="o-pn o-cam" id="o-cam" aria-labelledby="c-h">
           <div class="o-ph">
-            <h2 id="c-h"><button type="button" class="o-cambtn" id="c-tg" aria-expanded="false" aria-controls="c-body">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
-              녹화 영상 시연
-            </button></h2>
-            <span class="o-phs">영상: 강서구청 제공</span>
+            <h2 id="c-h">시연 영상</h2>
+            <span class="o-phs">강서구청 제공</span>
           </div>
-          <div class="o-cbody" id="c-body" hidden></div>
+          <div class="o-cvid">
+            <video id="c-vid" muted loop playsinline preload="none" poster="./media/fourch.jpg" aria-label="노면청소차 블랙박스 시연 영상 (소리 없음)" disablepictureinpicture></video>
+          </div>
         </section>
 
         <aside class="o-drawer" id="o-drawer" role="dialog" aria-modal="false" aria-labelledby="d-title" hidden>
@@ -252,5 +249,6 @@
 
 <noscript><p class="o-msg">이 화면은 자바스크립트가 필요합니다.</p></noscript>
 <script type="module" src="./ops.js"></script>
+<script type="module" src="./tour-resume.js"></script>
 </body>
 </html>

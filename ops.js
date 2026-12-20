@@ -13,18 +13,22 @@ import { RegionMap, loadDong, project } from './map.js';
 import { initLayers, minText } from './layers.js';
 import { planRoute, SPEED_KMH, DEPOT } from './routes.js';
 import { toCSV, printWorkOrder, printHTML, ROUTE_ASSUMPTIONS, csvCell } from './export.js';
+import { downloadXlsx, csvTable } from './xlsx.js';
 import { derive, pairStats, aiStats, monthStats, reasonStats, gradeCount, dongStats, asOfDate, ymd, fromYmd, NEAR_M } from './ops-data.js';
 import { work, CARS, STATUS, saveState, UNDO_MS, REASONS, NOTE_MAX, cleanMemo, OUTCOMES, outcomeOf } from './ops-state.js';
 import { splitByArea, mockForecast, MOCK, MOCK_NOTE, DRILL_STEPS, reportHTML, reportText } from './ops-extra.js';
 import { fetchForecast, lastForecast, rainStage, rainCheck, rainState, mmText, hourText, OFFICIAL_REFS, RAIN_SRC, RAIN_POLICY_NOTE } from './ops-rain.js';
 import { modal, toast } from './ops-ui.js';
 import { downloadBackup, restoreBackup } from './ops-backup.js';
+import { mountViewToggle } from './viewmode.js';
+import { createJudge } from './ops-judge.js';
 
 hubBack(document.getElementById('hub-back')); // 머리 맨 왼쪽 ‘← 달빗 홈’ (따로 된 창이면 ‘닫기’)
 
 const stamp = (iso) => { const d = new Date(iso); if (isNaN(d)) return ''; const z = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())} ${z(d.getHours())}:${z(d.getMinutes())}`; };
 const hm = (ms) => { const d = new Date(ms); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
 const SD_CODES = ['11', SD_SGG];
+const MAP_HOME = ['11']; // 점검 지도 처음 화면: 서울특별시 (성동구 점·경로는 그 위에). 줌아웃하면 대한민국 전체
 const SVGNS = 'http://www.w3.org/2000/svg';
 const svg = (tag, attrs = {}) => { const e = document.createElementNS(SVGNS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
 const short = (p) => placeName(p.rep || p, true);
@@ -44,7 +48,7 @@ const ocName = (w) => (w.o && outcomeOf(w.o) ? outcomeOf(w.o).name : '');
 const F = { dong: '', grades: new Set(ORDER), from: '', to: '', preset: 'all' };
 // 지도 보기 4가지. 레이어는 보기마다 정해지고, '지도 설정'에서 직접 바꿀 수 있다
 const MODES = {
-  status: { name: '점검 현황', L: { dots: true, heat: false, route: false, sweep: false, hot: false, rain: false } },
+  status: { name: '점검 현황', L: { dots: true, heat: true, route: false, sweep: false, hot: false, rain: false } },
   route: { name: '차량별 경로', L: { dots: false, heat: false, route: true, sweep: false, hot: false, rain: false } },
   rain: { name: '강수 대응', L: { dots: true, heat: false, route: false, sweep: false, hot: false, rain: true } },
   region: { name: '지역 분석', L: { dots: true, heat: true, route: false, sweep: false, hot: true, rain: false } },
@@ -57,7 +61,7 @@ let sd = null, D = null, placesG = [], placesF = [], asOf = '', dongs = [];
 let locFail = false; // 위치 자료(seongdong_loc.json)를 못 받음: 0곳이 아니라 '모름' → 숫자 '—', 경로·일괄 처리·내보내기 멈춤
 const LOC_FAIL = '위치 자료를 불러오지 못했습니다';
 const retryBtn = (cls = 'o-btn o-btn-s') => { const b = btn(cls, '다시 시도'); b.addEventListener('click', () => location.reload()); return b; };
-let rmap = null, layers = null, live = null, liveP = null;
+let rmap = null, layers = null;
 let route = null, routeBusy = false, routeErr = '', routeKey = '', routeSeq = 0, visit = new Map(), routeTargetsAt = [];
 let fc = null, fcErr = '', fcBusy = false;
 // fc = 화면에 보이는 강수(실제 또는 도상훈련 가상) · fcReal = 실제 예보만 (보고서는 이것만 쓴다. 가상 값은 저장·내보내기 안 함)
@@ -79,43 +83,28 @@ const CAR_TONE = { '1호차': 'c1', '2호차': 'c2', '3호차': 'c3' };
 let drawer = null; // { key, opener }
 let tab = 'alert', mtab = 'queue';
 let searchFn = null; // search.js searchPlaces (있으면)
+let sim = null; // 가상 운행 (ops-sim.js): 화면에만 · 작업 기록에 쓰지 않는다. 켜져 있으면 실제 점은 지도에서 뺀다
 
-// ───────────── 머리: 시각 · 전체 화면 · 저장 상태 ─────────────
+// ───────────── 머리: 시각 · 보기 전환 · 저장 상태 ─────────────
 function tickClock() { const d = new Date(); $('#o-clock').textContent = `${two(d.getHours())}:${two(d.getMinutes())}`; }
-const fsOk = !!(document.documentElement.requestFullscreen && document.fullscreenEnabled);
-if (!fsOk) $('#o-full').hidden = true;
-$('#o-full').addEventListener('click', () => {
-  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-  else document.documentElement.requestFullscreen().catch(() => {});
-});
-document.addEventListener('fullscreenchange', () => {
-  const on = !!document.fullscreenElement;
-  $('#o-full').setAttribute('aria-pressed', String(on));
-  $('#o-full-t').textContent = on ? '전체 화면 끝' : '전체 화면';
-  $('#o-full').setAttribute('aria-label', on ? '전체 화면 끝내기' : '전체 화면');
-});
 $('#o-rainpill').addEventListener('click', () => { showSide('rain'); $('#t-rain').focus(); });
 
 // ───────────── 데스크톱 보기 (휴대폰·태블릿에서 1440 배치를 축소해 본다) ─────────────
 // 처음 적용은 ops.html 머리 스크립트가 한다(깜빡임 없이). 여기서는 단추로 켜고 끄고, 바뀐 폭에 맞춰 다시 그린다.
 const DESK_K = 'dalbit.ops.desk';
-const VP_MOBILE = 'width=device-width, initial-scale=1, viewport-fit=cover';
-const VP_DESK = 'width=1440, viewport-fit=cover';
-function paintDesk() {
-  const on = document.documentElement.classList.contains('desk'), b = $('#o-desk');
-  b.setAttribute('aria-pressed', String(on));
-  $('#o-desk-t').textContent = on ? '모바일 보기' : '데스크톱 보기';
-  b.title = on ? '휴대폰 화면에 맞춘 배치로 돌아가기' : '휴대폰에서 데스크톱 화면(1440) 그대로 보기 · 두 손가락으로 확대';
-}
+const VP_MOBILE = 'width=device-width, initial-scale=1, minimum-scale=1, viewport-fit=cover';
+const DESK_SC = Math.min(1, Math.round((Math.min(screen.width, screen.height) || 375) / 1440 * 1000) / 1000);
+const VP_DESK = `width=1440, initial-scale=${DESK_SC}, minimum-scale=${DESK_SC}, viewport-fit=cover`; // 처음부터 화면 전체가 한눈에 들어오게
 let deskTimer = 0;
 function setDesk(on) {
   const d = document.documentElement;
   d.classList.toggle('desk', on);
   let stored = true;
-  try { if (on) localStorage.setItem(DESK_K, '1'); else localStorage.removeItem(DESK_K); } catch { stored = false; }
+  try { localStorage.setItem(DESK_K, on ? '1' : '0'); } catch { stored = false; }
   document.querySelector('meta[name="viewport"]').setAttribute('content', on ? VP_DESK : VP_MOBILE);
-  paintDesk();
   window.scrollTo(0, 0);
+  // 확대해 둔 배율이 남으면 글자·단추가 커지고 비율이 깨진다 → 저장이 되면 바로 새로고침해 배율을 처음(틀에 맞춤)으로 되돌린다
+  if (stored && saveState().s !== 'unavailable') { location.reload(); return; }
   // 배치 폭이 바뀐 뒤: 폰 탭 역할 · 저장 글 · 지도 · 칸 높이를 새 폭에 맞춘다
   requestAnimationFrame(() => requestAnimationFrame(() => {
     window.dispatchEvent(new Event('resize'));
@@ -132,8 +121,8 @@ function setDesk(on) {
     else toast(on ? '이 브라우저는 데스크톱 보기를 바로 적용하지 못했습니다 · 두 손가락으로 축소해 보세요' : '화면 폭이 바로 돌아오지 않았습니다 · 작업 기록을 JSON 으로 내보낸 뒤 새로고침하세요', { tone: 'dz' });
   }, 400);
 }
-paintDesk();
-$('#o-desk').addEventListener('click', () => setDesk(!document.documentElement.classList.contains('desk')));
+// 단추 하나(viewmode.js): 휴대폰·태블릿은 위 setDesk 로 데스크톱 ⇄ 휴대폰 배치, 컴퓨터는 휴대폰 미리보기 틀
+mountViewToggle($('#o-view'), { isDesk: () => document.documentElement.classList.contains('desk'), onSwitch: setDesk });
 
 /** 저장 상태 단추: 저장됨 · 저장 중 · 저장 실패(다시 시도) · 임시 사용 */
 const saveMQ = window.matchMedia('(max-width: 767px)');
@@ -199,7 +188,7 @@ const chromeRO = new ResizeObserver(() => {
 for (const s of CHROME) chromeRO.observe($(s));
 
 // ───────────── 분석: 점검 업무 아래 칸 (머리 줄 ‘분석 ↓’로 바로 간다) ─────────────
-$('#o-anago').addEventListener('click', () => {
+$('#o-anago')?.addEventListener('click', () => {
   const sec = $('#o-ana');
   // 위에 붙어 있는 머리 줄·거르기 줄 높이만큼 띄워서 쪽 전체를 옮긴다 (scrollIntoView 의 부드러운 이동은 일부 화면에서 멈춘다)
   let off = 8;
@@ -345,7 +334,7 @@ function recompute() {
 }
 function renderAll() {
   renderKpis(); renderQueue(); refreshMap(); renderAlerts(); renderRain(); renderDong();
-  renderAnalysis();
+  renderAnalysis(); renderJudge();
   if (drawer) renderDrawer();
   paintSave();
 }
@@ -458,24 +447,24 @@ function renderKpis() {
   }
   const c = counts();
   const saved = saveState().s === 'saved';
-  box.appendChild(kpi('pri', c.hiWait ? 'hi' : 'none', '우선 미배정', num(c.hiWait), '곳', `상 등급 · 전체 미배정 점검 후보 ${c.wait}곳`, null,
+  box.appendChild(kpi('pri', c.hiWait ? 'hi' : 'none', '우선 미배정', num(c.hiWait), '곳', `전체 미배정 ${c.wait}곳`, null,
     `우선 미배정 상 등급 ${c.hiWait}곳, 전체 미배정 점검 후보 ${c.wait}곳. 누르면 이 목록만 봅니다`));
 
   const bar = el('span', 'o-kbar'); bar.setAttribute('aria-hidden', 'true');
   const f1 = el('i', 'dn'); f1.style.width = pct(c.done, c.target, 2) + '%';
   const f2 = el('i', 'as'); f2.style.width = pct(c.asg, c.target, 2) + '%';
   bar.append(f1, f2);
-  const pk = kpi('prog', 'none', '이번 점검 진행률', `${c.done} / ${c.target}`, '곳', saved ? `점검 완료 ${pct(c.done, c.target)}% · 점검 배정 ${c.asg}곳` : '저장 안 됨 · 이 화면에만 반영', bar);
+  const pk = kpi('prog', 'none', '이번 점검 진행률', `${c.done} / ${c.target}`, '곳', saved ? `완료 ${pct(c.done, c.target)}% · 배정 ${c.asg}곳` : '저장 안 됨', bar);
   if (!saved) pk.classList.add('unsaved');
   box.appendChild(pk);
 
   let rv = '—', ru = '', rs = '';
-  if (routeBusy) { rv = '계산 중'; rs = `도로망 경로 · ${scopeName()}`; }
+  if (routeBusy) { rv = '계산 중'; rs = scopeName(); }
   else if (routeErr) { rv = '—'; rs = '경로 계산 실패'; }
   else if (route) {
     const doneIn = routeScope().filter((p) => work.of(p).s === 'done').length;
     rv = num(route.order.length); ru = '곳';
-    rs = route.order.length ? `${route.km.toFixed(1)}km · 이동 약 ${minText(route.km / SPEED_KMH * 60)} · 작업 포함 약 ${minText(tripMin(route.km, route.order.length))}${doneIn ? ` · 완료 ${doneIn}곳 제외` : ''}` : '남은 방문 없음';
+    rs = route.order.length ? `${route.km.toFixed(1)}km · 약 ${minText(tripMin(route.km, route.order.length))}${doneIn ? ` · 완료 ${doneIn}곳 제외` : ''}` : '남은 방문 없음';
     if (R.car) rs = `${R.car} · ` + rs;
   }
   box.appendChild(kpi('route', 'none', '남은 점검 경로', rv, ru, rs, null, `남은 점검 경로 ${rv}${ru}, ${rs}. 누르면 지도에서 경로를 봅니다`));
@@ -490,7 +479,7 @@ function rainKpi(box) {
     const hd = rainHeadText(rs2);
     wv = hd.text; tone = hd.lv;
     ws = wv === '갱신 지연' ? `마지막 수신 ${hm(fc.at)} · 최대 ${mmText(fc.max)}`
-      : `향후 24시간 최대 ${mmText(fc.max)} · 받은 시각 ${hm(fc.at)}` + (rs2.id !== 'ok' && rs2.id !== 'none' ? ` · ${rs2.text}` : '');
+      : `24시간 최대 ${mmText(fc.max)} · ${hm(fc.at)}` + (rs2.id !== 'ok' && rs2.id !== 'none' ? ` · ${rs2.text}` : '');
     if (fc.mock) { wv = `모의 · ${wv}`; ws = `${MOCK_NOTE} · 최대 ${mmText(fc.max)}`; }
   }
   box.appendChild(kpi('rain', 'rain-' + tone, '강수 전망', wv, '', ws));
@@ -633,19 +622,23 @@ function queueRow(p, rv) {
   lab.appendChild(cb); li.appendChild(lab);
   const b = btn('o-qmain');
   if (rv) b.appendChild(el('span', 'o-vn' + (v ? '' : ' z'), v ? String(v) : '–'));
+  // 작은 사진 (신고 당시 사진 · 상세 칸과 같은 파일). 글자만 있는 목록이 되지 않게
+  if (p.rep && p.rep.thumb) { b.classList.add('th'); b.appendChild(photoFrame(p.rep.thumb, { ar: p.rep.ar, box: p.rep.box, key: p.rep.key, frameAr: 1, zoom: false, lazy: true, cls: 'o-qth' })); }
   b.appendChild(chip(p.key));
   const t = el('span', 'o-qt');
   t.appendChild(el('b', '', short(p)));
   const bits = [p.dong || ''];
   if (v && !rv) bits.push(`방문 ${v}번째`);
-  if (p.reports > 1) bits.push(`이 주소 신고 ${p.reports}건`);
-  if (p.hot) bits.push(p.hot.multiDay ? '여러 날 신고' : '신고 집중');
-  const nt = work.note(p); if (nt.r.length || nt.m) bits.push('현장 메모');
+  const tags = []; // 둘째 줄은 ‘동 · 방문 순서’ 한 줄, 덧붙임은 작은 표로 (칸이 좁으면 표가 먼저 줄어든다)
+  if (p.reports > 1) tags.push(`신고 ${p.reports}건`);
+  if (p.hot) tags.push(p.hot.multiDay ? '여러 날 신고' : '신고 집중');
+  const nt = work.note(p); if (nt.r.length || nt.m) tags.push('현장 메모');
   const qm = el('span', 'o-qm');
   const oc = w.o && outcomeOf(w.o);
   if (oc) qm.appendChild(el('span', `o-otag oc-${w.o}`, oc.short));
   if (w.carried && w.s !== 'done') qm.appendChild(el('span', 'o-otag oc-carry', '이월'));
-  qm.append(bits.filter(Boolean).join(' · '));
+  qm.appendChild(el('span', 'o-qmt', bits.filter(Boolean).join(' · ')));
+  for (const x of tags) qm.appendChild(el('span', 'o-qx', x));
   t.appendChild(qm);
   b.appendChild(t);
   b.appendChild(el('span', `o-st s-${w.s}`, stText(w)));
@@ -752,7 +745,7 @@ function paintExport() {
   const n = route && route.order ? route.order.length : 0;
   $('#q-export-n').textContent = locFail ? '위치 자료 없음 · 내보낼 수 없음' : CMP.on ? '차량 3대 비교 중 · 경로 내보내기는 차량 하나를 고른 뒤' : routeBusy ? '경로 계산 중' : `추천 방문 순서: ${scopeName()} · 방문 ${n}곳${route && route.km ? ` · ${route.km.toFixed(1)}km` : ''}`;
   $('#q-route-csv').disabled = locFail || !n || routeBusy || CMP.on; $('#q-route-print').disabled = locFail || !n || routeBusy || CMP.on;
-  $('#q-list-csv').disabled = locFail; $('#q-report-print').disabled = locFail; $('#q-report-copy').disabled = locFail;
+  $('#q-list-csv').disabled = locFail; $('#q-xlsx').disabled = locFail; $('#q-report-print').disabled = locFail; $('#q-report-copy').disabled = locFail;
 }
 /** export.js 의 CSV 에 점검 상태·담당 칸을 붙인다 (방문 순서는 추천 경로) */
 export function queueCSV(list) {
@@ -791,6 +784,15 @@ $('#q-export').addEventListener('toggle', () => {
 });
 $('#q-route-csv').addEventListener('click', () => { closeMenu(); download(`달빗_점검경로_${R.car || '전체'}_${ymd(new Date())}.csv`, queueCSV(routePlaces())); toast(`경로 CSV · 방문 ${routePlaces().length}곳`); });
 $('#q-list-csv').addEventListener('click', () => { closeMenu(); const l = sorted(queueList()); download(`달빗_점검목록_${ymd(new Date())}.csv`, queueCSV(l)); toast(`목록 CSV · ${l.length}곳 (방문 순서는 추천 경로 기준)`); });
+// 엑셀: 위 두 CSV 와 같은 내용 (시트 '점검목록' + 추천 경로가 있으면 '점검경로')
+$('#q-xlsx').addEventListener('click', () => {
+  closeMenu(); if (locFail) return;
+  const l = sorted(queueList()), rp = !routeBusy && !CMP.on ? routePlaces() : [];
+  const sheets = [{ name: '점검목록', ...csvTable(queueCSV(l)) }];
+  if (rp.length) sheets.push({ name: `점검경로 ${R.car || '전체'}`, ...csvTable(queueCSV(rp)) });
+  downloadXlsx(`달빗_점검_${ymd(new Date())}.xlsx`, sheets);
+  toast(`엑셀 · 목록 ${l.length}곳${rp.length ? ` · 경로 ${rp.length}곳` : ''}`);
+});
 $('#q-route-print').addEventListener('click', () => { closeMenu(); printRoute(); });
 /** 작업지시서: 추천 경로 그대로 (다시 계산하지 않는다) */
 function printRoute() {
@@ -814,8 +816,8 @@ const LAYERS = [
 const NOTES = {
   status: '',
   route: '',
-  rain: '지도 = 동별 지난 1시간 (모델) · 24시간 예보는 강수 대응 칸',
-  region: '동별 상·중 분포 지수 · 표본 적은 동은 "자료 적음"',
+  rain: '동별 지난 1시간 (모델)',
+  region: '동별 상·중 분포 지수',
 };
 function buildMapControls() {
   const mb = $('#m-mode');
@@ -893,6 +895,7 @@ function setLayer(id, v, quiet) {
   if (!quiet) { if (id === 'dots' || id === 'heat') refreshMap(); renderLegend(); }
 }
 function regionInfo(lk, code) {
+  if (sim && sim.on) return null; // 가상 운행 동안 동 색·장소 수(전체 자료)는 감춘다
   if (!L.heat || lk !== 'dong') return null;
   const a = { n: 0, hm: 0, hi: 0, md: 0, judged: 0 };
   for (const p of placesG) {
@@ -901,9 +904,10 @@ function regionInfo(lk, code) {
     if (p.key === 'high') { a.hi++; a.hm++; } else if (p.key === 'mid') { a.md++; a.hm++; }
   }
   if (!a.n) return null;
-  return { heat: heatOf(a), count: a.n, label: `장소 ${a.n}곳, 상 ${a.hi}곳·중 ${a.md}곳${a.n < 3 ? ' (자료 적음)' : ''}` };
+  return { heat: heatOf(a) * (mode === 'region' ? 1 : 0.45), count: a.n, label: `장소 ${a.n}곳, 상 ${a.hi}곳·중 ${a.md}곳${a.n < 3 ? ' (자료 적음)' : ''}` };
 }
 function mapPoints() {
+  if (sim && sim.on) return [];
   if (!L.dots) return [];
   if (mode === 'rain') return placesF.filter((p) => work.of(p).s !== 'done' && (NEED.includes(p.key) || p.hot));
   return placesF.slice();
@@ -924,6 +928,7 @@ function placeMarks() {
   const want = new Set();
   if (L.dots && mode !== 'route') {
     for (const p of rmap.points) {
+      if (p.clu) continue; // 묶음 원(서울특별시·대한민국 화면) 안의 점에는 작업 표시를 달지 않는다
       const w = work.of(p); if (w.s === 'wait') continue;
       if (drawer && drawer.key === work.key(p)) continue; // 고른 지점 둘레에는 다른 표식을 두지 않는다
       const k = work.key(p); want.add(k);
@@ -959,7 +964,7 @@ function navRecord(st) {
   const key = st.codes.join('/');
   const hs = history.state && typeof history.state === 'object' ? history.state : {};
   if (hs.om === undefined || navReplace) { navReplace = false; history.replaceState({ ...hs, om: key }, ''); }
-  else if (hs.om !== key) history.pushState({ om: key }, '');
+  else if (hs.om !== key) { if (st.auto) history.replaceState({ ...hs, om: key }, ''); else history.pushState({ om: key }, ''); } // 줌아웃으로 오른 단계는 기록을 쌓지 않는다
 }
 window.addEventListener('popstate', (e) => {
   const key = e.state && e.state.om;
@@ -968,7 +973,7 @@ window.addEventListener('popstate', (e) => {
 });
 async function initMap() {
   rmap = new RegionMap($('#o-map'), {
-    mode: 'browse', base: { codes: SD_CODES, sidoName: '서울특별시' },
+    mode: 'browse', wide: true,
     label: '점검 지도: 점을 누르면 장소 상세, 동을 누르면 그 동으로 거릅니다',
     regionInfo, heatLabel: '상·중 등급 분포 지수 (상·중 비율 × 표본 수 가중)',
     pointTip: (p) => { const w = work.of(p); return [`${GRADES[p.key].name} · ${short(p)}`, `${p.dong} · ${stText(w)}`]; },
@@ -979,7 +984,7 @@ async function initMap() {
       navRecord(st);
     },
     onPoint: (p, how) => { if (p && how === 'click') openPlace(p); },
-    onOverlays: () => { if (layers) layers.place(); if (live) live.place(); placeMarks(); },
+    onOverlays: () => { if (layers) layers.place(); placeMarks(); },
   });
   layers = initLayers({
     rmap, hotSpots: () => hotSpotsF(), getStops: () => stopsOf(routeTargets()),
@@ -989,10 +994,12 @@ async function initMap() {
   rmap.setPoints(mapPoints());
   // 새로고침·뒤로 가기로 다시 온 경우: 남아 있는 지도 단계(history.state.om)로 시작하고, 첫 이동은 기록을 바꾸기만 한다
   const om = history.state && typeof history.state.om === 'string' ? history.state.om.split('/') : null;
-  const okOm = om && om.length <= 3 && om.slice(0, 2).join('/') === SD_CODES.join('/') && (om.length < 3 || dongs.some((d) => d.code === om[2]));
-  if (okOm && om.length === 3 && !F.dong) setDong(om[2], false);
+  // 처음 화면은 서울특별시. 남아 있는 지도 단계는 대한민국·다른 시·도·구도 그대로 (성동구 동이면 목록도 그 동으로 거른다)
+  const okOm = om && om.length <= 3 && om.every((c) => /^\d*$/.test(c)) && (om.length < 3 || om.slice(0, 2).join('/') !== SD_CODES.join('/') || dongs.some((d) => d.code === om[2]));
+  const sdDong = okOm && om.length === 3 && om.slice(0, 2).join('/') === SD_CODES.join('/');
+  if (sdDong && !F.dong) setDong(om[2], false);
   navReplace = true;
-  await rmap.go(F.dong ? [...SD_CODES, F.dong] : SD_CODES, { instant: true });
+  await rmap.go(F.dong ? [...SD_CODES, F.dong] : (okOm ? om : MAP_HOME), { instant: true });
   for (const id of ['route', 'sweep', 'hot', 'rain']) if (L[id]) layers.set(id, true);
   renderLegend();
 }
@@ -1258,14 +1265,13 @@ function drawRain(box) {
     s1.addEventListener('click', () => applyCond(COND.keys(new Set(top.map(work.key)), '비 오기 전 확인')));
     act.append(s1); sec.appendChild(act);
   }
-  sec.appendChild(el('p', 'o-fine', `순서: 우선순위 산정 점수 + ${MULTI_LABEL} 10점 · 점검 완료 제외 · 시연용 순서`));
   box.appendChild(sec);
   // 덮개 별도 큐: 덮개는 막힘 판정이 아니라 설치 목적 확인 대상 (비 오기 전 개방 여부)
   const capL = placesF.filter(COND.capped().test);
   const cs = el('section', 'o-rtop o-capq');
   const chh = el('div', 'o-sh'); chh.appendChild(el('h3', '', '덮개(설치 목적 확인) 점검 전')); chh.appendChild(el('span', '', `${capL.length}곳`));
   cs.appendChild(chh);
-  cs.appendChild(el('p', 'o-fine', `${ACTION.capped.label} · ${ACTION.capped.action} · 막힘 등급과 따로 봅니다`));
+  cs.appendChild(el('p', 'o-fine', ACTION.capped.action));
   if (capL.length) {
     const act = el('div', 'o-acts');
     const b = btn('o-btn o-btn-s o-btn-q', `덮개 ${capL.length}곳 목록에서 보기`);
@@ -1301,7 +1307,7 @@ function drillBox(level) {
   const b = btn('o-btn o-btn-s', `상 등급 미배정 목록 열기 (${hw}곳)`, { 'data-fid': 'drill-open' }); b.disabled = !hw;
   b.addEventListener('click', () => applyCond(COND.hiWait()));
   act.appendChild(b); sec.appendChild(act);
-  sec.appendChild(el('p', 'o-fine', '체크는 이 화면에만 남고 저장하지 않습니다. 배정·완료는 실제 작업 기록이므로 훈련 중에도 그대로 저장됩니다.'));
+  sec.appendChild(el('p', 'o-fine', '체크는 저장 안 됨 · 배정·완료는 저장됨'));
   return sec;
 }
 
@@ -1368,7 +1374,7 @@ function drawDong(box) {
   t.appendChild(el('span', '', `성동구 전체 · 점검 완료 ${tot.done} · 점검 배정 ${tot.assigned} · 미배정 ${tot.target - tot.done - tot.assigned} / 상·중 ${tot.target}곳`));
   big.append(t, bar);
   // 이 칸(진행률·차량·동 표)은 동 거르기와 상관없이 성동구 전체 기준
-  if (F.dong) big.appendChild(el('p', 'o-fine', `동 거르기(${dongName(F.dong)})와 상관없이 성동구 전체 기준입니다`));
+  if (F.dong) big.appendChild(el('p', 'o-fine', '성동구 전체 기준'));
   if (saveState().s !== 'saved') big.appendChild(el('p', 'o-dlg-warn', '저장되지 않은 변경이 있습니다 · 위 숫자는 이 화면에만 반영'));
   box.appendChild(big);
   // 차량별 업무량: 남은 곳 · 이동 거리 · 작업 포함 시간 · 예상 종료 (출발 시각부터)
@@ -1498,7 +1504,7 @@ async function autoAssignDlg() {
   ];
   const ex = plans.filter((x) => x.existing);
   if (ex.length) body.push(el('p', 'o-fine', `이미 배정한 곳(${ex.map((x) => `${x.car} ${x.existing}곳`).join(' · ')})은 그대로 두고, 미배정만 더합니다.`));
-  body.push(el('p', 'o-fine', '시연용 제안입니다. 실행 뒤 10초 동안 되돌릴 수 있고, 장소마다 담당 차량을 다시 바꿀 수 있습니다.'));
+  body.push(el('p', 'o-fine', '실행 뒤 10초 동안 되돌릴 수 있고, 장소마다 담당 차량을 다시 바꿀 수 있습니다.'));
   const ok = await modal({ title: '권역별 자동 배정안 미리보기', body, actions: [{ label: '취소', kind: 'quiet', value: false }, { label: `${targets.length}곳 배정`, kind: 'primary', value: true }], wide: true });
   if (!ok) return;
   // 미리보기 사이 다른 탭에서 새 주기를 시작했으면 옛 배정안을 새 주기에 넣지 않는다
@@ -1660,29 +1666,29 @@ async function pastCycles() {
   await modal({ title: `이전 점검 주기 ${list.length}개`, body: [el('p', 'o-fine', '읽기 전용 · 이 기기에 보관된 기록'), wrap], wide: true });
 }
 
-// ───────────── 녹화 영상 시연 ─────────────
-const camBtn = $('#c-tg'), camBody = $('#c-body');
-camBtn.addEventListener('click', () => setCam(camBtn.getAttribute('aria-expanded') !== 'true'));
-async function setCam(on) {
-  camBtn.setAttribute('aria-expanded', String(on));
-  camBody.hidden = !on;
-  $('#o-cam').classList.toggle('open', on);
-  $('.o-mapp').classList.toggle('cam-on', on);
-  if (!on) { if (live) live.setActive(false); return; }
-  if (!liveP) {
-    camBody.replaceChildren(el('p', 'o-none', '준비 중'));
-    liveP = import('./livefeed.js').then(({ createLiveFeed }) => {
-      camBody.replaceChildren();
-      const root = el('div', 'o-live'); camBody.appendChild(root);
-      live = createLiveFeed(root, {
-        getMap: () => rmap, recs: sd.recs.filter((r) => r.k === '신고당시'), feedRows: 3,
-        onPick: (r) => { const p = D.places.find((x) => x.addr === r.addr); if (p) openPlace(p); },
-      });
-      return live;
-    }).catch((e) => { liveP = null; camBody.replaceChildren(el('p', 'o-none', `불러오지 못함 (${String((e && e.message) || e)})`)); });
-  }
-  await liveP;
-  if (live && camBtn.getAttribute('aria-expanded') === 'true') live.setActive(true);
+// ───────────── 시연 영상 (강서구 노면청소차 블랙박스 · 한 화면만, 소리 없이 반복) ─────────────
+{
+  const v = $('#c-vid');
+  const SRC = new URL('./media/fourch.mp4', location.href).href;
+  const rm = matchMedia('(prefers-reduced-motion: reduce)');
+  let shown = false;
+  const sync = () => {
+    if (!v.getAttribute('src') && shown) v.src = SRC;
+    if (shown && !document.hidden && !rm.matches) { const pr = v.play(); if (pr && pr.catch) pr.catch(() => { v.controls = true; }); }
+    else v.pause();
+    v.controls = rm.matches; // 움직임 줄이기: 저절로 틀지 않고 재생 단추를 둔다
+  };
+  if ('IntersectionObserver' in window) new IntersectionObserver((es) => { shown = es.some((e) => e.isIntersecting); sync(); }).observe(v);
+  else { shown = true; sync(); }
+  document.addEventListener('visibilitychange', sync);
+}
+
+// ───────────── 판정 시연 (점검 목록 위) ─────────────
+let judge = null;
+function renderJudge() {
+  if (locFail) return;
+  if (!judge) judge = createJudge($('#o-judge'), { onOpen: (p, opener) => openPlace(p, opener) });
+  judge.update(placesF);
 }
 
 // ───────────── 분석: 최근 판정 · 월별 · 전후 · 판단 불가 · AI 성능 ─────────────
@@ -1697,7 +1703,7 @@ function renderAnalysis() {
   const scope = (D.all ? '전체 기간' : '기간 적용') + (narrowed ? ' · 고른 장소' : ' · 성동구 전체');
   const recent = recs.filter((r) => r.k === '신고당시' && r.thumb)
     .sort((a, b) => (b.rdate || b.d || '').localeCompare(a.rdate || a.d || '') || b.f.localeCompare(a.f)).slice(0, 14);
-  $('#fd-sub').textContent = `과거 신고 당시 사진 · ${scope}`;
+  $('#fd-sub').textContent = scope;
   const fl = $('#fd-list'); fl.replaceChildren();
   for (const r of recent) {
     const li = el('li');
@@ -2055,7 +2061,7 @@ function drawBody(p) {
 
   // 우선순위 산정 근거 (접힘, 시연용)
   const why = el('details', 'o-ds o-why');
-  const sm = el('summary'); sm.appendChild(el('b', '', '우선순위 산정 근거')); sm.appendChild(el('span', 'o-demo-t', `시연용 점수 ${p.score}`));
+  const sm = el('summary'); sm.appendChild(el('b', '', '우선순위 산정 근거')); sm.appendChild(el('span', 'o-demo-t', `점수 ${p.score}`));
   why.appendChild(sm);
   const lg = el('ul', 'o-sclg');
   for (const [k, name] of SCORE_PARTS) { const li = el('li'); li.append(name); li.appendChild(el('b', '', `+${p.parts[k] || 0}`)); lg.appendChild(li); }
@@ -2121,6 +2127,13 @@ function applyUrl() {
   }
   if (miss.length) toast(`주소 줄의 ${miss.join(' · ')}을(를) 찾지 못했습니다`, { tone: 'dz', ms: 6000 });
 }
+/** 가상 운행 단추 (지도 칸 머리). 파일을 못 받으면 단추 없이 그대로 */
+function loadSim() {
+  if (locFail || sim) return;
+  import('./ops-sim.js').then((m) => {
+    sim = m.initSim({ rmap, places: () => (D ? D.places : []), start: startPt, workMin: () => workMin, refresh: refreshMap, head: $('#o-mapp .o-mph') });
+  }).catch(() => { /* 가상 운행 없이 */ });
+}
 async function start() {
   tickClock(); setInterval(tickClock, 15000);
   paintSave();
@@ -2145,7 +2158,7 @@ async function start() {
   buildFilters(); buildMapControls(); paintFilters();
   recompute();
   setTab('alert');
-  initMap().then(() => { setMode(mode); scheduleRoute(); applyUrl(); }).catch((e) => {
+  initMap().then(() => { setMode(mode); scheduleRoute(); applyUrl(); loadSim(); }).catch((e) => {
     $('#o-map').replaceChildren(el('p', 'o-none', `지도를 불러오지 못했습니다. (${String((e && e.message) || e)})`));
   });
   loadRain(false);

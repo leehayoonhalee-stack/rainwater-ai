@@ -15,11 +15,11 @@ const SVGNS = 'http://www.w3.org/2000/svg';
 const svg = (tag, attrs = {}) => { const e = document.createElementNS(SVGNS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
 const r3 = (v) => Math.round(v * 1000) / 1000;
 const CAR = '청소차 1호';
-const PHOTO_LABEL = '성동구 신고 사진 · 저장된 판정'; // 사진을 보일 때: 강서구 영상·청소차·속도 표시를 쓰지 않는다
+const PHOTO_LABEL = '신고 사진'; // 사진을 보일 때: 강서구 영상·청소차·속도 표시를 쓰지 않는다
 // 카메라 영상: 강서구 노면청소차 블랙박스 4채널 화면(강서구청 제공)을 휴대폰으로 찍은 것과, 그중 연석 쪽 채널만 잘라 낸 것
 const VIEWS = {
-  quad: { name: '4채널', cam: '4채널 · 연석 쪽 판독', src: 'media/fourch.mp4', poster: 'media/fourch.jpg' },
-  side: { name: '연석 쪽 카메라', cam: '연석 쪽 카메라', src: 'media/sidecam.mp4', poster: 'media/sidecam.jpg' },
+  quad: { name: '전체', cam: '', src: 'media/fourch.mp4', poster: 'media/fourch.jpg' },
+  side: { name: '연석 쪽', cam: '', src: 'media/sidecam.mp4', poster: 'media/sidecam.jpg' },
 };
 const media = (p) => new URL('./' + p, import.meta.url).href;
 const clean = (t) => String(t || '').replace(/\s*\(.*?\)\s*/g, '').trim();
@@ -48,11 +48,14 @@ const OTHER = { high: '상', mid: '중', low: '하' };
  *  opts.onExpand(), opts.onCollapse(): 작은 창의 ‘크게’ · ‘접기’
  *  opts.compact: 카메라 화면만 보인다 (단계·기록·조작부는 숨김) · opts.onDeliver(rec): 한 장면의 판정이 끝날 때마다
  *  opts.onMedia('video' | 'photo'): 화면이 강서구 녹화 영상 ↔ 성동구 신고 사진으로 바뀔 때 (출처 표시를 바꾸라고)
+ *  opts.driveOnly: 청소 지도 ‘차량 주행’ — 카메라 칸은 강서구 녹화 영상만 (신고 사진·판독 단계로 바꾸지 않는다).
+ *    차는 신고 지점을 차례로 지나고, 지날 때마다 opts.onPass(rec) 를 부른다 (rec 은 그 지점의 성동구 신고 사진 기록).
+ *    영상 속 장면을 판독한 것이 아니다. 작은 창의 ‘크게’ 단추도 없다
  * 반환: { place(), setActive(bool), dock('home' | 'pip' | 'none'), inspect(rec), ready: Promise }
  */
 export function createLiveFeed(root, opts = {}) {
   const S = {
-    ready: false, active: false, playing: !reduceMotion.matches, speed: 1, seen: new Set(),
+    ready: false, active: false, playing: !!opts.driveOnly || !reduceMotion.matches, speed: 1, seen: new Set(),
     pts: [], cum: [], stops: [], k: -1, s: 0, lap: 0, phase: 'idle', step: -1, cur: null, drive: null,
     timer: 0, raf: 0, tick: 0, pin: -1, doneIdx: 0, doneD: '', hits: [], car: null, feed: [], count: { high: 0, mid: 0, low: 0, etc: 0 },
     forced: new Map(), inspectOnce: false, crops: new Map(),
@@ -71,7 +74,7 @@ export function createLiveFeed(root, opts = {}) {
   vid.muted = true; vid.defaultMuted = true; vid.loop = true; vid.playsInline = true; vid.preload = 'none';
   vid.setAttribute('muted', ''); vid.setAttribute('playsinline', ''); vid.setAttribute('aria-hidden', 'true'); vid.disablePictureInPicture = true;
   vid.poster = media(VIEWS.quad.poster);
-  const chHl = el('i', 'lf-chhl'); chHl.setAttribute('aria-hidden', 'true'); chHl.appendChild(el('span', '', '판독 채널'));
+  const chHl = el('i', 'lf-chhl'); chHl.setAttribute('aria-hidden', 'true'); 
   const back = el('img', 'lf-back'); back.alt = ''; back.setAttribute('aria-hidden', 'true');
   const ff = el('div', 'lf-ff');
   const img = el('img', 'lf-img'); img.alt = ''; img.decoding = 'async';
@@ -83,7 +86,7 @@ export function createLiveFeed(root, opts = {}) {
   const rec = el('span', 'lf-rec', '녹화 영상'); // 지난 녹화 영상을 다시 트는 시연이다 (REC·현재 시각처럼 실시간으로 읽히는 표시는 두지 않는다)
   const hTlTx = el('span', '', VIEWS.quad.cam);
   const hTl = el('span', 'lf-h tl'); hTl.append(rec, hTlTx);
-  const hTr = el('span', 'lf-h tr', '가상 주행');
+  const hTr = el('span', 'lf-h tr', opts.driveOnly ? '1번 차량 · 가상 주행' : '가상 주행');
   const hBl = el('span', 'lf-h bl', `${CAR} · ${SPEED_KMH}km/h`);
   const hBr = el('span', 'lf-h br');
   hud.append(hTl, hTr, hBl, hBr);
@@ -108,7 +111,7 @@ export function createLiveFeed(root, opts = {}) {
     b.addEventListener('click', () => setView(id));
     vBtns[id] = b; vseg.appendChild(b);
   }
-  const CAP_VIDEO = '영상: 강서구 노면청소차 블랙박스(강서구청 제공)', CAP_PHOTO = '사진: 성동구 공개 신고';
+  const CAP_VIDEO = '녹화 영상 · 강서구청', CAP_PHOTO = '신고 사진';
   const capEl = el('small', 'lf-cap', opts.compact ? CAP_VIDEO : null);
   // 시민 앱: 두 출처 글을 같은 칸에 겹쳐 두고 보이는 것만 바꾼다 (글 길이가 달라도 줄 수·높이가 그대로라 아래가 흔들리지 않는다)
   const capV = opts.compact ? null : el('span', '', CAP_VIDEO), capP = opts.compact ? null : el('span', '', CAP_PHOTO);
@@ -171,10 +174,11 @@ export function createLiveFeed(root, opts = {}) {
   const pipBar = el('div', 'lf-pbar');
   const pBig = el('button', 'lf-pb2 big'); pBig.type = 'button'; pBig.setAttribute('aria-label', '카메라 판독 크게 보기');
   pBig.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10V4h6M20 14v6h-6"/></svg>';
-  const pMin = el('button', 'lf-pb2 min'); pMin.type = 'button'; pMin.setAttribute('aria-label', '카메라 창 접기');
-  pMin.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg>';
+  const pMin = el('button', 'lf-pb2 min'); pMin.type = 'button'; pMin.setAttribute('aria-label', '카메라 끄기');
+  pMin.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg><span>끄기</span>';
   pipBar.append(pBig, pMin); // 영상 아래 줄: [지금 단계] [크게] [접기] — 영상 위에 겹치지 않는다
   pip.append(pipBar);
+  if (opts.driveOnly) { pBig.hidden = true; pip.classList.add('drv'); pstep.textContent = '강서구청 블랙박스 녹화'; }
   // 작은 창 옮기기: 아래 줄을 끌어 놓으면 가까운 네 귀퉁이 중 하나에 붙는다 (지도 맞춤 범위도 그 쪽을 비운다)
   let drag = null;
   pipBar.addEventListener('pointerdown', (e) => {
@@ -217,7 +221,7 @@ export function createLiveFeed(root, opts = {}) {
   // pip 안 단추가 받은 click 은 위에서 멈추므로, 단추 click 은 각 단추에서 처리한다 (지도 누르기로 새지 않게)
   pBig.addEventListener('click', () => { if (opts.onExpand) opts.onExpand(); });
   pMin.addEventListener('click', () => { if (opts.onCollapse) opts.onCollapse(); });
-  cam.addEventListener('click', (e) => { if (!vplay.contains(e.target) && cam.parentNode === pip && opts.onExpand) opts.onExpand(); });
+  cam.addEventListener('click', (e) => { if (!opts.driveOnly && !vplay.contains(e.target) && cam.parentNode === pip && opts.onExpand) opts.onExpand(); });
   function dock(mode) {
     const m = opts.getMap && opts.getMap();
     if (mode === 'pip' && m && m.stage) {
@@ -362,7 +366,7 @@ export function createLiveFeed(root, opts = {}) {
   }
   function paintCam() {
     const r = S.cur, driving = S.phase === 'drive' || !r;
-    // 출처 표시: 영상(강서구청 제공 녹화 · 가상 주행)과 사진(성동구 신고 · 저장된 판정)을 섞지 않는다
+    // 출처 표시: 영상(강서구청 녹화 · 가상 주행)과 사진(성동구 신고)을 섞지 않는다
     hTlTx.textContent = driving ? VIEWS[S.view].cam : PHOTO_LABEL;
     rec.hidden = !driving; hTr.hidden = !driving; hBl.hidden = !driving;
     cam.classList.toggle('photo', !driving);
@@ -373,9 +377,8 @@ export function createLiveFeed(root, opts = {}) {
     ff.hidden = driving; back.hidden = driving;
     vw.hidden = !driving; chHl.hidden = S.view !== 'quad';
     const st = S.phase === 'step' ? S.step : -1;
-    pstep.replaceChildren();
-    if (st >= 0) { pstep.appendChild(el('b', '', String(st + 1))); pstep.append(STEPS[st].name); if (st >= 2 && r) pstep.appendChild(chip(r.key)); }
-    else pstep.append(S.ready ? '빗물받이 찾는 중' : '');
+    if (!opts.driveOnly) pstep.replaceChildren();
+    if (st >= 2 && r) pstep.appendChild(chip(r.key)); // 단계 이름 글은 두지 않는다 (등급만)
     if (driving) {
       if (missing) missing.hidden = true;
       bx.hidden = true; verdict.hidden = true; scan.classList.remove('go');
@@ -401,10 +404,10 @@ export function createLiveFeed(root, opts = {}) {
     ff.className = 'lf-ff' + (st >= 2 ? ` on c-${r.key}` : '');
     scan.classList.toggle('go', st === 1 && !reduceMotion.matches);
     if (st >= 2) {
-      verdict.replaceChildren(el('b', '', GRADES[r.key].name), el('span', '', `${GRADES[r.key].plain} · ${GRADES[r.key].action}`));
+      verdict.replaceChildren(el('b', '', GRADES[r.key].name));
       verdict.className = `lf-vd c-${r.key}`; verdict.hidden = false;
     } else verdict.hidden = true;
-    cam.setAttribute('aria-label', `성동구 신고 사진 (${placeName(r)}): ${st >= 2 ? `저장된 판정 ${GRADES[r.key].name} ${GRADES[r.key].plain}` : '저장된 판정 보여 주는 중'}`);
+    cam.setAttribute('aria-label', `신고 사진 (${placeName(r)}): ${st >= 2 ? GRADES[r.key].name : '판정 중'}`);
     syncVideo();
   }
   // ───────────── 영상: 주행 중에만 재생. 화면 밖·탭 뒤·멈춤이면 멈춘다. 움직임 줄이기 설정이면 포스터만 두고 누르면 재생 ─────────────
@@ -444,7 +447,7 @@ export function createLiveFeed(root, opts = {}) {
     if (S.phase !== 'drive' && S.cur && S.cur.located) { lat = S.cur.lat; lng = S.cur.lng; }
     else if (S.car) { const ll = unproject(S.car[0], S.car[1]); lat = ll.lat; lng = ll.lng; }
     const photo = S.phase !== 'drive' && S.cur;
-    hBr.hidden = !!photo && !S.cur.located; // 사진에는 청소차의 가상 위치를 붙이지 않는다
+    hBr.hidden = opts.driveOnly || (!!photo && !S.cur.located); // 차량 주행 작은 창은 짧게 (위치 글 없음) // 사진에는 청소차의 가상 위치를 붙이지 않는다
     hBr.textContent = lat != null ? `${photo ? '신고 위치' : '가상 위치'} ${gps(lat, lng)}` : '위치 –';
   }
   function paintSteps() {
@@ -503,7 +506,7 @@ export function createLiveFeed(root, opts = {}) {
       const row = el('div', 'lf-o2 c-' + r.key);
       row.appendChild(chip(r.key));
       const t = el('span', 'k');
-      t.append(r.key === 'unknown' ? (clean(r.why) || GRADES.unknown.plain) : `${GRADES[r.key].plain} → ${GRADES[r.key].action}`);
+      if (r.key === 'unknown' && clean(r.why)) t.append(clean(r.why)); // 등급은 이름(칩)만
       row.appendChild(t);
       out.appendChild(row);
       if (r.key !== 'unknown' && r.p != null) {
@@ -534,7 +537,6 @@ export function createLiveFeed(root, opts = {}) {
     card.appendChild(th);
     const body = el('div', 'lf-cb');
     const l1 = el('div', 'l1'); l1.appendChild(chip(r.key));
-    l1.append(` ${GRADES[r.key].plain}`);
     if (sent) l1.appendChild(el('span', 'lf-ok', '구청 도착'));
     body.appendChild(l1);
     body.appendChild(el('div', 'l2', `${clock(new Date())} · ${placeText(r)}`));
@@ -574,7 +576,7 @@ export function createLiveFeed(root, opts = {}) {
       b.appendChild(th);
       b.appendChild(chip(f.rec.key));
       b.appendChild(el('span', 'wh', placeName(f.rec, true)));
-      b.setAttribute('aria-label', `${placeText(f.rec)}, 등급 ${GRADES[f.rec.key].name} ${GRADES[f.rec.key].plain}. 지도에서 보기`);
+      b.setAttribute('aria-label', `${placeText(f.rec)}, 등급 ${GRADES[f.rec.key].name}. 지도에서 보기`);
       b.addEventListener('click', () => { if (opts.onPick) opts.onPick(f.rec); });
       li.appendChild(b); feedList.appendChild(li);
     });
@@ -605,6 +607,18 @@ export function createLiveFeed(root, opts = {}) {
       place();
       fly(r, m, x, y);
     }
+  }
+  /** 지도에 이번 주행에서 지난 곳 표시 (+ 방금 것은 퍼지는 고리) */
+  function markHit(r) {
+    const m = mapParts();
+    if (!m || !r || !r.located) return;
+    const [x, y] = project(r.lng, r.lat);
+    let h = S.hits.find((q) => q.id === r.id);
+    if (!h) { h = { id: r.id, x, y, el: el('span', 'lf-hit') }; h.el.setAttribute('aria-hidden', 'true'); m.marks.appendChild(h.el); S.hits.push(h); }
+    h.el.className = `lf-hit c-${r.key}`;
+    for (const q of S.hits) if (q !== h) q.el.classList.remove('new');
+    void h.el.offsetWidth; h.el.classList.add('new');
+    place();
   }
   /** 기록 카드 자리에서 지도 위 그 점까지 작은 점이 날아간다 (둘 다 화면에 보일 때만) */
   function fly(r, m, x, y) {
@@ -716,6 +730,14 @@ export function createLiveFeed(root, opts = {}) {
     S.s = stop.s;
     const p = pointAt(S.s); S.car = [p[0], p[1]];
     commitTrail(stop.idx); place();
+    if (opts.driveOnly) { // 영상은 그대로 두고, 지나는 신고 지점만 바깥에 알린다
+      const r = pickRec(S.k);
+      S.phase = 'pause'; S.cur = null;
+      markHit(r);
+      if (opts.onPass) opts.onPass(r);
+      schedule(reduceMotion.matches ? 2600 : 900);
+      return;
+    }
     S.cur = pickRec(S.k);
     cropOf(S.cur); // ④ 에서 쓸 작은 사진을 미리 만든다
     setStep(0);
@@ -758,7 +780,7 @@ export function createLiveFeed(root, opts = {}) {
     for (const w of watched) io.observe(w);
   }
   document.addEventListener('visibilitychange', () => { docHidden = document.hidden; sync(); });
-  reduceMotion.addEventListener('change', () => { if (reduceMotion.matches) { S.playing = false; } sync(); });
+  reduceMotion.addEventListener('change', () => { if (reduceMotion.matches && !opts.driveOnly) { S.playing = false; } sync(); });
 
   paintAll();
   const ready = build().then(() => {
@@ -772,8 +794,24 @@ export function createLiveFeed(root, opts = {}) {
   return {
     ready,
     place,
-    /** 판독 화면이나 지도 위 작은 창이 보이는지 */
-    setActive(v) { S.active = !!v; sync(); },
+    /** 판독 화면이나 지도 위 작은 창이 보이는지 (차량 주행: 꺼지면 지도 위 차·지나온 길도 숨긴다) */
+    setActive(v) {
+      S.active = !!v;
+      if (opts.driveOnly) { const m = mapParts(); if (m) { gTrail.style.display = v ? '' : 'none'; carEl.style.display = v ? '' : 'none'; for (const h of S.hits) h.el.style.display = v ? '' : 'none'; } }
+      sync();
+    },
+    /** 차량 주행을 끌 때: 지나온 길과 지난 곳 표시를 지운다 (차는 멈춘 자리에서 다시 출발) */
+    clearTrail() {
+      for (const h of S.hits) h.el.remove();
+      S.hits = []; S.doneD = ''; S.doneIdx = S.k >= 0 && S.stops[S.k] ? S.stops[S.k].idx : S.doneIdx;
+      if (pDone) pDone.setAttribute('d', ''); if (pLeg) pLeg.setAttribute('d', '');
+    },
+    /** 주행 경로 전체를 감싸는 범위 (투영 좌표 [x0, y0, x1, y1]) */
+    bounds() {
+      if (!S.pts.length) return null;
+      const xs = S.pts.map((p) => p[0]), ys = S.pts.map((p) => p[1]);
+      return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+    },
     /** 바깥 조작부(예상 대시보드)에서 재생·속도·다음 장면 */
     setPlaying(v) { S.playing = !!v; S.inspectOnce = false; if (!S.playing) { userPlay = false; vid.pause(); } sync(); },
     setSpeed(n) { S.speed = n > 0 ? n : 1; paintCtl(); if (running() && S.phase === 'step') schedule(STEP_MS[S.step]); },

@@ -1,4 +1,4 @@
-// 예상 대시보드 (dashboard.html, 따로 여는 쪽): 녹화 영상 판독 + 지난 신고 사진 판정이 한 화면에서 지도·목록·숫자에 함께 쌓인다.
+// 예상 대시보드 (dashboard.html, 따로 여는 쪽): 위 = 녹화 영상(강서구청 제공, 계속 반복 재생) · 아래 = 신고 사진을 한 장씩 판별 → 지도·목록·숫자에 쌓인다. 영상과 사진은 다른 자료다.
 //  · 새로 판정하지 않는다: 사진 등급·상자는 data/seongdong.json 에 저장된 모델 판정 결과를 신고일 순서대로 다시 보여 줄 뿐이다.
 //    판정 모델을 받지 않는다. 실제 출동 정보가 아니다.
 //  · 지도: 서울특별시(25개 구) → 구 → 동. ‘위로’·이동 경로(서울특별시 › 성동구 › 동)·브라우저 뒤로 가기로 한 단계씩 올라간다.
@@ -15,6 +15,7 @@ import { DashboardMap } from './dashboard-map.js';
 import { gradeCounts, unknownReasons, replayPairs } from './dashboard-insights.js';
 import { findHotspots } from './hotspots.js';
 import { allItems } from './db.js';
+import { mountViewToggle } from './viewmode.js';
 
 hubBack(document.getElementById('hub-back')); // 머리 맨 왼쪽 ‘← 달빗 홈’ (따로 된 창이면 ‘닫기’)
 
@@ -28,10 +29,10 @@ const MOCK = new URLSearchParams(location.search).get('mock');
 
 const S = {
   sd: null, order: [], idx: 0, judged: [], feed: [], mineList: [], mine: new Map(), baseline: null,
-  playing: !reduceMotion.matches, speed: 1, timer: 0, show: new Set(ORDER), sel: null, pulses: [],
+  playing: !reduceMotion.matches, speed: 1, timer: 0, show: new Set(ORDER), sel: null, pulses: [], // 기본 1배속 (둘러보기에서만 4배속으로 바꿔 보여 준다)
   effects: new Set(), epoch: 0, pairRn: null, showAddresses: false,
 };
-let rmap = null, live = null;
+let rmap = null;
 
 // ───────────── 자료 ─────────────
 /** 재생 순서: 위치가 확인된 신고 당시 사진(지도에 오르는 사진)을 신고일 → 신고번호 순으로 */
@@ -57,12 +58,12 @@ function paintCounts() {
     const s = el('span', 'dh-n c-' + k); s.appendChild(el('i', 'dh-dot')); s.append(GRADES[k].name + ' '); s.appendChild(el('b', '', num(c[k])));
     box.appendChild(s);
   }
-  if (mine) box.appendChild(el('span', 'dh-n dh-n-mine', `내 판정 ${num(mine)}장 · 집계 제외`));
+  if (mine) box.appendChild(el('span', 'dh-n dh-n-mine', `이 기기 ${num(mine)}장 · 집계 제외`));
   const bar = $('#dh-stack');
   if (!bar.firstChild) for (const k of ORDER) { const i = el('i', 'c-' + k); i.dataset.k = k; bar.appendChild(i); }
   for (const i of bar.children) i.style.flexGrow = String(n ? c[i.dataset.k] : 0);
   bar.setAttribute('aria-label', `판정 등급 구성: ${ORDER.map((k) => `${GRADES[k].name} ${c[k]}장`).join(', ')}`);
-  $('#dh-st-n').textContent = [`공개 ${num(n)}장`, mine ? `내 사진 ${num(mine)}장 · 집계 제외` : ''].filter(Boolean).join(' · ');
+  $('#dh-st-n').textContent = [`${num(n)}장`, mine ? `이 기기 ${num(mine)}` : ''].filter(Boolean).join(' · ');
   $('#dh-progress').textContent = `${S.idx}/${S.order.length}`;
   const stream = $('#dh-stream');
   const empty = stream.querySelector('.dh-empty');
@@ -75,9 +76,6 @@ function paintCounts() {
   const last = S.idx ? S.order[S.idx - 1] : null;
   $('#dh-range-o').textContent = last ? `${dateText(last.rdate) || '날짜 모름'} 신고까지 · ${S.idx}/${S.order.length}장` : `시작 전 · 0/${S.order.length}장`;
   rg.setAttribute('aria-valuetext', $('#dh-range-o').textContent);
-  const reasons = $('#dh-reasons'); reasons.replaceChildren();
-  for (const [reason, n] of unknownReasons(records)) reasons.appendChild(el('span', 'dh-reason', `${reason} ${num(n)}`));
-  if (!reasons.childElementCount) reasons.appendChild(el('span', '', '판단 불가 없음'));
 }
 
 function paintMonths() {
@@ -171,15 +169,14 @@ function streamItem(r, fresh) {
   ph.appendChild(dashboardPhoto(r, '', { lazy: true }));
   b.appendChild(ph);
   const t = el('span', 'dh-it-t');
-  const l1 = el('span', 'dh-l1'); l1.append(chip(r.key), el('b', '', GRADES[r.key].plain));
-  if (r.mine) l1.appendChild(el('em', 'dh-mine-tag', '내 사진'));
+  const l1 = el('span', 'dh-l1'); l1.append(chip(r.key), el('i', 'dh-judging', '판별 중…'));
   t.appendChild(l1);
-  t.appendChild(el('span', 'dh-act', `권장: ${GRADES[r.key].action}`));
   t.appendChild(el('span', 'dh-ad', shortAddr(r)));
-  t.appendChild(el('span', 'dh-source', r.mine ? '이 기기 방금 판정 · 로컬 저장' : '성동구 공개 신고 사진'));
-  t.appendChild(el('span', 'dh-meta', r.mine ? '방금 저장한 내 판정' : [r.rdate ? dateText(r.rdate) + ' 신고' : '', r.rn ? `${r.rn}번` : ''].filter(Boolean).join(' · ')));
+  // 출처: 성동구 지난 신고 사진 · 이 기기에서 새로 판정한 사진 (녹화 영상에서 꺼낸 장면이 아니다)
+  t.appendChild(el('span', 'dh-source', r.mine ? '이 기기 새 판정' : '신고 사진'));
+  if (!r.mine && r.rdate) t.appendChild(el('span', 'dh-meta', dateText(r.rdate)));
   b.appendChild(t);
-  b.setAttribute('aria-label', `${shortAddr(r)}, ${GRADES[r.key].name} ${GRADES[r.key].plain}, 권장 ${GRADES[r.key].action}${r.mine ? ', 내 사진' : ''}. 누르면 자세히`);
+  b.setAttribute('aria-label', `${shortAddr(r)}, ${GRADES[r.key].name}, ${r.mine ? '이 기기 새 판정' : '신고 사진'}. 누르면 자세히`);
   b.addEventListener('click', () => select(r, b));
   li.appendChild(b);
   return li;
@@ -187,7 +184,14 @@ function streamItem(r, fresh) {
 function renderStream() {
   const ol = $('#dh-stream'); ol.replaceChildren();
   for (let i = S.feed.length - 1; i >= 0; i--) ol.appendChild(streamItem(S.feed[i], false));
-  if (!S.feed.length) ol.appendChild(el('li', 'dh-empty', S.playing ? '곧 첫 사진이 들어옵니다…' : '‘재생’을 누르면 시작합니다'));
+  if (!S.feed.length) ol.appendChild(el('li', 'dh-empty', S.playing ? '곧 시작…' : '‘재생’을 누르세요'));
+  markNow();
+}
+/** 맨 위(보이는 것 중 가장 최근) 한 장을 크게: ‘지금 판별한 사진’ */
+function markNow() {
+  const ol = $('#dh-stream');
+  for (const o of ol.querySelectorAll('.now')) o.classList.remove('now');
+  ol.querySelector('.dh-si:not(.off)')?.classList.add('now');
 }
 function pushStream(r) {
   const ol = $('#dh-stream');
@@ -196,6 +200,12 @@ function pushStream(r) {
   const atStart = ol.scrollTop < 60 && ol.scrollLeft < 60; // 사용자가 내려(넘겨) 보고 있으면 자리를 그대로 둔다
   const li = streamItem(r, true);
   ol.prepend(li);
+  markNow();
+  // 들어온 사진: 잠깐 ‘판별 중…’ → 등급·상자가 나타난다 (동작 줄이기면 바로)
+  if (!reduceMotion.matches) {
+    li.classList.add('judging');
+    setTimeout(() => li.classList.remove('judging'), Math.max(250, 700 / S.speed));
+  }
   if (atStart) { ol.scrollTop = 0; ol.scrollLeft = 0; }
   return li;
 }
@@ -206,17 +216,17 @@ function agg(level, code) {
   let n = 0, hi = 0, md = 0, need = 0;
   for (const r of shown()) {
     const c = r.codes || {};
-    if (String(level === 'sgg' ? c.sgg : c.dong) !== String(code)) continue;
+    if (String(level === 'sido' ? (c.sido || String(c.sgg || '').slice(0, 2)) : level === 'sgg' ? c.sgg : c.dong) !== String(code)) continue;
     n++; if (r.key === 'high') hi++; if (r.key === 'mid') md++; if (NEED.includes(r.key)) need++;
   }
   return { n, hi, md, need };
 }
 function regionInfo(lk, code) {
-  if (lk === 'sgg' && !dataSggs().has(String(code))) return { label: '자료 없음 (공개 신고 자료가 없는 구)' };
+  if (lk === 'sgg' && !dataSggs().has(String(code))) return { label: '자료 없음' };
   if (lk === 'dong' && rmap && rmap.st && rmap.st.g && !dataSggs().has(String(rmap.st.g.code))) return { label: '자료 없음' };
   const a = agg(lk, code);
   if (!a.n) return { label: filtered() ? '선택 등급 없음' : '아직 판정 없음' };
-  return { count: a.n, heat: heatOf({ hm: a.hi + a.md, hi: a.hi, md: a.md, judged: a.n }), label: `판정 ${a.n}장 · 상 ${a.hi} · 중 ${a.md}` };
+  return { count: a.n, heat: heatOf({ hm: a.hi + a.md, hi: a.hi, md: a.md, judged: a.n }) * (lk === 'dong' ? 0.45 : 0.3), label: `판정 ${a.n}장 · 상 ${a.hi} · 중 ${a.md}` };
 }
 /** 자료가 없는 구·동은 회색 + 말풍선(title) ‘자료 없음’ */
 function markNoData() {
@@ -298,19 +308,19 @@ function onNavigate(st) {
   const key = st.codes.join('/');
   const cur = history.state && history.state.dh;
   if (cur === undefined || cur === null) history.replaceState({ dh: key }, '');
-  else if (cur !== key) history.pushState({ dh: key }, '');
+  else if (cur !== key) { if (st.auto) history.replaceState({ ...history.state, dh: key }, ''); else history.pushState({ dh: key }, ''); } // 줌아웃으로 오른 단계는 기록을 쌓지 않는다
   paintResults();
 }
 window.addEventListener('popstate', (e) => {
   if (!rmap) return;
   const key = e.state && e.state.dh;
-  rmap.go(key ? key.split('/') : SEOUL);
+  rmap.go(typeof key === 'string' ? key.split('/') : SEOUL); // '' = 대한민국
 });
 
 // ───────────── 먼저 확인할 곳 · 동별 순위 ─────────────
 function inContext(list) {
   const st = rmap?.st;
-  if (!st || st.level === 1) return list.filter((r) => String(r.codes?.sgg) === SD_SGG);
+  if (!st || st.level <= 1) return list.filter((r) => String(r.codes?.sgg) === SD_SGG);
   return list.filter((r) => String(r.codes?.sgg) === String(st.g?.code) && (st.level < 3 || String(r.codes?.dong) === String(st.d?.code)));
 }
 /** 지도 범위 안의 재생 기록 (공개 자료 집계는 이것만) */
@@ -319,9 +329,10 @@ const contextRecords = () => inContext(shown());
 const contextMine = () => inContext(S.mineList.filter(included));
 function paintTop() {
   const st = rmap?.st, records = contextRecords(), c = gradeCounts(records);
-  const dong = st?.level === 3, city = !st || st.level === 1;
+  const dong = st?.level === 3, city = !st || st.level <= 1; // 대한민국·시·도 화면은 성동구 요약
   const name = dong ? st.d.name : city ? '성동구' : st.g.name;
-  $('#dh-top-t').textContent = `${name} ${filtered() ? '선택 등급' : dong ? '현황' : '누적 요약'}`;
+  // 동을 골랐을 때만 동 이름을 붙인다. 서울·구·대한민국 화면은 그냥 ‘누적 요약’
+  $('#dh-top-t').textContent = dong ? `${name} ${filtered() ? '선택 등급' : '현황'}` : (filtered() ? '선택 등급 요약' : '누적 요약');
   const go = $('#dh-context-go');
   go.hidden = dong;
   go.textContent = city ? '동별로 보기 →' : S.showAddresses ? '동별 순위' : '우선 주소';
@@ -341,7 +352,7 @@ function paintTop() {
     context.appendChild(ratio);
     const hot = findHotspots(shown());
     const n = hot.filter((h) => h.reports.some((r) => r.recs.some((rec) => String(rec.codes?.dong) === String(st.d.code)))).length;
-    context.appendChild(el('p', 'dh-hot-count', `신고 집중 지역 ${num(n)}곳 (50m 안 2건 이상)`));
+    context.appendChild(el('p', 'dh-hot-count', `신고 집중 ${num(n)}곳`));
   }
   const by = new Map();
   for (const r of records) {
@@ -399,7 +410,7 @@ function paintRank() {
   const box = $('#dh-rank'), card = box.closest('.dh-card');
   card.hidden = rmap?.st?.level === 3 || S.showAddresses;
   if (card.hidden) return;
-  const limit = shortDesktop.matches || document.fullscreenElement ? 3 : 5;
+  const limit = shortDesktop.matches ? 3 : 5;
   const list = dongRanks();
   rankAll.hidden = list.length <= limit;
   if (rankAll.hidden) rankAll.setAttribute('aria-expanded', 'false');
@@ -431,9 +442,8 @@ function select(r, opener) {
   x.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
   x.addEventListener('click', closeDetail);
   h.append(t, x); box.appendChild(h);
-  const g = GRADES[r.key];
-  const l1 = el('p', 'dh-l1'); l1.append(chip(r.key), el('b', '', g.plain), el('span', '', ` · 권장: ${g.action}`)); box.appendChild(l1);
-  box.appendChild(el('p', 'dh-meta', [r.dong, r.rdate ? `${dateText(r.rdate)} 신고` : '', r.rn ? `${r.rn}번` : '', r.rstat ? `공개 신고 ${r.rstat}` : '', r.mine ? '내 사진' : ''].filter(Boolean).join(' · ')));
+  const l1 = el('p', 'dh-l1'); l1.append(chip(r.key), el('span', 'dh-source', r.mine ? '이 기기 새 판정' : '신고 사진')); box.appendChild(l1);
+  box.appendChild(el('p', 'dh-meta', [r.dong, r.rdate ? dateText(r.rdate) : '', r.rn ? `${r.rn}번` : ''].filter(Boolean).join(' · ')));
   const pair = el('div', 'dh-pair');
   const fig = (rec, label) => {
     const f = el('figure', 'dh-fig');
@@ -443,9 +453,8 @@ function select(r, opener) {
   };
   pair.appendChild(fig(r, r.mine ? '내 사진' : '신고 당시'));
   const af = r.mine ? null : afterOf(r);
-  if (af) pair.appendChild(fig(af, '처리 결과 (같은 신고)'));
+  if (af) pair.appendChild(fig(af, '처리 결과'));
   box.appendChild(pair);
-  if (!r.mine) box.appendChild(el('p', 'dh-note', '지난 신고 기준 · 지금 상태와 다를 수 있음'));
   // 지도: 그 동으로 옮겨 그 점을 고른다
   if (rmap && r.lat != null && r.codes && r.codes.dong) {
     const want = [SEOUL[0], String(r.codes.sgg || SD_SGG), String(r.codes.dong)];
@@ -558,7 +567,6 @@ function paintPlay() {
 function setPlaying(v) {
   if (v && S.order.length && S.idx >= S.order.length) restart();
   S.playing = !!v; paintPlay(); schedule();
-  if (live) live.setPlaying(S.playing);
   if (!S.feed.length) renderStream();
 }
 
@@ -588,7 +596,7 @@ async function checkMine() {
       cancelEffects();
       Object.assign(was, r);
       const li = $(`#dh-stream [data-id="${CSS.escape(String(was.id))}"]`);
-      if (li) li.replaceWith(streamItem(was, true));
+      if (li) { li.replaceWith(streamItem(was, true)); markNow(); }
       paintResults();
       if (S.sel?.id === was.id) { if (included(was)) select(was); else closeDetail(); }
     }
@@ -613,18 +621,15 @@ async function showBasis(opener) {
     title: '어떤 자료를 사용했나요?', opener, cls: 'basis',
     body: [
       el('p', 'bs-lead', `성동구 시민 신고 ${num(P.reports)}건의 사진 ${num(P.photos)}장을 분석했습니다.`), ol,
-      el('p', 'bs-note', '등급과 빗물받이 상자는 저장된 모델 판정 결과입니다. 이 화면에서 새로 판정하지 않고, 판정 모델도 받지 않습니다. 카메라 화면은 강서구청이 제공한 녹화 영상과 신고 지점을 이은 가상 주행입니다. 서울의 다른 구는 공개 신고 자료가 없어 ‘자료 없음’으로 둡니다.'),
+      el('p', 'bs-note', '등급과 빗물받이 상자는 저장된 모델 판정 결과입니다. 이 화면에서 새로 판정하지 않고, 판정 모델도 받지 않습니다. 위쪽 영상은 강서구청이 제공한 녹화 영상을 반복해 트는 것이고, 아래에서 판별하는 사진은 영상에서 꺼낸 장면이 아니라 성동구 신고 사진(과 이 기기에서 새로 판정한 사진)입니다. 서울의 다른 구는 공개 신고 자료가 없어 ‘자료 없음’으로 둡니다.'),
     ],
   });
 }
 $('#dh-basis').addEventListener('click', (e) => { if (S.sd) showBasis(e.currentTarget); });
-const fsBtn = $('#dh-full');
-if (!document.fullscreenEnabled) fsBtn.hidden = true;
-fsBtn.addEventListener('click', () => { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); else document.documentElement.requestFullscreen().catch(() => {}); });
-document.addEventListener('fullscreenchange', () => {
-  const on = !!document.fullscreenElement;
-  paintRank();
-  fsBtn.setAttribute('aria-pressed', String(on)); fsBtn.querySelector('span').textContent = on ? '전체 화면 끝' : '전체 화면';
+// 보기 전환: 휴대폰·태블릿은 데스크톱 배치(1280 축소) ⇄ 휴대폰 배치 (저장 후 새로고침해 배율을 처음으로), 컴퓨터는 휴대폰 미리보기 틀 (viewmode.js)
+mountViewToggle($('#dh-view'), {
+  isDesk: () => document.documentElement.classList.contains('desk'),
+  onSwitch: (toDesk) => { try { localStorage.setItem('dalbit.dash.view', toDesk ? 'desk' : 'phone'); } catch { /* 저장 못 하면 이번만 */ } location.reload(); },
 });
 document.addEventListener('keydown', (e) => {
   if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
@@ -639,7 +644,6 @@ document.addEventListener('keydown', (e) => {
   else if (key === 'arrowright') { e.preventDefault(); step(); schedule(); }
   else if (key === 'n') { e.preventDefault(); nextHigh(); }
   else if (key === 'e') { e.preventDefault(); jumpEnd(); }
-  else if (key === 'f' && !fsBtn.hidden) { e.preventDefault(); fsBtn.click(); }
   else if (key === '1') { e.preventDefault(); rmap?.go(SEOUL); }
   else if (key === '2') { e.preventDefault(); rmap?.go([SEOUL[0], SD_SGG]); }
   else if (key === '3') { e.preventDefault(); representativeDong(); }
@@ -647,11 +651,11 @@ document.addEventListener('keydown', (e) => {
 
 // ───────────── 조작부 ─────────────
 $('#dh-pp').addEventListener('click', () => setPlaying(!S.playing));
-$('#dh-next').addEventListener('click', () => { step(); schedule(); if (live) live.next(); });
+$('#dh-next').addEventListener('click', () => { step(); schedule(); });
 $('#dh-reset').addEventListener('click', () => { restart(); schedule(); });
 $('#dh-end').addEventListener('click', jumpEnd);
 function changeSpeed(value) {
-  S.speed = Number(value); paintPlay(); schedule(); live?.setSpeed(S.speed);
+  S.speed = Number(value); paintPlay(); schedule();
 }
 for (const b of document.querySelectorAll('.dh-speed button')) b.addEventListener('click', () => changeSpeed(b.dataset.speed));
 $('#dh-speed-mobile').addEventListener('change', (e) => changeSpeed(e.target.value));
@@ -674,6 +678,7 @@ $('#dh-more').addEventListener('click', ({ currentTarget: button }) => {
       b.setAttribute('aria-pressed', String(S.show.has(k)));
       for (const li of document.querySelectorAll(`#dh-stream .dh-si.c-${k}`)) li.classList.toggle('off', !S.show.has(k));
     }
+    markNow();
     if (S.sd) paintResults();
   }
   reset.addEventListener('click', () => { S.show = new Set(ORDER); apply(); });
@@ -681,7 +686,7 @@ $('#dh-more').addEventListener('click', ({ currentTarget: button }) => {
     const b = el('button', 'dh-fc c-' + k); b.type = 'button'; b.setAttribute('aria-pressed', 'true');
     b.dataset.grade = k;
     b.append(el('i', 'dh-dot'), GRADES[k].name);
-    b.setAttribute('aria-label', `${GRADES[k].name} ${GRADES[k].plain} 보이기`);
+    b.setAttribute('aria-label', `${GRADES[k].name} 보이기`);
     b.addEventListener('click', () => {
       if (S.show.has(k)) S.show.delete(k); else S.show.add(k);
       apply();
@@ -692,6 +697,39 @@ $('#dh-more').addEventListener('click', ({ currentTarget: button }) => {
 
 document.addEventListener('visibilitychange', () => { schedule(); poll(); if (visible()) checkMine(); });
 reduceMotion.addEventListener('change', () => { if (reduceMotion.matches) { cancelEffects(); paintResults(); setPlaying(false); } });
+
+// ───────────── 녹화 영상 (강서구청 제공): 사진 재생과 상관없이 계속 반복해서 튼다 ─────────────
+//  · 사진으로 바뀌지 않는다. 아래 ‘판별’ 사진은 이 영상에서 꺼낸 장면이 아니다 (다른 자료).
+//  · 탭이 가려지면 잠시 멈췄다가 돌아오면 이어서 튼다. 동작 줄이기 설정이면 멈춘 채로 두고 ▶ 로 튼다.
+const cam = (() => {
+  const v = $('#dh-vid'), btn = $('#dh-vbtn'), live = $('#dh-live');
+  v.muted = true; v.defaultMuted = true; v.loop = true; v.playsInline = true; v.disablePictureInPicture = true;
+  let on = !reduceMotion.matches;
+  const ICON = { play: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>', pause: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13M16 5.5v13"/></svg>' };
+  const paint = () => {
+    const playing = on && !v.paused;
+    btn.innerHTML = playing ? ICON.pause : ICON.play;
+    btn.setAttribute('aria-label', playing ? '영상 멈춤' : '영상 재생');
+    btn.classList.toggle('big', !playing);
+    live.classList.toggle('on', playing); // 제목줄 점: 초록(재생 중) · 회색(멈춤)
+  };
+  const sync = () => {
+    if (on && !document.hidden) {
+      if (v.paused) { const p = v.play(); if (p && p.catch) p.catch(() => { on = false; paint(); }); }
+    } else if (!v.paused) v.pause();
+    paint();
+  };
+  btn.addEventListener('click', (e) => { e.stopPropagation(); on = !(on && !v.paused); sync(); });
+  $('#dh-cam').addEventListener('click', () => btn.click()); // 영상을 눌러도 멈춤·재생
+  for (const t of ['play', 'pause', 'playing']) v.addEventListener(t, paint);
+  // 하루 종일 틀어 둘 때: 끝에서 멈추거나(loop 무시) 오래 멈춰 있으면 다시 튼다
+  v.addEventListener('ended', () => { v.currentTime = 0; sync(); });
+  setInterval(() => { if (on && !document.hidden && v.paused && v.readyState >= 2) sync(); }, 5000);
+  document.addEventListener('visibilitychange', sync);
+  reduceMotion.addEventListener('change', () => { if (reduceMotion.matches) { on = false; sync(); } });
+  sync();
+  return { video: v, sync };
+})();
 
 // ───────────── 시작 ─────────────
 async function start() {
@@ -717,28 +755,14 @@ async function start() {
   // 내 기록(IndexedDB)이 늦게 열려도 지도는 먼저 띄운다 (최대 1.5초 대기, 늦게 오면 checkMine이 다시 그림)
   await Promise.race([checkMine().catch(() => {}), new Promise((r) => setTimeout(r, 1500))]); poll();
   rmap = new DashboardMap($('#dh-map'), {
-    mode: 'browse', base: { codes: SEOUL, sidoName: '서울특별시' }, prefetchRoads: false, cluster: true,
-    label: '판정 지도: 서울특별시 구 → 동', heatLabel: '점검 필요 정도',
+    mode: 'browse', wide: true, prefetchRoads: false, cluster: true,
+    label: '판정 지도: 서울특별시 구 → 동 (줌아웃하면 대한민국 전체)', heatLabel: '점검 필요 정도',
     regionInfo, onNavigate,
-    pointTip: (p) => [shortAddr(p.rec), `${GRADES[p.key].name} · ${GRADES[p.key].plain}`],
+    pointTip: (p) => [shortAddr(p.rec), GRADES[p.key].name],
     onPoint: (p, how) => { if (p && how === 'click') select(p.rec); },
-    onOverlays: () => { placePulses(); placeGuBadge(); if (live) live.place(); },
+    onOverlays: () => { placePulses(); placeGuBadge(); },
   });
   await rmap.go(SEOUL, { instant: true });
-  // 별도 출처의 녹화 영상 4채널과 가상 주행. 사진의 위치·집계와 섞지 않는다.
-  import('./livefeed.js').then(({ createLiveFeed }) => {
-    // 영상의 가상 주행은 사진 재생과 독립된 출처다. 지도·누적 수는 사진 재생만 반영한다.
-    const camT = $('#dh-cam-t'), camTag = camT.parentElement.querySelector('.dh-tag');
-    const onMedia = (kind) => { // 출처 표시: 영상(강서구청) ↔ 사진(성동구 신고)
-      $('#dh-cam').dataset.media = kind;
-      camT.textContent = kind === 'photo' ? '신고 사진 판정' : '청소차 녹화 영상';
-      if (camTag) camTag.textContent = kind === 'photo' ? '사진: 성동구 공개 신고' : '영상: 강서구청 제공';
-    };
-    live = createLiveFeed($('#dh-cam'), { recs: sd.recs, compact: true, feedRows: 0, onMedia });
-    live.setActive(true);
-    live.setSpeed(S.speed);
-    if (!S.playing) live.setPlaying(false);
-  }).catch(() => { $('#dh-cam').replaceChildren(el('p', 'lf-load', '카메라 화면을 불러오지 못했습니다.')); });
   schedule();
 }
 start();

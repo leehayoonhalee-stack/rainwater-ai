@@ -2,13 +2,253 @@
 //  현황 = 성동구 사진 1,069장 전체의 등급 비율 · 신고 당시와 처리 결과(같은 신고 전후 비교) · 월별 · 판단 불가 이유
 //  AI 성능 = 팀이 눈으로 매긴 시험 사진 107장과 비교한 숫자 (data/seongdong.json 의 hg 에서 센다)
 //  데스크톱은 독립된 두 열(왼쪽: 분포 · 월별 · 자료 범위 / 오른쪽: 전후 · 판단 불가 · 비교 기준)이라 한쪽 카드가 길어도 빈칸이 생기지 않는다.
-//  휴대폰은 원그래프 없이 100% 쌓은 막대 + 표.
-import { $, el, GRADES, ORDER, NEED, num, share, donut, photoFrame, chip } from './ui.js';
+//  그래프는 칸마다 알맞은 모양: 분포 = 누르는 원그래프 · 월별 = 점 찍힌 선 · 전후 비교 = 칸 그림(1칸 = 1건) · 동별 = 가로 막대 순위 · AI = 막대 눈금.
+import { $, el, GRADES, ORDER, NEED, num, share, photoFrame, chip } from './ui.js';
 import * as D from './data.js';
+import { downloadXlsx } from './xlsx.js';
 const { loadSd } = D;
 
 const ymText = (ym) => `${ym.slice(0, 4)}.${ym.slice(4)}`;
 const pct1 = (a, b) => (b ? (100 * a / b).toFixed(1) : '0');
+const ym2 = (ym) => `${ym.slice(0, 4)}.${ym.slice(4).padStart(2, '0')}`;
+
+// ───────────── 그래프 공용 ─────────────
+const NS = 'http://www.w3.org/2000/svg';
+const sv = (tag, attrs = {}, text) => {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (text !== undefined) e.textContent = text;
+  return e;
+};
+/** 그래프 바깥을 누르면 고른 것을 푼다 (그래프마다 하나씩, 화면은 한 번만 그리므로 쌓이지 않는다) */
+const onOutside = (box, fn) => document.addEventListener('pointerdown', (e) => { if (!box.contains(e.target)) fn(); });
+/** 마우스(펜)일 때만 올려 보기. 손가락은 지금처럼 누르기로 고른다 */
+const isMouse = (e) => e.pointerType === 'mouse' || e.pointerType === 'pen';
+/** 그래프 위 작은 말풍선: host 안에 띄우고, 가리킨 것(rect) 위에 놓되 위가 모자라면 아래로. x = 가운데로 맞출 화면 x */
+function tipper(host) {
+  host.classList.add('rc-host');
+  const t = el('div', 'rc-tip'); t.hidden = true; t.setAttribute('aria-hidden', 'true');
+  host.appendChild(t);
+  return {
+    show(head, sub, rect, x) {
+      t.replaceChildren(el('b', '', head)); if (sub) t.appendChild(el('span', '', sub));
+      t.hidden = false;
+      const hr = host.getBoundingClientRect(), tw = t.offsetWidth, th = t.offsetHeight;
+      const cx = x == null ? rect.left + rect.width / 2 : x;
+      t.style.left = `${Math.max(0, Math.min(hr.width - tw, cx - hr.left - tw / 2))}px`;
+      const up = rect.top - hr.top - th - 6;
+      t.style.top = `${up >= -hr.top + 4 ? up : rect.bottom - hr.top + 6}px`;
+    },
+    hide() { t.hidden = true; },
+  };
+}
+/** 목록(막대 줄)에 올려 보기: 올린 줄은 진하게(.hv), 나머지는 옅게(.has-hv), 말풍선. text(item) → [head, sub] */
+function hoverRows(list, items, text, host = list) {
+  const tip = tipper(host);
+  let cur = null;
+  const off = () => { if (cur) cur.classList.remove('hv'); cur = null; list.classList.remove('has-hv'); tip.hide(); };
+  items.forEach((it) => {
+    it.addEventListener('pointerenter', (e) => {
+      if (!isMouse(e)) return;
+      if (cur && cur !== it) cur.classList.remove('hv');
+      cur = it; it.classList.add('hv'); list.classList.add('has-hv');
+    });
+    it.addEventListener('pointermove', (e) => {
+      if (!isMouse(e) || cur !== it) return;
+      const [h, s] = text(it); tip.show(h, s, it.getBoundingClientRect(), e.clientX);
+    });
+  });
+  list.addEventListener('pointerleave', (e) => { if (isMouse(e)) off(); });
+  return off;
+}
+
+/** 사진 판정 분포: 누르는 원그래프. 조각이나 아래 범례를 누르면 그 조각이 조금 튀어나오고 가운데에 "상 · 많이 막힘 / 15.2% / 163장".
+ *  다시 누르거나 바깥을 누르면 전체 수로 돌아간다. 숫자는 report 가 이미 센 counts 그대로 */
+function gradeDonut(counts, total) {
+  const wrap = el('div', 'rdn');
+  wrap.setAttribute('role', 'group'); wrap.setAttribute('aria-label', `사진 판정 분포 원그래프, 모두 ${num(total)}장`);
+  const fig = el('div', 'rdn-fig');
+  const svg = sv('svg', { viewBox: '0 0 200 200', class: 'rdn-svg' });
+  const CX = 100, CY = 100, RO = 86, RI = 56, POP = 7;
+  const pt = (r, a) => [CX + r * Math.sin(a), CY - r * Math.cos(a)];
+  const arc = (a0, a1) => {
+    const L = a1 - a0 > Math.PI ? 1 : 0;
+    const [x0, y0] = pt(RO, a0), [x1, y1] = pt(RO, a1), [x2, y2] = pt(RI, a1), [x3, y3] = pt(RI, a0);
+    const f = (v) => v.toFixed(2);
+    return `M${f(x0)} ${f(y0)}A${RO} ${RO} 0 ${L} 1 ${f(x1)} ${f(y1)}L${f(x2)} ${f(y2)}A${RI} ${RI} 0 ${L} 0 ${f(x3)} ${f(y3)}Z`;
+  };
+  const label = (k) => (k === 'capped' || k === 'unknown' ? GRADES[k].name : `${GRADES[k].name} · ${GRADES[k].plain}`);
+  const say = (k) => `${label(k)} ${num(counts[k] || 0)}장 ${share(counts[k] || 0, total, 1)}`;
+  const slices = new Map();
+  let a = 0;
+  for (const k of ORDER) {
+    const v = counts[k] || 0; if (!v || !total) continue;
+    const span = Math.min((v / total) * 2 * Math.PI, 2 * Math.PI - 1e-4);
+    const mid = a + span / 2;
+    const p = sv('path', { d: arc(a, a + span), class: `rdn-s c-${k}`, tabindex: '0', role: 'button', 'aria-pressed': 'false', 'aria-label': say(k) });
+    p.dataset.k = k;
+    p.style.setProperty('--dx', `${(POP * Math.sin(mid)).toFixed(2)}px`);
+    p.style.setProperty('--dy', `${(-POP * Math.cos(mid)).toFixed(2)}px`);
+    svg.appendChild(p); slices.set(k, p);
+    a += span;
+  }
+  const c1 = sv('text', { x: CX, y: 84, class: 'rdn-c1', 'aria-hidden': 'true' });
+  const c2 = sv('text', { x: CX, y: 113, class: 'rdn-c2', 'aria-hidden': 'true' });
+  const c3 = sv('text', { x: CX, y: 133, class: 'rdn-c3', 'aria-hidden': 'true' });
+  svg.append(c1, c2, c3);
+  fig.appendChild(svg); wrap.appendChild(fig);
+  const ul = el('ul', 'rdn-leg');
+  const btns = new Map();
+  for (const k of ORDER) {
+    const v = counts[k] || 0;
+    const li = el('li');
+    const b = el('button', `rdn-b c-${k}`); b.type = 'button'; b.dataset.k = k; b.setAttribute('aria-pressed', 'false'); b.disabled = !v;
+    b.appendChild(chip(k));
+    b.appendChild(el('span', 'rdn-t', k === 'capped' || k === 'unknown' ? '' : GRADES[k].plain));
+    const n = el('b', 'rdn-n', num(v)); n.appendChild(el('em', '', '장')); b.appendChild(n);
+    b.appendChild(el('span', 'rdn-p', share(v, total, 1)));
+    li.appendChild(b); ul.appendChild(li); btns.set(k, b);
+  }
+  wrap.appendChild(ul);
+  const live = el('p', 'visually-hidden'); live.setAttribute('aria-live', 'polite'); wrap.appendChild(live);
+  let sel = null, hov = null;
+  // 보이는 조각 = 마우스를 올린 조각, 없으면 누른 조각. 마우스를 올리면 원그래프가 살짝 커진다(.hov)
+  const paint = () => {
+    const k = hov || sel;
+    wrap.classList.toggle('has-sel', !!k);
+    wrap.classList.toggle('hov', !!hov);
+    for (const [kk, p] of slices) p.classList.toggle('on', kk === k);
+    for (const [kk, b] of btns) b.classList.toggle('hv', kk === hov);
+    if (k) {
+      c1.textContent = label(k); c2.textContent = share(counts[k], total, 1); c3.textContent = `${num(counts[k])}장`;
+    } else {
+      c1.textContent = '전체'; c2.textContent = num(total); c3.textContent = '장';
+    }
+  };
+  const set = (k, announce = true) => {
+    sel = k && counts[k] ? k : null;
+    for (const [kk, p] of slices) p.setAttribute('aria-pressed', String(kk === sel));
+    for (const [kk, b] of btns) b.setAttribute('aria-pressed', String(kk === sel));
+    if (sel) c1.before(slices.get(sel)); // 누른 조각을 맨 위로 (가운데 글자보다는 아래). 올려 보기 중에는 순서를 바꾸지 않는다
+    paint();
+    if (announce) live.textContent = sel ? say(sel) : `전체 ${num(total)}장`;
+  };
+  const hover = (k) => { k = k && counts[k] ? k : null; if (k !== hov) { hov = k; paint(); } };
+  const toggle = (k) => set(sel === k ? null : k);
+  for (const [k, p] of slices) {
+    p.addEventListener('click', () => toggle(k));
+    p.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(k); } });
+    p.addEventListener('pointerenter', (e) => { if (isMouse(e)) hover(k); });
+    p.addEventListener('pointerleave', (e) => { if (isMouse(e) && hov === k) hover(null); });
+  }
+  svg.addEventListener('pointerleave', (e) => { if (isMouse(e)) hover(null); });
+  for (const [k, b] of btns) {
+    b.addEventListener('click', () => toggle(k));
+    b.addEventListener('pointerenter', (e) => { if (isMouse(e)) hover(k); });
+    b.addEventListener('pointerleave', (e) => { if (isMouse(e)) hover(null); });
+  }
+  wrap.addEventListener('keydown', (e) => { if (e.key === 'Escape' && sel) set(null); });
+  onOutside(wrap, () => { if (sel) set(null); });
+  set(null, false);
+  return wrap;
+}
+
+/** 월별 사진: 점 찍힌 선 그래프. 점에 마우스를 올리거나 누르면 "2025.11 · 312장"과 등급별 수. 좌우 화살표로도 고른다.
+ *  칸 폭이 바뀌면 다시 그린다 (글자가 늘어나지 않게 viewBox = 실제 px) */
+function monthLine(ms) {
+  const wrap = el('div', 'rln');
+  const fig = el('div', 'rln-fig'); fig.tabIndex = 0;
+  fig.setAttribute('role', 'group');
+  fig.setAttribute('aria-label', `월별 판정 사진 수 선 그래프, ${ms.length}개월. 좌우 화살표로 달을 고릅니다.`);
+  const tip = el('div', 'rln-tip'); tip.hidden = true; tip.setAttribute('aria-hidden', 'true');
+  wrap.appendChild(fig);
+  const live = el('p', 'visually-hidden'); live.setAttribute('aria-live', 'polite'); wrap.appendChild(live);
+  const n = ms.length, max = Math.max(...ms.map((m) => m.n), 1);
+  const stepC = [5, 10, 20, 25, 40, 50, 100, 200, 250, 500, 1000];
+  const step = stepC.find((s) => Math.ceil(max / s) <= 4) || Math.ceil(max / 4);
+  const top = Math.ceil(max / step) * step;
+  const iMax = ms.reduce((b, m, i) => (m.n > ms[b].n ? i : b), 0);
+  const H = 210, PL = 34, PR = 16, PT = 26, PB = 40;
+  let W = 0, sel = -1, pinI = -1, pinned = false, X = () => 0, Y = () => 0, dots = [], cross = null;
+  const text = (i) => {
+    const m = ms[i];
+    return { head: `${ym2(m.ym)} · ${num(m.n)}장`, sub: ORDER.filter((k) => m.c[k]).map((k) => `${GRADES[k].name} ${num(m.c[k])}`).join(' · ') };
+  };
+  const show = (i) => {
+    sel = i;
+    dots.forEach((d, j) => d.classList.toggle('on', j === i));
+    if (i < 0) { tip.hidden = true; if (cross) cross.setAttribute('opacity', '0'); return; }
+    const t = text(i);
+    tip.replaceChildren(el('b', '', t.head), el('span', '', t.sub));
+    tip.hidden = false;
+    const tw = tip.offsetWidth, x = X(i);
+    tip.style.left = `${Math.max(0, Math.min(W - tw, x - tw / 2))}px`;
+    tip.style.top = `${Math.max(0, Y(ms[i].n) - tip.offsetHeight - 12)}px`;
+    cross.setAttribute('x1', x); cross.setAttribute('x2', x); cross.setAttribute('opacity', '1');
+  };
+  const pin = (i) => { pinned = i >= 0; pinI = i; show(i); live.textContent = i >= 0 ? `${text(i).head}. ${text(i).sub}` : ''; };
+  const draw = () => {
+    const w = Math.round(fig.clientWidth); if (!w || w === W) return;
+    W = w;
+    const iw = W - PL - PR, ih = H - PT - PB;
+    X = (i) => PL + (n > 1 ? (i * iw) / (n - 1) : iw / 2);
+    Y = (v) => PT + (1 - v / top) * ih;
+    const svg = sv('svg', { width: W, height: H, viewBox: `0 0 ${W} ${H}`, class: 'rln-svg', 'aria-hidden': 'true' });
+    for (let v = 0; v <= top; v += step) {
+      svg.appendChild(sv('line', { x1: PL, x2: W - PR, y1: Y(v), y2: Y(v), class: v ? 'rln-grid' : 'rln-base' }));
+      svg.appendChild(sv('text', { x: PL - 6, y: Y(v) + 4, class: 'rln-ytk' }, num(v)));
+    }
+    cross = sv('line', { x1: 0, x2: 0, y1: PT - 6, y2: PT + ih, class: 'rln-cross', opacity: '0' });
+    svg.appendChild(cross);
+    const pts = ms.map((m, i) => `${X(i).toFixed(1)},${Y(m.n).toFixed(1)}`);
+    svg.appendChild(sv('path', { d: `M${PL},${PT + ih}L${pts.join('L')}L${X(n - 1).toFixed(1)},${PT + ih}Z`, class: 'rln-area' }));
+    svg.appendChild(sv('path', { d: `M${pts.join('L')}`, class: 'rln-line' }));
+    const narrow = iw / Math.max(n - 1, 1) < 26;
+    dots = ms.map((m, i) => {
+      const mon = Number(m.ym.slice(4));
+      if (!narrow || i % 2 === 0 || i === n - 1 || mon === 1) svg.appendChild(sv('text', { x: X(i), y: PT + ih + 17, class: 'rln-xtk' }, String(mon)));
+      if (i === 0 || mon === 1) svg.appendChild(sv('text', { x: X(i), y: PT + ih + 33, class: 'rln-yr' }, `’${m.ym.slice(2, 4)}`));
+      const d = sv('circle', { cx: X(i), cy: Y(m.n), r: 4, class: 'rln-dot' });
+      svg.appendChild(d);
+      return d;
+    });
+    for (const i of [iMax]) svg.appendChild(sv('text', { x: X(i), y: Y(ms[i].n) - 10, class: 'rln-val' }, num(ms[i].n)));
+    // 누르는 곳: 달마다 그래프 높이 전체의 세로 띠
+    const colW = n > 1 ? iw / (n - 1) : iw;
+    ms.forEach((m, i) => {
+      const r = sv('rect', { x: Math.max(0, X(i) - colW / 2), y: 0, width: colW, height: H, class: 'rln-hit' });
+      r.dataset.i = i;
+      svg.appendChild(r);
+    });
+    fig.replaceChildren(svg, tip);
+    show(sel);
+  };
+  // 마우스: 그래프 어디에 올려도 가장 가까운 달로 붙는다(점이 커지고 세로선 · 말풍선). 벗어나면 누른 달(없으면 숨김)로 돌아간다
+  const near = (e) => {
+    const r = fig.getBoundingClientRect(), x = e.clientX - r.left;
+    if (n < 2) return 0;
+    return Math.max(0, Math.min(n - 1, Math.round(((x - PL) * (n - 1)) / (W - PL - PR))));
+  };
+  fig.addEventListener('pointermove', (e) => { if (isMouse(e) && W) { const i = near(e); if (i !== sel) show(i); } });
+  fig.addEventListener('pointerleave', (e) => { if (isMouse(e)) show(pinned ? pinI : -1); });
+  fig.addEventListener('click', (e) => {
+    const i = e.target.dataset && e.target.dataset.i != null ? +e.target.dataset.i : -1;
+    if (i < 0) return;
+    pin(pinned && pinI === i ? -1 : i);
+  });
+  fig.addEventListener('keydown', (e) => {
+    const k = e.key; let i = sel;
+    if (k === 'ArrowRight') i = sel < 0 ? 0 : Math.min(n - 1, sel + 1);
+    else if (k === 'ArrowLeft') i = sel < 0 ? n - 1 : Math.max(0, sel - 1);
+    else if (k === 'Home') i = 0; else if (k === 'End') i = n - 1;
+    else if (k === 'Escape') i = -1; else return;
+    e.preventDefault(); pin(i);
+  });
+  onOutside(fig, () => { if (pinned) pin(-1); });
+  new ResizeObserver(() => draw()).observe(fig);
+  requestAnimationFrame(draw);
+  return wrap;
+}
 
 /** 쌓은 막대 (등급 구성) */
 export function stackedBar(counts, total, label) {
@@ -64,6 +304,22 @@ function renderCompare(s, items) {
     cmp.appendChild(row);
   }
   body.appendChild(cmp);
+  // 마우스: 막대 조각에 올리면 그 조각만 진하게 + "신고 당시 · 상 · 163장 · 15.2%"
+  const ctip = tipper(cmp);
+  const sets = [['신고 당시', A], ['처리 결과', B]];
+  cmp.querySelectorAll('.sbar').forEach((bar, bi) => {
+    const [name, d] = sets[bi], ks = ORDER.filter((k) => d.c[k]);
+    [...bar.children].forEach((seg, j) => { seg.dataset.k = ks[j]; seg.removeAttribute('title'); });
+    bar.addEventListener('pointermove', (e) => {
+      if (!isMouse(e)) return;
+      const seg = e.target.closest('i'); if (!seg || !seg.dataset.k) return;
+      for (const x of bar.children) x.classList.toggle('hv', x === seg);
+      bar.classList.add('has-hv');
+      const k = seg.dataset.k;
+      ctip.show(`${name} · ${GRADES[k].name}`, `${num(d.c[k])}장 · ${share(d.c[k], d.n, 1)}`, seg.getBoundingClientRect(), e.clientX);
+    });
+    bar.addEventListener('pointerleave', (e) => { if (!isMouse(e)) return; bar.classList.remove('has-hv'); for (const x of bar.children) x.classList.remove('hv'); ctip.hide(); });
+  });
   const lg = el('ul', 'mlg');
   for (const k of ORDER) { const li = el('li', 'c-' + k); li.appendChild(el('i')); li.append(GRADES[k].name); lg.appendChild(li); }
   body.appendChild(lg);
@@ -72,18 +328,49 @@ function renderCompare(s, items) {
     const sec = el('div', 'pair');
     const h = el('h3', 'sub-h'); h.append('같은 신고 전후 비교 '); h.appendChild(el('span', '', `AI 판정 기준 · 상·중·하끼리 ${num(Q.n)}건`)); sec.appendChild(h);
     const parts = [['better', '막힘 감소', 'pr-better'], ['same', '동일', 'pr-same'], ['worse', '막힘 증가', 'pr-worse']];
-    const bar = el('div', 'sbar pbar'); bar.setAttribute('role', 'img');
-    bar.setAttribute('aria-label', `상·중·하끼리 비교한 신고 ${Q.n}건: ` + parts.map(([k, n]) => `${n} ${Q[k]}건`).join(', '));
-    for (const [k, , cls] of parts) { if (!Q[k]) continue; const i = el('i', cls); i.style.flex = `${Q[k]} 1 0`; bar.appendChild(i); }
-    sec.appendChild(bar);
-    const ul = el('ul', 'pair-l');
+    // 칸 그림: 1칸 = 신고 1건. 범례를 누르면 그 칸만 진하게
+    const box = el('div', 'rwf-box');
+    const wf = el('div', 'rwf'); wf.setAttribute('role', 'img');
+    wf.setAttribute('aria-label', `상·중·하끼리 비교한 신고 ${Q.n}건, 1칸이 1건: ` + parts.map(([k, n]) => `${n} ${Q[k]}건`).join(', '));
+    for (const [k, , cls] of parts) for (let j = 0; j < Q[k]; j++) { const i = el('i', cls); i.dataset.k = k; wf.appendChild(i); }
+    box.appendChild(wf);
+    box.appendChild(el('p', 'rwf-u', '1칸 = 1건'));
+    const ul = el('ul', 'pair-l rwf-l');
+    const bs = [];
+    let wsel = null, whov = null;
+    const wpaint = () => { wf.dataset.sel = whov || wsel || ''; for (const b of bs) b.classList.toggle('hv', b.dataset.k === whov); };
+    const wset = (k) => {
+      wsel = k;
+      for (const b of bs) b.setAttribute('aria-pressed', String(b.dataset.k === k));
+      wpaint();
+    };
+    // 마우스: 칸이나 범례에 올리면 그 종류만 진하게 + "막힘 감소 · 42건 · 35.0%"
+    const wtip = tipper(box);
+    const nameOf = Object.fromEntries(parts.map(([k, n]) => [k, n]));
+    const whover = (k, rect, x) => {
+      whov = k || null; wpaint();
+      if (k && rect) wtip.show(nameOf[k], `${num(Q[k])}건 · ${pct1(Q[k], Q.n)}%`, rect, x); else wtip.hide();
+    };
+    wf.addEventListener('pointermove', (e) => {
+      if (!isMouse(e)) return;
+      const k = e.target.dataset && e.target.dataset.k;
+      if (k) whover(k, e.target.getBoundingClientRect()); else if (whov) whover(null);
+    });
+    wf.addEventListener('pointerleave', (e) => { if (isMouse(e)) whover(null); });
     for (const [k, n, cls] of parts) {
-      const li = el('li'); li.appendChild(el('i', cls)); li.appendChild(el('span', '', n));
-      const b = el('b', '', num(Q[k])); b.appendChild(el('em', '', '건')); li.appendChild(b);
-      li.appendChild(el('span', 'pp', `${pct1(Q[k], Q.n)}%`));
-      ul.appendChild(li);
+      const li = el('li');
+      const btn = el('button', 'rwf-b'); btn.type = 'button'; btn.dataset.k = k; btn.setAttribute('aria-pressed', 'false'); btn.disabled = !Q[k];
+      btn.appendChild(el('i', cls)); btn.appendChild(el('span', '', n));
+      const b = el('b', '', num(Q[k])); b.appendChild(el('em', '', '건')); btn.appendChild(b);
+      btn.appendChild(el('span', 'pp', `${pct1(Q[k], Q.n)}%`));
+      btn.addEventListener('click', () => wset(wsel === k ? null : k));
+      btn.addEventListener('pointerenter', (e) => { if (isMouse(e)) whover(k); });
+      btn.addEventListener('pointerleave', (e) => { if (isMouse(e)) whover(null); });
+      bs.push(btn); li.appendChild(btn); ul.appendChild(li);
     }
-    sec.appendChild(ul);
+    box.appendChild(ul);
+    onOutside(box, () => { if (wsel) wset(null); });
+    sec.appendChild(box);
     if (P.other) {
       const ot = el('div', 'pair-other');
       const t = el('p', 'po-h'); t.append('덮개·판단 불가가 있는 신고 '); t.appendChild(el('b', '', `${num(P.other)}건`)); t.append(' · 따로 셈');
@@ -100,30 +387,8 @@ function renderMonths(s) {
   const body = $('#pm-body'); body.replaceChildren();
   const ms = s.months; if (!ms.length) return;
   $('#pm-sub').textContent = `${ymText(ms[0].ym)}–${ymText(ms[ms.length - 1].ym)}`;
-  const max = Math.max(...ms.map((m) => m.n));
-  const top = ms.reduce((a, b) => (b.n > a.n ? b : a));
-  const chart = el('div', 'mchart');
-  chart.style.setProperty('--n', String(ms.length));
-  chart.setAttribute('role', 'img');
-  chart.setAttribute('aria-label', `월별 판정 사진 수와 등급 구성, ${ms.length}개월. 가장 많은 달은 ${top.ym.slice(0, 4)}년 ${Number(top.ym.slice(4))}월 ${num(top.n)}장입니다.`);
-  const stackOrder = ['unknown', 'capped', 'low', 'mid', 'high']; // 위에서 아래로: 상이 맨 아래
-  ms.forEach((m, i) => {
-    const col = el('div', 'mc');
-    col.title = `${m.ym.slice(0, 4)}년 ${Number(m.ym.slice(4))}월 ${num(m.n)}장: ` + ORDER.map((k) => `${GRADES[k].name} ${m.c[k]}`).join(', ');
-    col.appendChild(el('span', 'mt', num(m.n)));
-    const well = el('div', 'mw'); const bar = el('div', 'mb'); bar.style.height = Math.max(100 * m.n / max, 1.5) + '%';
-    for (const k of stackOrder) { if (!m.c[k]) continue; const seg = el('i', 'c-' + k); seg.style.flex = `${m.c[k]} 1 0`; bar.appendChild(seg); }
-    well.appendChild(bar); col.appendChild(well);
-    const mon = Number(m.ym.slice(4));
-    const lab = el('span', 'ml', String(mon));
-    if (i === 0 || mon === 1) lab.appendChild(el('small', '', `’${m.ym.slice(2, 4)}`));
-    col.appendChild(lab);
-    chart.appendChild(col);
-  });
-  body.appendChild(chart);
-  const lg = el('ul', 'mlg');
-  for (const k of ORDER) { const li = el('li', 'c-' + k); li.appendChild(el('i')); li.append(GRADES[k].name); lg.appendChild(li); }
-  body.appendChild(lg);
+  body.appendChild(monthLine(ms));
+  body.appendChild(el('p', 'rln-hint', '점을 누르면 그 달 사진 수'));
   // 화면 낭독기용 표
   const tb = el('table');
   tb.appendChild(el('caption', '', '월별 등급별 사진 수'));
@@ -145,13 +410,14 @@ function renderUnknown(s) {
   const max = s.reasons.length ? s.reasons[0][1] : 1;
   const list = el('ul', 'hbars');
   for (const [name, c] of s.reasons) {
-    const li = el('li');
+    const li = el('li'); li.dataset.name = name; li.dataset.c = c;
     li.appendChild(el('span', 'hl', name));
     const bar = el('span', 'hb'); const f = el('i'); f.style.width = (100 * c / max) + '%'; bar.appendChild(f); li.appendChild(bar);
     li.appendChild(el('b', 'hn', `${num(c)}장`));
     list.appendChild(li);
   }
   body.appendChild(list);
+  hoverRows(list, [...list.children], (li) => [li.dataset.name, `${num(+li.dataset.c)}장 · 판단 불가의 ${share(+li.dataset.c, s.count.unknown, 1)}`]);
 }
 
 // ───────────── AI 성능: 대표 = 점검 필요 사진 발견율(놓친 수 함께) → 점검 필요 판정 일치율 → 전체 등급 일치율 → 시험 조건·한계 ─────────────
@@ -165,6 +431,9 @@ function renderAi(s, sd) {
     main.appendChild(el('p', 'sub', `팀이 점검 필요(상·중·덮개)로 본 사진 ${num(h.need)}장 중 ${num(h.needFound)}장 발견`));
     const meter = el('div', 'meter ai-meter'); meter.setAttribute('aria-hidden', 'true');
     const mf = el('i'); mf.style.width = (100 * h.needFound / h.need) + '%'; meter.appendChild(mf); main.appendChild(meter);
+    const mtip = tipper(main);
+    meter.addEventListener('pointermove', (e) => { if (isMouse(e)) mtip.show(`발견 ${pct1(h.needFound, h.need)}%`, `${num(h.need)}장 중 ${num(h.needFound)}장 · 놓침 ${num(miss)}장`, meter.getBoundingClientRect(), e.clientX); });
+    meter.addEventListener('pointerleave', (e) => { if (isMouse(e)) mtip.hide(); });
     const ms = el('p', 'ai-miss'); ms.append('놓친 사진 '); ms.appendChild(el('b', '', `${num(miss)}장`)); ms.append(' · AI가 하·판단 불가로 본 사진'); main.appendChild(ms);
     const subH = $('#h-ai-sub'); if (subH) subH.textContent = '다른 지표';
     const rates = $('#ai-rates'); rates.replaceChildren();
@@ -173,10 +442,14 @@ function renderAi(s, sd) {
       const t = el('div', 'rt'); t.appendChild(el('span', 'k', k)); t.appendChild(el('small', '', note)); d.appendChild(t);
       const v = el('div', 'rv'); const bb = el('b', '', pct1(a, b)); bb.appendChild(el('em', '', '%')); v.appendChild(bb);
       v.appendChild(el('span', 'frac', `${num(b)}장 중 ${num(a)}장` + (extra ? ` · ${extra}` : ''))); d.appendChild(v);
+      const m = el('div', 'meter rate-m'); m.setAttribute('aria-hidden', 'true');
+      const mi = el('i'); mi.style.width = (b ? 100 * a / b : 0) + '%'; m.appendChild(mi); d.appendChild(m);
+      d._t = [`${k} ${pct1(a, b)}%`, `${num(b)}장 중 ${num(a)}장` + (extra ? ` · ${extra}` : '')];
       rates.appendChild(d);
     };
     rate('점검 필요 판정 일치율', h.predOk, h.pred, 'AI가 상·중·덮개로 본 사진 중 팀도 그렇게 본 비율', `${num(over)}장 과다 판정`);
     rate('전체 등급 일치율', h.same, h.n, '상·중·하·덮개·판단 불가 5등급이 팀 판정과 같은 비율');
+    hoverRows(rates, [...rates.children], (d) => d._t);
   }
   const kv = (box, rows) => { box.replaceChildren(); for (const [k, v] of rows) { const d = el('div'); d.append(el('dt', '', k), el('dd', '', v)); box.appendChild(d); } };
   kv($('#ai-items'), [['학습 사진', '959장'], ['시험 사진', `${num(h.n || 107)}장`], ['비교 기준', '팀 육안 판정'], ['사진 종류', '시민 신고 사진'], ['판단 불가', '어둡거나 흐리면 보류']]);
@@ -238,7 +511,7 @@ function confusing(sd, h) {
 }
 
 /** 동별 막힘 신고 분포: 공개 주소로 위치를 확인한 신고(신고 당시 사진 기준)만. 막대 = 신고 수, 진한 부분 = 점검 필요(상·중·덮개) 판정이 있는 신고 */
-function renderDong(sd) {
+function dongList(sd) {
   const by = new Map();
   for (const r of sd.recs) {
     if (r.src !== 'sd' || !r.located || r.k !== '신고당시' || !r.rn || !r.dong) continue;
@@ -247,24 +520,30 @@ function renderDong(sd) {
   }
   const list = [...by.values()].map((g) => ({ name: g.name, n: g.rns.size, need: g.need.size }))
     .sort((a, b) => b.need - a.need || b.n - a.n || a.name.localeCompare(b.name, 'ko'));
+  return list;
+}
+function renderDong(sd) {
+  const list = dongList(sd);
   const total = list.reduce((t, g) => t + g.n, 0);
   const c = card('h-rp-d', '동별 막힘 신고', `공개 주소 확인분 ${num(total)}건`);
   if (!list.length) { c.appendChild(el('p', 'rp-fine', '위치를 확인한 신고가 없습니다.')); return c; }
   const max = Math.max(...list.map((g) => g.n));
-  const ul = el('ul', 'hbars dong-bars');
+  // 가로 막대 순위: 한 줄에 동 이름 · 막대(진한 = 점검 필요, 옅은 = 그 밖) · 수
+  const ul = el('ul', 'drk');
   ul.setAttribute('aria-label', '동별 신고 수와 점검 필요 신고 수');
   for (const g of list) {
-    const li = el('li');
+    const li = el('li'); li._g = g;
     li.setAttribute('aria-label', `${g.name}: 신고 ${g.n}건 중 점검 필요 ${g.need}건`);
-    li.appendChild(el('span', 'hl', g.name));
-    const bar = el('span', 'hb db');
-    const all = el('i', 'db-all'); all.style.width = (100 * g.n / max) + '%';
-    const nd = el('i', 'db-need'); nd.style.width = (100 * g.need / max) + '%';
-    bar.append(all, nd); li.appendChild(bar);
-    const v = el('b', 'hn', `${num(g.need)} / ${num(g.n)}건`); li.appendChild(v);
+    li.appendChild(el('span', 'drk-l', g.name));
+    const bar = el('span', 'drk-b'); bar.setAttribute('aria-hidden', 'true');
+    if (g.need) { const nd = el('i', 'drk-n'); nd.style.width = (100 * g.need / max) + '%'; bar.appendChild(nd); }
+    if (g.n - g.need) { const ot = el('i', 'drk-o'); ot.style.width = (100 * (g.n - g.need) / max) + '%'; bar.appendChild(ot); }
+    li.appendChild(bar);
+    const v = el('b', 'drk-v', `${num(g.need)} / ${num(g.n)}건`); v.setAttribute('aria-hidden', 'true'); li.appendChild(v);
     ul.appendChild(li);
   }
   c.appendChild(ul);
+  hoverRows(ul, [...ul.children], (li) => { const g = li._g; return [g.name, `신고 ${num(g.n)}건 · 점검 필요 ${num(g.need)}건 (${pct1(g.need, g.n)}%)`]; });
   const lg = el('p', 'db-lg'); lg.innerHTML = '<i class="db-k need"></i>점검 필요(상·중·덮개) 판정이 있는 신고 <i class="db-k all"></i>그 밖의 신고';
   c.appendChild(lg);
   c.appendChild(el('p', 'rp-fine', '주소가 공개된 신고만 셈'));
@@ -347,6 +626,50 @@ function renderKpi(sd) {
   const old = $('#rp-kpi'); if (old) old.replaceWith(box); else $('#view-report .rp-seg').before(box);
 }
 
+// ───────────── 엑셀 내려받기: 현황판에 보이는 숫자 그대로 (이 기기에서 파일로 내려받기만 한다) ─────────────
+let xl = null; // drawOnce 가 채운다: { sd, P }
+const pnum = (a, b) => Number(pct1(a, b)); // 화면과 같은 소수 한 자리 비율
+function reportSheets({ sd, P }) {
+  const s = sd.s, h = s.hg || {}, Q = P.direct;
+  const gname = (k) => GRADES[k].name;
+  const plain = (k) => (k === 'capped' || k === 'unknown' ? '' : GRADES[k].plain);
+  const dist = ORDER.map((k) => [gname(k), plain(k), s.count[k] || 0, pnum(s.count[k] || 0, s.n)]);
+  dist.push(['합계', '', s.n, 100], ['점검 필요(상·중·덮개)', '', s.need, pnum(s.need, s.n)]);
+  const months = s.months.map((m) => [ym2(m.ym), ...ORDER.map((k) => m.c[k] || 0), m.n]);
+  const cmp = [];
+  for (const [name, d] of [['신고 당시', s.kinds['신고당시']], ['처리 결과', s.kinds['처리결과']]]) {
+    for (const k of ORDER) cmp.push(['전체 사진 분포', name, gname(k), d.c[k] || 0, '장', pnum(d.c[k] || 0, d.n)]);
+    cmp.push(['전체 사진 분포', name, '합계', d.n, '장', 100]);
+  }
+  for (const [k, n] of [['better', '막힘 감소'], ['same', '동일'], ['worse', '막힘 증가']]) cmp.push(['같은 신고 전후 비교', '상·중·하끼리', n, Q[k], '건', pnum(Q[k], Q.n)]);
+  cmp.push(['같은 신고 전후 비교', '상·중·하끼리', '합계', Q.n, '건', 100]);
+  cmp.push(['같은 신고 전후 비교', '따로 셈', '덮개·판단 불가가 있는 신고', P.other, '건', ''],
+    ['같은 신고 전후 비교', '따로 셈', '덮개가 있는 신고', P.otherCap, '건', ''],
+    ['같은 신고 전후 비교', '따로 셈', '판단 불가가 있는 신고', P.otherUnk, '건', '']);
+  const dong = dongList(sd).map((g, i) => [i + 1, g.name, g.n, g.need, pnum(g.need, g.n)]);
+  const reasons = s.reasons.map(([name, c]) => [name, c, pnum(c, s.count.unknown)]);
+  const ai = h.n ? [
+    ['점검 필요 사진 발견율', pnum(h.needFound, h.need), h.needFound, h.need, `놓친 사진 ${h.need - h.needFound}장`],
+    ['점검 필요 판정 일치율', pnum(h.predOk, h.pred), h.predOk, h.pred, `과다 판정 ${h.pred - h.predOk}장`],
+    ['전체 등급 일치율', pnum(h.same, h.n), h.same, h.n, '5등급이 팀 판정과 같은 비율'],
+  ] : [];
+  return [
+    { name: '판정분포', header: ['등급', '설명', '장수', '비율(%)'], rows: dist },
+    { name: '월별', header: ['월', ...ORDER.map(gname), '합계'], rows: months },
+    { name: '전후비교', header: ['구분', '묶음', '항목', '수', '단위', '비율(%)'], rows: cmp },
+    { name: '동별', header: ['순위', '동', '신고 수(건)', '점검 필요 신고(건)', '점검 필요 비율(%)'], rows: dong },
+    { name: '판단불가이유', header: ['이유', '장수', '판단 불가 중 비율(%)'], rows: reasons },
+    { name: 'AI성능', header: ['지표', '값(%)', '맞은 수(장)', '전체(장)', '참고'], rows: ai },
+  ];
+}
+const ymdNow = () => { const d = new Date(); return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`; };
+const xlBtn = el('button', 'btn btn-quiet btn-small rp-xl');
+xlBtn.type = 'button'; xlBtn.disabled = true;
+xlBtn.setAttribute('aria-label', '리포트 숫자 엑셀로 내려받기');
+xlBtn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19h14"/></svg>엑셀';
+xlBtn.addEventListener('click', () => { if (xl) downloadXlsx(`달빗_리포트_${ymdNow()}.xlsx`, reportSheets(xl)); });
+{ const hd = $('#view-report .j-head'); if (hd) hd.appendChild(xlBtn); }
+
 // ───────────── 화면 ─────────────
 let drawn = false, drawing = null, seg = 'now';
 const segBtns = [...document.querySelectorAll('.rp-seg button')];
@@ -376,11 +699,11 @@ async function drawOnce() {
   need.appendChild(el('span', 'k', '점검 필요 판정 (상·중·덮개)'));
   const b = el('b', '', share(s.need, s.n, 1)); need.appendChild(b);
   need.appendChild(el('span', 'sub', `${num(s.n)}장 중 ${num(s.need)}장`));
-  // 휴대폰: 100% 쌓은 막대 + 표 (원그래프 숨김) · 데스크톱: 작은 원그래프 + 표
-  const bar = stackedBar(s.count, s.n, `사진 판정 분포, 모두 ${num(s.n)}장`); bar.classList.add('rp-stack'); // 지도 상세의 사진 넘김(.pg-bar, ui.js)과 다른 이름
-  $('#rp-donut').replaceChildren(need, bar, donut(s.count, { center: false }));
+  // 누르는 원그래프 + 범례 단추 (휴대폰·데스크톱 같은 모양, 좁으면 범례가 아래로)
+  $('#rp-donut').replaceChildren(need, gradeDonut(s.count, s.n));
   renderKpi(sd);
   const P = renderCompare(s, sd.items); renderMonths(s); renderUnknown(s); renderAi(s, sd);
   layoutCols(renderScope(sd), renderBasis(P), renderDong(sd));
+  xl = { sd, P }; xlBtn.disabled = false;
 }
 export function showReport(sub) { setSeg(sub); draw(); }

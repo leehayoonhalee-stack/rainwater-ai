@@ -104,12 +104,12 @@ export function createSearch(o) {
   const icon = el('span', 'sx-ic'); icon.setAttribute('aria-hidden', 'true');
   icon.innerHTML = '<svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/></svg>';
   const input = el('input', 'sx-in'); input.type = 'search'; input.placeholder = '주소 또는 동 검색'; input.autocomplete = 'off'; input.spellcheck = false;
-  input.setAttribute('enterkeyhint', 'search'); input.setAttribute('aria-label', '주소 또는 동 검색 (성동구 공개 신고 자료)');
+  input.setAttribute('enterkeyhint', 'search'); input.setAttribute('aria-label', '주소 또는 동 검색');
   const clear = el('button', 'sx-x'); clear.type = 'button'; clear.setAttribute('aria-label', '검색어 지우기'); clear.hidden = true;
   clear.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"/></svg>';
   field.append(icon, input, clear);
   bar.append(back, field);
-  const scope = el('p', 'sx-scope', '성동구 공개 신고 자료에서 검색');
+  const scope = el('p', 'sx-scope', '신고 자료에서 검색');
   const res = el('div', 'sx-res'); res.setAttribute('role', 'region'); res.setAttribute('aria-live', 'polite'); res.setAttribute('aria-label', '검색 결과');
   panel.append(bar, scope, res);
   let docked = null; // 데스크톱: slot 안에 상시
@@ -124,7 +124,7 @@ export function createSearch(o) {
     opener = null;
     if (wasOpen && o.onOpen) o.onOpen(false);
     docked = want;
-    if (want === 'desk') { o.slot.appendChild(panel); panel.hidden = false; panel.classList.add('docked'); res.hidden = !input.value; scope.hidden = true; input.placeholder = '주소·동 검색 (성동구 공개 신고 자료)'; }
+    if (want === 'desk') { o.slot.appendChild(panel); panel.hidden = false; panel.classList.add('docked'); res.hidden = !input.value; scope.hidden = true; input.placeholder = '주소·동 검색'; }
     else { o.view.appendChild(panel); panel.classList.remove('docked'); panel.hidden = true; res.hidden = false; scope.hidden = false; input.placeholder = '주소 또는 동 검색'; }
   }
   o.desktop.addEventListener('change', mount);
@@ -158,7 +158,7 @@ export function createSearch(o) {
     res.replaceChildren();
     if (docked === 'desk') res.hidden = !q.trim();
     const places = o.getPlaces();
-    scope.textContent = `성동구 공개 신고 자료에서 검색 · 지도에 오른 ${places.length}곳과 행정동`;
+    scope.textContent = `신고 자료에서 검색 · 지도에 오른 ${places.length}곳과 행정동`;
     if (!normalizeQuery(q)) {
       if (recent.length) {
         res.appendChild(el('h3', 'sx-h', '최근 본 장소'));

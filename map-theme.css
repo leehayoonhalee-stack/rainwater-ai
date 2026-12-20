@@ -20,9 +20,9 @@
   --rm-hover: #354e69;
   --rm-border: #b1c6db;
   --rm-edge: #82c6ff;
-  --rm-near: #192535;
+  --rm-near: #212e3f;
   --rm-near-line: #829ab1;
-  --rm-far: #121c28;
+  --rm-far: #1b2636; /* 서울 밖 시·도도 바다(검정)와 구분되는 회남색 면 */
   --rm-ink: #f1f7ff;
   --rm-muted: #c1d1e2;
   --rm-glow: #000;
@@ -31,6 +31,7 @@
 
 .rmap .rm-svg .rm-reg path,
 .rmap .rm-svg .rm-ctx path,
+.rmap .rm-svg .rm-lod path,
 .rmap .rm-svg .rm-out path {
   vector-effect: non-scaling-stroke;
   stroke-linejoin: round;
@@ -49,6 +50,10 @@
 .rmap .rm-svg .rm-ctx path { fill: var(--rm-near); stroke: var(--rm-near-line); stroke-width: 1.25px; }
 .rmap .rm-svg .rm-ctx path.far { fill: var(--rm-far); }
 .rmap .rm-svg .rm-ctx.locked path, .rmap .rm-svg .rm-ctx.local .far { pointer-events: none; }
+/* wide 지도: 손으로 확대했을 때 덧그리는 다른 지역의 하위 경계. 면은 비우고(누르기만 받음) 선만 옅게 */
+.rmap .rm-svg .rm-lod path { fill: transparent; stroke: var(--rm-near-line); stroke-width: 1px; stroke-opacity: .7; cursor: pointer; }
+.rmap .rm-svg .rm-lod path.lod-d { stroke-width: .8px; stroke-opacity: .55; }
+@media (hover: hover) { .rmap .rm-svg .rm-lod path:hover { fill: color-mix(in srgb, var(--rm-hover) 45%, transparent); } }
 .rmap .rm-svg .rm-line.big { stroke: var(--rm-edge); stroke-width: 3px; }
 .rmap .rm-svg .rm-line.mid { stroke: var(--rm-border); stroke-width: 2px; stroke-opacity: 1; }
 .rmap .rm-svg .rm-hov { stroke: var(--rm-ink); stroke-width: 2px; stroke-opacity: .85; }

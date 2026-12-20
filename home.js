@@ -1,6 +1,6 @@
 // 홈 (#home, #qr): 제목 · 자료 기준 ⓘ → 화면 고르기 카드 다섯 장(청소 지도 · AI 판정 · 리포트 · 예상 대시보드 · 관제 대시보드)
 //  → 짧은 요약(판정 사례 사진 한 장 + 추천 경로 예시 숫자 세 칸) → 맨 아래 ‘30초 둘러보기’ 글 단추.
-// 두 대시보드는 따로 된 창(window.open popup)으로 연다. 막히면 <a target="_blank"> 그대로 새 탭, 휴대폰(767px 이하)은 새 탭.
+// 두 대시보드는 같은 탭에서 연다 (팝업·새 창 없음).
 // 휴대폰(1023px 이하)의 사례는 104px 정사각 사진 + 오른쪽 글로 짧게, 데스크톱은 16:10.
 // 사진 칸 비율은 CSS 로 덮어쓰지 않고 여기서 photoFrame 에 넘긴다 (빗물받이 상자 좌표가 같은 잘라내기로 계산되게).
 // 판정 모델은 받지 않는다. 지도는 성동구에서 바로 시작하고(전국 지도 파일을 받지 않음), 손으로 움직이지 않는다.
@@ -11,6 +11,8 @@ import { loadSd, routeStops, pipeline, SD_SGG } from './data.js';
 import { RegionMap } from './map.js';
 import { initLayers } from './layers.js';
 import { SPEED_KMH, DEPOT } from './routes.js';
+import { onMineChange, loadMine } from './mine.js';
+let homeCountHooked = false;
 
 const SD_CODES = ['11', SD_SGG];
 let started = false, sd = null, layers = null, caseIdx = -1;
@@ -153,7 +155,14 @@ async function start() {
     msg.hidden = false; msg.replaceChildren(el('span', '', '위치 자료를 불러오지 못했습니다 '));
     const b = el('button', 'kbtn', '다시 시도'); b.type = 'button'; b.addEventListener('click', () => location.reload()); msg.appendChild(b);
   }
-  $('#home-sub').textContent = `성동구 지난 신고 사진 ${num(sd.s.n)}장 분석`;
+  // 현재 분석한 사진 수 = 지난 신고 사진 + 이 기기에서 판정해 저장한 사진 (판정을 저장할 때마다 늘어난다, 시험용 mock 제외)
+  const paintCount = (items) => {
+    const mineN = (items || []).filter((it) => !it.mock).reduce((n, it) => n + (Array.isArray(it.frames) ? Math.max(1, it.frames.length) : 1), 0);
+    $('#home-sub').textContent = `현재 ${num(sd.s.n + mineN)}장 분석`;
+  };
+  paintCount([]);
+  if (!homeCountHooked) { homeCountHooked = true; onMineChange(paintCount); }
+  loadMine().then(paintCount).catch(() => {});
   $('#home-basis').onclick = (e) => showBasis(e.currentTarget);
   fillCase();
   startMini();
@@ -185,20 +194,7 @@ export async function showBasis(opener) {
   return infoDialog({ title: '어떤 자료를 사용했나요?', body, opener, cls: 'basis' });
 }
 
-// ── 두 대시보드: 따로 된 창으로 연다 (막히면 링크 그대로 새 탭 · 휴대폰은 새 탭) ──
-const phoneMq = window.matchMedia('(max-width: 767px)');
-for (const a of document.querySelectorAll('#view-home a[data-win]')) {
-  a.addEventListener('click', (e) => {
-    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || phoneMq.matches) return;
-    // 빈 창을 먼저 열고 opener 를 끊은 뒤 주소로 보낸다 (features 에 noopener 를 넣으면 null 이 와서 두 번 열린다)
-    const w = window.open('', a.dataset.win, 'popup,width=1440,height=900');
-    if (!w) return; // 팝업이 막히면 target="_blank" 로 연다
-    e.preventDefault();
-    try { w.opener = null; } catch { /* 무시 */ }
-    w.location = a.href + (a.href.includes('?') ? '&' : '?') + 'w=1'; // 대시보드 머리의 ‘← 달빗 홈’이 ‘닫기’로 바뀐다 (ui.js hubBack)
-    try { w.focus(); } catch { /* 무시 */ }
-  });
-}
+// ── 두 대시보드: 같은 사이트 안에서 같은 탭으로 연다 (새 창·팝업 없음). 돌아오기는 대시보드 왼쪽 위 ‘‹ 달빗 홈’ ──
 
 // ── 30초 둘러보기 (tour.js 를 누를 때 받는다) ──
 function startTour(opener) {
