@@ -899,28 +899,9 @@ body.room .o-qrow { grid-template-columns: 12px minmax(0, 1fr); }
 }
 @media (max-width: 1023px) {
   .o-bar { position: static; }
-  .o-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .o-grid { display: flex; flex-direction: column; height: auto; }
-  .o-mapp { order: -1; height: 60vh; min-height: 420px; }
-  .o-queue { max-height: 80vh; }
-  .o-side { display: flex; flex-direction: column; }
-  .o-sit { height: auto; max-height: 80vh; }
-  .o-cam.open { height: auto; }
-  .o-cam .o-cbody { max-height: 80vh; }
   .o-drawer { width: min(460px, 100vw); }
   .o-save { max-width: 16em; }
-}
-@media (max-width: 767px) {
-  :root { --out: 10px; --gap: 8px; --fs-kpi: 22px; --fs-xl: 17px; --row-h: 64px; --kpi-h: 64px; --fs-addr: 16px; --fs-sub: 13px; }
-  .o-top { padding: 6px 10px; gap: 4px 8px; }
-  .o-gu, .o-clock, .o-pill, #o-full, .hub-back img { display: none; }
-  .o-anago { flex: none; min-height: 44px; padding: 0 10px; }
-  .o-ctx { order: 10; flex: 1 1 12em; font-size: 12px; }
-  .o-save { order: 2; max-width: 10.5em; min-height: 36px; padding: 0 10px; }
-  .o-tools { order: 11; margin-left: auto; }
-  .o-bar { gap: 6px; padding: 6px 10px; flex-wrap: nowrap; }
-  .o-fdong { flex: 1 1 auto; min-width: 0; }
-  .o-fdong .o-sel { width: 100%; min-height: 44px; }
+  /* 거르기 줄은 한 줄: 동 · 필터(시트) · 검색 · 분석. 등급·기간은 ‘필터’ 시트 안 */
   .o-ftg, .o-fsrch { display: inline-flex; min-height: 44px; min-width: 44px; padding: 0 10px; }
   .o-ftg b { color: var(--tx3); } .o-ftg.on b { color: var(--acc-tx); }
   .o-fsrch svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
@@ -934,7 +915,40 @@ body.room .o-qrow { grid-template-columns: 12px minmax(0, 1fr); }
   .o-bar.sheet .o-f { flex-wrap: wrap; }
   .o-bar.sheet .o-gchip, .o-bar.sheet .o-seg button { min-height: 44px; }
   .o-bar.sheet .o-dates { width: 100%; } .o-bar.sheet .o-date { flex: 1; min-height: 44px; }
+}
+/* 태블릿 (768~1023): 첫 화면에 점검 목록 + 지도 나란히, 지표 4개 한 줄, 상황 칸(알림)은 그 아래 */
+@media (min-width: 768px) and (max-width: 1023px) {
+  :root { --left-w: 300px; --kpi-h: 70px; --fs-kpi: 24px; }
+  .o-pill, .o-gu, .hub-back img { display: none; }
+  .o-top { gap: 6px 8px; }
+  .o-save { max-width: 14em; }
+  .o-anago { margin-left: auto; }
+  .o-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 8px; }
+  .o-kpi { padding: 6px 12px; gap: 0; }
+  .o-kpi .k { font-size: 12.5px; }
+  .o-kpi .o-kbar { display: none; }
+  .o-kpi .s { font-size: 12px; }
+  .o-grid { grid-template-columns: minmax(280px, var(--left-w)) minmax(0, 1fr); grid-template-rows: minmax(440px, calc(100vh - var(--chrome, 200px) - 28px)) auto; }
+  .o-sit, .o-cam.open { height: 480px; }
+  .o-qtools { flex-wrap: wrap; }
+  .o-qtools .o-inp { flex: 1 1 100%; }
+  .o-qtools .o-sel { flex: 1 1 0; }
+}
+@media (max-width: 767px) {
+  :root { --out: 10px; --gap: 8px; --fs-kpi: 22px; --fs-xl: 17px; --row-h: 64px; --kpi-h: 64px; --fs-addr: 16px; --fs-sub: 13px; }
+  .o-top { padding: 6px 10px; gap: 4px 8px; }
+  .o-gu, .o-clock, .o-pill, #o-full, .hub-back img { display: none; }
+  .o-anago { flex: none; min-height: 44px; padding: 0 10px; }
+  .o-ctx { order: 10; flex: 1 1 12em; font-size: 12px; }
+  .o-save { order: 2; max-width: 10.5em; min-height: 36px; padding: 0 10px; }
+  .o-tools { order: 11; margin-left: auto; }
+  .o-bar { gap: 6px; padding: 6px 10px; flex-wrap: nowrap; }
+  .o-fdong { flex: 1 1 auto; min-width: 0; }
+  .o-fdong .o-sel { width: 100%; min-height: 44px; }
   main { padding: 8px 10px 16px; }
+  .o-sit { height: auto; max-height: 80vh; }
+  .o-cam.open { height: auto; }
+  .o-cam .o-cbody { max-height: 80vh; }
   .o-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-bottom: 8px; }
   .o-kpi[data-id="route"] { display: none; }
   .o-kpi { padding: 8px 10px; gap: 0; }
@@ -1049,4 +1063,67 @@ body.room .o-qrow { grid-template-columns: 12px minmax(0, 1fr); }
   .o-mrow2 .o-inp { min-height: 44px; }
   .o-cmpl .o-btn { min-height: 40px; }
   .o-menu-opt .o-chk { min-height: 44px; }
+}
+
+/* ── 현장 결과 · 이월 표시 (목록 배지) ── */
+.o-otag { display: inline-block; margin-right: 6px; padding: 0 5px; border-radius: 4px; font-size: 11.5px; font-weight: 750; line-height: 1.55; vertical-align: 1px; }
+.o-otag.oc-revisit, .o-otag.oc-check { background: var(--warn-soft); color: var(--warn-tx); }
+.o-otag.oc-transfer { background: var(--dz-soft); color: var(--dz-tx); }
+.o-otag.oc-carry { background: var(--acc-soft); color: var(--acc-tx); }
+.o-qstat button.fu b { color: var(--warn-tx); }
+.o-ochips { margin: 0; }
+
+/* ── 강수 대응 지도: 상태 칩 (비 없음 · 24h 0mm) ── */
+.o-rchip2 {
+  position: absolute; left: 8px; top: 8px; z-index: 3; display: inline-flex; align-items: center; gap: 7px; padding: 5px 12px; border-radius: 999px;
+  background: color-mix(in srgb, var(--pn) 94%, transparent); border: 1px solid var(--ln2); box-shadow: var(--shadow);
+  color: var(--tx); font-size: var(--fs-sm); font-weight: 700; white-space: nowrap; pointer-events: none;
+}
+.o-rchip2 i { width: 8px; height: 8px; border-radius: 50%; background: var(--tx3); }
+.o-rchip2[data-lv="watch"] i { background: var(--acc); }
+.o-rchip2[data-lv="warn"] { border-color: var(--mid); } .o-rchip2[data-lv="warn"] i { background: var(--mid); }
+.o-rchip2[data-lv="danger"] { border-color: var(--hi); color: var(--dz-tx); } .o-rchip2[data-lv="danger"] i { background: var(--hi); }
+.o-rchip2.mock { border-style: dashed; border-color: var(--mid); }
+
+/* ── 차량별 업무량 ── */
+.o-carl { display: grid; gap: 6px; margin-bottom: 12px; }
+.o-carl li { padding: 6px 8px 7px; border: 1px solid var(--ln); border-radius: var(--r); background: var(--pn2); }
+.o-carl li.over { border-color: var(--hi); }
+.o-carh { display: flex; align-items: center; gap: 8px; }
+.o-carh .o-csw { margin-right: 0; }
+.o-carh b { font-weight: 750; }
+.o-carn { margin-right: auto; color: var(--tx2); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.o-carl2 { margin-top: 2px; padding-left: 20px; color: var(--tx3); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.o-carl2 b { color: var(--tx); font-weight: 750; }
+.o-over { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 4px; background: var(--dz-soft); color: var(--dz-tx); font-weight: 750; }
+.o-inp-t { width: 7em; min-height: 36px; padding: 0 6px; font-variant-numeric: tabular-nums; }
+
+/* ── 복원 미리보기: 합치기 · 교체 한 줄씩 ── */
+.o-mergep { margin-top: 8px; }
+.o-mergep b { display: inline-block; margin-right: 8px; padding: 1px 8px; border-radius: 6px; background: var(--acc-soft); color: var(--acc-tx); }
+
+/* ── 경로 순번 묶음 (layers.js declutter) ── */
+.lym-grp {
+  translate: -50% -50%; pointer-events: auto; display: flex; align-items: center; justify-content: center; min-width: 32px; height: 28px; padding: 0 8px;
+  font-size: 13px; font-weight: 800; line-height: 1; color: var(--on-grade); background: var(--mid); border: 2px solid var(--rm-halo); border-radius: 999px;
+  cursor: pointer; white-space: nowrap; font-variant-numeric: tabular-nums; box-shadow: 0 1px 3px rgba(0, 0, 0, .4); z-index: 2;
+}
+.lym-grp.hi { background: var(--hi); }
+.lym-grp:focus-visible, .lym-stop:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+.lym-gpop { border-left-color: var(--acc); }
+.lp-list { display: grid; margin: 6px -6px 0; max-height: 240px; overflow-y: auto; }
+.lp-it { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 0 6px; border: 0; border-radius: var(--r-sm); background: none; color: var(--tx); text-align: left; font-size: var(--fs-sm); font-weight: 600; cursor: pointer; }
+.lp-it:hover { background: var(--pn2); }
+.lym-n { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 50%; color: var(--on-grade); background: var(--c, var(--hi)); font-size: 12px; font-weight: 800; }
+
+/* ── 손가락 조작: 누르는 곳 44px 이상 (폰 · 터치 태블릿) ── */
+@media (max-width: 767px), (pointer: coarse) and (max-width: 1439px) {
+  .o-btn, .o-btn-s, .o-ibtn, .o-sel, .o-sel-s, .o-inp, .o-date, .o-seg button, .o-qstat button, .o-mmode button, .o-mtabs [role="tab"], .o-tabs [role="tab"],
+  .o-gchip, .o-lchip, .o-rchip, .o-mi, .kbtn, .o-pill, .o-save, .o-thb, .o-dlink, .ly-min, .o-cambtn, .rm-crumbs button, .lp-it, .o-inp-n, .o-inp-t,
+  .o-bulk .o-btn, .o-cartbl td .o-btn, .o-cmpl .o-btn, .o-mockbar .o-btn, .o-toast .o-btn, .o-toast-x, .o-mockseg button,
+  .o-work .o-seg button, .o-work .o-sel, .skip { min-height: 44px; }
+  .o-ibtn, .o-x { min-width: 44px; min-height: 44px; }
+  .o-chk { min-width: 44px; min-height: 44px; }
+  .lym-stop::before, .lym-grp::before { content: ""; position: absolute; inset: -10px; border-radius: 50%; }
+  .lym-stop, .lym-grp { position: absolute; }
 }

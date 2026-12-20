@@ -94,6 +94,9 @@ export function createLiveFeed(root, opts = {}) {
   const vw = el('div', 'lf-vw'); vw.append(vid, chHl); // 영상은 16:9 그대로 (판독 채널 표시 자리가 어긋나지 않게)
   cam.append(vw, back, ff, snap, scan, hud, verdict, pstep, vplay);
   const camHome = el('div', 'lf-camhome'); camHome.appendChild(cam);
+  // 대시보드 사진은 단계 진행과 무관하게 실제로 로드된 뒤에만 상자를 보인다.
+  const missing = opts.compact ? el('span', 'lf-no-photo', '사진 없음') : null;
+  if (missing) { missing.hidden = true; cam.appendChild(missing); }
 
   // 영상 고르기 + 출처
   const src = el('div', 'lf-src');
@@ -105,7 +108,26 @@ export function createLiveFeed(root, opts = {}) {
     b.addEventListener('click', () => setView(id));
     vBtns[id] = b; vseg.appendChild(b);
   }
-  src.append(vseg, el('small', 'lf-cap', '영상: 강서구 노면청소차 블랙박스(강서구청 제공)'));
+  const CAP_VIDEO = '영상: 강서구 노면청소차 블랙박스(강서구청 제공)', CAP_PHOTO = '사진: 성동구 공개 신고';
+  const capEl = el('small', 'lf-cap', opts.compact ? CAP_VIDEO : null);
+  // 시민 앱: 두 출처 글을 같은 칸에 겹쳐 두고 보이는 것만 바꾼다 (글 길이가 달라도 줄 수·높이가 그대로라 아래가 흔들리지 않는다)
+  const capV = opts.compact ? null : el('span', '', CAP_VIDEO), capP = opts.compact ? null : el('span', '', CAP_PHOTO);
+  if (!opts.compact) {
+    capEl.style.display = 'inline-grid';
+    for (const c of [capV, capP]) { c.style.gridArea = '1 / 1'; capEl.appendChild(c); }
+    capP.style.visibility = 'hidden'; capP.setAttribute('aria-hidden', 'true');
+  }
+  src.append(vseg, capEl);
+  /** 시민 앱 카메라(compact 아님): 사진일 때 출처 줄을 바꾸고, 영상 전용 4채널 전환은 자리는 둔 채 숨겨 끈다 */
+  function paintSrc(kind) {
+    if (opts.compact) return; // 예상 대시보드는 dashboard.css 가 출처 줄을 따로 다룬다
+    const photo = kind === 'photo';
+    capV.style.visibility = photo ? 'hidden' : ''; capP.style.visibility = photo ? '' : 'hidden';
+    if (photo) { capV.setAttribute('aria-hidden', 'true'); capP.removeAttribute('aria-hidden'); }
+    else { capP.setAttribute('aria-hidden', 'true'); capV.removeAttribute('aria-hidden'); }
+    vseg.style.visibility = photo ? 'hidden' : '';
+    for (const b of Object.values(vBtns)) b.disabled = photo;
+  }
 
   const steps = el('ol', 'lf-steps'); steps.setAttribute('aria-label', '판독 단계 (누르면 설명)');
   const stepBtns = STEPS.map((st, i) => {
@@ -329,6 +351,15 @@ export function createLiveFeed(root, opts = {}) {
 
   // ───────────── 그리기 ─────────────
   let mediaKind = '';
+  function syncPhoto() {
+    const photo = mediaKind === 'photo';
+    ff.hidden = back.hidden = !photo || !img.complete || !img.naturalWidth;
+    missing.hidden = !photo || !img.complete || !!img.naturalWidth;
+  }
+  if (missing) {
+    img.addEventListener('load', syncPhoto);
+    img.addEventListener('error', syncPhoto);
+  }
   function paintCam() {
     const r = S.cur, driving = S.phase === 'drive' || !r;
     // 출처 표시: 영상(강서구청 제공 녹화 · 가상 주행)과 사진(성동구 신고 · 저장된 판정)을 섞지 않는다
@@ -336,7 +367,7 @@ export function createLiveFeed(root, opts = {}) {
     rec.hidden = !driving; hTr.hidden = !driving; hBl.hidden = !driving;
     cam.classList.toggle('photo', !driving);
     const kind = driving ? 'video' : 'photo';
-    if (kind !== mediaKind) { mediaKind = kind; if (opts.onMedia) opts.onMedia(kind); }
+    if (kind !== mediaKind) { mediaKind = kind; paintSrc(kind); if (opts.onMedia) opts.onMedia(kind); }
     cam.classList.toggle('drive', driving);
     cam.classList.toggle('quad', S.view === 'quad');
     ff.hidden = driving; back.hidden = driving;
@@ -346,6 +377,7 @@ export function createLiveFeed(root, opts = {}) {
     if (st >= 0) { pstep.appendChild(el('b', '', String(st + 1))); pstep.append(STEPS[st].name); if (st >= 2 && r) pstep.appendChild(chip(r.key)); }
     else pstep.append(S.ready ? '빗물받이 찾는 중' : '');
     if (driving) {
+      if (missing) missing.hidden = true;
       bx.hidden = true; verdict.hidden = true; scan.classList.remove('go');
       cam.setAttribute('aria-label', `${CAR} 카메라 영상: 주행 중, 빗물받이를 찾는 중`);
       syncVideo();
@@ -357,6 +389,7 @@ export function createLiveFeed(root, opts = {}) {
       img.onload = () => { if (img.naturalWidth) ff.style.setProperty('--ar', String(img.naturalWidth / img.naturalHeight)); };
       img.src = r.thumb; back.src = r.thumb;
     }
+    if (missing) syncPhoto();
     if (st === 0 && !reduceMotion.matches) { snap.classList.remove('go'); void snap.offsetWidth; snap.classList.add('go'); }
     if (r.box && st >= 1) {
       const [x0, y0, x1, y1] = r.box;

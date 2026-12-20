@@ -70,8 +70,8 @@ function renderCompare(s, items) {
   const P = pairsDirect(items), Q = P.direct;
   if (Q.n) {
     const sec = el('div', 'pair');
-    const h = el('h3', 'sub-h'); h.append('같은 신고 전후 비교 '); h.appendChild(el('span', '', `상·중·하끼리 ${num(Q.n)}건`)); sec.appendChild(h);
-    const parts = [['better', '나아짐', 'pr-better'], ['same', '같음', 'pr-same'], ['worse', '더 막힘', 'pr-worse']];
+    const h = el('h3', 'sub-h'); h.append('같은 신고 전후 비교 '); h.appendChild(el('span', '', `AI 판정 기준 · 상·중·하끼리 ${num(Q.n)}건`)); sec.appendChild(h);
+    const parts = [['better', '막힘 감소', 'pr-better'], ['same', '동일', 'pr-same'], ['worse', '막힘 증가', 'pr-worse']];
     const bar = el('div', 'sbar pbar'); bar.setAttribute('role', 'img');
     bar.setAttribute('aria-label', `상·중·하끼리 비교한 신고 ${Q.n}건: ` + parts.map(([k, n]) => `${n} ${Q[k]}건`).join(', '));
     for (const [k, , cls] of parts) { if (!Q[k]) continue; const i = el('i', cls); i.style.flex = `${Q[k]} 1 0`; bar.appendChild(i); }
@@ -295,8 +295,10 @@ function renderScope(sd) {
   c.appendChild(el('p', 'rp-fine', '주소가 공개된 신고만 표시'));
   return c;
 }
+/** 자료 한계: 첫 화면에서는 한 줄(접힘), 펼치면 비교 기준·해석 */
 function renderBasis(P) {
-  const c = card('h-rp-b', '비교 기준 및 해석');
+  const c = el('details', 'rp-lim'); c.id = 'rp-lim';
+  const sm = el('summary'); sm.appendChild(el('b', '', '자료 한계')); sm.appendChild(el('span', '', '과거 신고 사진 · AI 판정 기준')); c.appendChild(sm);
   const ul = el('ul', 'rp-notes');
   const Q = P.direct;
   for (const t of [
@@ -312,15 +314,37 @@ function renderBasis(P) {
 function layoutCols(scope, basis, dong) {
   const grid = $('#rp-now');
   if (grid.querySelector(':scope > .rp-col')) return;
+  const kpi = $('#rp-kpi'); if (kpi && !$('#rp-lim')) kpi.after(basis); // 자료 한계는 요약 숫자 바로 아래 한 줄
   const cards = [...grid.querySelectorAll(':scope > section.card')];
   const byId = (id) => cards.find((c) => c.getAttribute('aria-labelledby') === id);
   const g = byId('h-rp-g'), cmp = byId('h-rp-c'), mon = byId('h-rp-m'), unk = byId('h-rp-u');
-  if (!g || !cmp || !mon || !unk) { grid.append(scope, basis, dong); return; }
+  if (!g || !cmp || !mon || !unk) { grid.append(scope, dong); return; }
   const L = el('div', 'rp-col'), R = el('div', 'rp-col');
   [[g, 1], [mon, 3], [scope, 5], [dong, 7]].forEach(([c, o]) => { c.style.order = String(o); L.appendChild(c); });
-  [[cmp, 2], [unk, 4], [basis, 6]].forEach(([c, o]) => { c.style.order = String(o); R.appendChild(c); });
+  [[cmp, 2], [unk, 4]].forEach(([c, o]) => { c.style.order = String(o); R.appendChild(c); });
   grid.append(L, R);
   grid.classList.add('cols');
+}
+
+// ───────────── 맨 위 요약 숫자 네 칸 (이미 계산한 값만: 사진 수 · 지도에 오른 신고 · 점검 필요 비율 · AI 발견율) ─────────────
+function renderKpi(sd) {
+  const s = sd.s, h = s.hg || {};
+  const pipe = sd.pipe || (() => { try { return D.pipeline(sd.recs, sd.places); } catch { return null; } })();
+  const box = el('div', 'rp-kpi'); box.id = 'rp-kpi'; box.setAttribute('role', 'group'); box.setAttribute('aria-label', '요약');
+  const tile = (k, v, u, sub, href) => {
+    const d = el(href ? 'a' : 'div', 'kp' + (href ? ' kp-go' : '')); if (href) d.href = href;
+    const vv = el('b', 'kp-v'); vv.append(v); if (u) vv.appendChild(el('small', '', u));
+    d.append(el('span', 'kp-k', k), vv);
+    if (sub) d.appendChild(el('span', 'kp-s', sub));
+    if (href) d.setAttribute('aria-label', `${k} ${v}${u} (${sub}). AI 성능 자세히 보기`);
+    box.appendChild(d);
+  };
+  tile('분석 사진', num(s.n), '장');
+  if (sd.locFailed) tile('위치 확인', '—', '', '위치 자료를 못 불러옴'); // 0건이 아니라 ‘모름’
+  else if (pipe && pipe.mappedReports != null) tile('위치 확인', num(pipe.mappedReports), '건', '지도에 표시');
+  tile('점검 필요', String(Math.round(100 * s.need / (s.n || 1))), '%', 'AI 판정 상·중·덮개');
+  if (h.need) tile('AI 발견', String(Math.round(100 * h.needFound / h.need)), '%', `${num(h.needFound)}/${num(h.need)}장 · 시험 사진`, '#report-ai');
+  const old = $('#rp-kpi'); if (old) old.replaceWith(box); else $('#view-report .rp-seg').before(box);
 }
 
 // ───────────── 화면 ─────────────
@@ -355,6 +379,7 @@ async function drawOnce() {
   // 휴대폰: 100% 쌓은 막대 + 표 (원그래프 숨김) · 데스크톱: 작은 원그래프 + 표
   const bar = stackedBar(s.count, s.n, `사진 판정 분포, 모두 ${num(s.n)}장`); bar.classList.add('rp-stack'); // 지도 상세의 사진 넘김(.pg-bar, ui.js)과 다른 이름
   $('#rp-donut').replaceChildren(need, bar, donut(s.count, { center: false }));
+  renderKpi(sd);
   const P = renderCompare(s, sd.items); renderMonths(s); renderUnknown(s); renderAi(s, sd);
   layoutCols(renderScope(sd), renderBasis(P), renderDong(sd));
 }

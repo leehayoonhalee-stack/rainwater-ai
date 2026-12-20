@@ -225,19 +225,36 @@ function updateBusy() {
 }
 function setJudging(b) {
   judging = b;
-  for (const id of ['btn-camera', 'btn-pick']) $('#' + id).setAttribute('aria-disabled', b ? 'true' : 'false');
-  for (const id of ['in-camera', 'in-pick']) $('#' + id).disabled = b;
+  paintPick();
 }
+// AI 모델 파일이 이 사이트에 없으면(assets.js 의 ‘모델 파일 없음’) 사진 고르기를 실제로 끈다. 파일이 생기면 원래대로
+let aiMissing = false;
+const pickNote = $('#j-dl'), pickNote0 = pickNote.textContent;
+function paintPick() {
+  const off = judging || aiMissing;
+  for (const id of ['btn-camera', 'btn-pick']) $('#' + id).setAttribute('aria-disabled', off ? 'true' : 'false');
+  for (const id of ['in-camera', 'in-pick']) $('#' + id).disabled = off;
+}
+document.addEventListener('dalbit:ai-state', (e) => {
+  const was = aiMissing;
+  aiMissing = !!(e.detail && e.detail.state === 'missing') && !MOCK;
+  if (was === aiMissing) return;
+  if (aiMissing) pickNote.textContent = 'AI 모델이 준비되면 쓸 수 있어요';
+  else if (pickNote.textContent === 'AI 모델이 준비되면 쓸 수 있어요') pickNote.textContent = pickNote0;
+  paintPick();
+});
 function showError(msg) {
   errEl.textContent = msg; errEl.hidden = false;
   errEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 }
 // ───────────── 예시로 해 보기: 저장된 판정 결과를 바로 보여 준다 (판정 모델을 받지 않는다) ─────────────
-let gallery = null, ex3Done = false;
+let gallery = null, ex3Done = false, exList = null, exWant = false;
 function showJudgeExamples() {
   if (ex3Done) return;
   ex3Done = true;
   pickExamples().then((list) => {
+    exList = list;
+    if (exWant) { exWant = false; if (list.length) setTimeout(() => showExample(list[0]), 0); }
     const ul = $('#ex3'); ul.replaceChildren();
     for (const ex of list) {
       const li = el('li');
@@ -248,8 +265,13 @@ function showJudgeExamples() {
       b.addEventListener('click', () => showExample(ex));
       li.appendChild(b); ul.appendChild(li);
     }
-  }).catch(() => { ex3Done = false; });
+  }).catch(() => { ex3Done = false; exWant = false; });
 }
+// 모델이 없을 때 상태 칸의 ‘예시 결과 보기’: 저장된 예시 판정 결과 첫 장을 연다 (새로 판정하지 않는다)
+document.addEventListener('dalbit:example-first', () => {
+  if (exList) { if (exList.length) showExample(exList[0]); return; }
+  exWant = true; showJudgeExamples(); // 예시 목록을 받는 중이면 받은 뒤 연다
+});
 const exAll = $('#ex-all'), exGal = $('#ex-gallery');
 exAll.addEventListener('click', () => {
   const open = exGal.hidden;
@@ -285,6 +307,7 @@ const isImage = (f) => !isVideo(f) && (!f.type || f.type.startsWith('image/'));
 function handleFiles(list) {
   const files = [...(list || [])];
   if (!files.length || judging) return;
+  if (aiMissing) { showError('이 버전에는 AI 모델이 없어 내 사진은 판정할 수 없어요. 예시 결과를 봐 주세요.'); return; } // 끌어다 놓기·붙여넣기도 막는다
   errEl.hidden = true;
   if (location.hash !== '#judge') location.hash = '#judge';
   const vids = files.filter(isVideo), imgs = files.filter(isImage);

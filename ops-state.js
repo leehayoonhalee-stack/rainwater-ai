@@ -26,6 +26,14 @@ export const REASONS = Object.freeze([
   Object.freeze({ id: 'normal', name: '현장 확인 정상' }),
 ]);
 const REASON_IDS = new Set(REASONS.map((r) => r.id));
+/** 현장 결과 (보류 사유): 고르면 그 장소는 '점검 배정(보류)'로 남고, 점검 완료하면 지운다. 주기를 넘길 때 이월 대상 */
+export const OUTCOMES = Object.freeze([
+  Object.freeze({ id: 'revisit', name: '주차로 재방문', short: '재방문' }),
+  Object.freeze({ id: 'transfer', name: '파손 이관', short: '이관' }),
+  Object.freeze({ id: 'check', name: '추가 확인', short: '추가 확인' }),
+]);
+const OUTCOME_IDS = new Set(OUTCOMES.map((x) => x.id));
+export const outcomeOf = (id) => OUTCOMES.find((x) => x.id === id) || null;
 export const NOTE_MAX = 80;
 /**
  * 메모 정리: 줄바꿈·제어 문자를 없애고 80자까지. 개인정보가 들어가지 않게 전화번호 모양과 이메일은 지운다.
@@ -64,11 +72,52 @@ export function cleanItems(src) {
   if (!src || typeof src !== 'object' || Array.isArray(src)) return { items, dropped };
   for (const [k, it] of Object.entries(src)) {
     if (!k || k.length > 200 || !it || typeof it !== 'object' || Array.isArray(it) || (it.s !== 'assigned' && it.s !== 'done')) { dropped++; continue; }
-    items[k] = { s: it.s, car: CARS.includes(it.car) ? it.car : '', t: isIso(it.t) ? it.t : '' };
-    if (it.carried === true) items[k].carried = true;
+    const x = keepExtra(it);
+    Object.assign(x, { s: it.s, car: CARS.includes(it.car) ? it.car : '', t: isIso(it.t) ? it.t : '' });
+    if (it.carried === true) x.carried = true;
+    // 현장 결과: 모르는 값(더 새 버전)도 지우지 않고 둔다. 화면·집계는 아는 값만 쓴다
+    if (typeof it.o === 'string' && it.o && it.o.length <= 20 && it.s === 'assigned') x.o = it.o;
+    items[k] = x;
   }
   return { items, dropped };
 }
+// 항목 안의 모르는 칸(더 새 버전이 넣은 것)은 그대로 둔다 (상태를 바꿔도 남는다). JSON 으로 옮길 수 있는 값만, 항목당 8KB 까지
+const ITEM_KNOWN = new Set(['s', 'car', 't', 'carried', 'o']);
+const EXTRA_MAX = 8000;
+function keepExtra(it) {
+  const x = {}; let size = 0;
+  if (!it) return x;
+  for (const [k, v] of Object.entries(it)) {
+    if (ITEM_KNOWN.has(k) || !k || k.length > 40 || k === '__proto__' || v === undefined || typeof v === 'function') continue;
+    let j; try { j = JSON.stringify(v); } catch { continue; }
+    if (j === undefined || size + j.length > EXTRA_MAX) continue;
+    size += j.length; x[k] = JSON.parse(j);
+  }
+  return x;
+}
+const extraOf = keepExtra;
+/** 상태를 바꾼 새 항목. 이월 표시는 완료 전까지, 현장 결과는 배정(보류) 동안만 남긴다 */
+function nextItem(cur, s, car, t) {
+  const it = keepExtra(cur);
+  Object.assign(it, { s, car: CARS.includes(car) ? car : '', t });
+  if (cur && cur.carried && s !== 'done') it.carried = true;
+  if (cur && cur.o && s === 'assigned') it.o = cur.o;
+  return it;
+}
+/** 지운 기록의 시각 (배정 해제·메모 지움). 합치기 때 옛 백업이 되살리지 않게 비교한다. { i: {주소: 시각}, n: {주소: 시각} } */
+const GONE_MAX = 3000;
+function cleanGone(v) {
+  const g = { i: Object.create(null), n: Object.create(null) };
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return g;
+  for (const w of ['i', 'n']) {
+    const src = v[w];
+    if (!src || typeof src !== 'object' || Array.isArray(src)) continue;
+    for (const [k, t] of Object.entries(src).slice(-GONE_MAX)) if (k && k.length <= 200 && isIso(t)) g[w][k] = t;
+  }
+  return g;
+}
+const copyGone = (g) => ({ i: Object.assign(Object.create(null), g.i), n: Object.assign(Object.create(null), g.n) });
+function trimGone(m) { const ks = Object.keys(m); if (ks.length > GONE_MAX) for (const k of ks.slice(0, ks.length - GONE_MAX)) delete m[k]; }
 function cleanCycle(v) {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
   const start = isIso(v.start) ? v.start : '';
@@ -92,24 +141,24 @@ function migrate(key) {
 }
 migrate(CYCLES_KEY); migrate(WORK_KEY);
 // 작업 기록에 이 코드가 모르는 칸(더 새 버전이 넣은 것)이 있으면 쓸 때 지우지 않고 그대로 둔다
-const KNOWN_WORK = new Set(['id', 'start', 'items', 'notes']);
+const KNOWN_WORK = new Set(['id', 'start', 'items', 'notes', 'gone']);
 function workJSON() {
   const extra = {};
   try {
     const o = JSON.parse(localStorage.getItem(WORK_KEY) || 'null');
     if (o && typeof o === 'object' && !Array.isArray(o)) for (const k of Object.keys(o)) if (!KNOWN_WORK.has(k)) extra[k] = o[k];
   } catch { /* 깨진 값은 덮어쓴다 */ }
-  return JSON.stringify({ ...extra, id: st.id, start: st.start, items: st.items, notes: st.notes });
+  return JSON.stringify({ ...extra, id: st.id, start: st.start, items: st.items, notes: st.notes, gone: st.gone });
 }
 function loadCur() {
   try {
     const v = JSON.parse(localStorage.getItem(WORK_KEY) || 'null');
     if (v && typeof v === 'object' && !Array.isArray(v)) {
       const start = isIso(v.start) ? v.start : '';
-      return { id: typeof v.id === 'string' && /^c\d{6,14}$/.test(v.id) ? v.id : (start ? newId(start) : ''), start, items: cleanItems(v.items).items, notes: cleanNotes(v.notes).notes };
+      return { id: typeof v.id === 'string' && /^c\d{6,14}$/.test(v.id) ? v.id : (start ? newId(start) : ''), start, items: cleanItems(v.items).items, notes: cleanNotes(v.notes).notes, gone: cleanGone(v.gone) };
     }
   } catch { /* 깨진 값은 버린다 */ }
-  return { id: '', start: '', items: Object.create(null), notes: Object.create(null) };
+  return { id: '', start: '', items: Object.create(null), notes: Object.create(null), gone: cleanGone(null) };
 }
 function loadCycles() {
   try {
@@ -131,7 +180,7 @@ function writeAux() {
   if (!storageOk) return;
   try { localStorage.setItem(LOG_KEY, JSON.stringify(log)); localStorage.setItem(META_KEY, JSON.stringify(meta)); } catch { /* 보조 기록은 건너뛴다 */ }
 }
-const itemText = (it) => (!it ? STATUS.wait : it.s === 'done' ? STATUS.done + (it.car ? ` (${it.car})` : '') : (it.car || STATUS.assigned));
+const itemText = (it) => (!it ? STATUS.wait : it.s === 'done' ? STATUS.done + (it.car ? ` (${it.car})` : '') : (it.car || STATUS.assigned) + (it.o && outcomeOf(it.o) ? ` · ${outcomeOf(it.o).short}` : ''));
 function addLog(entries) {
   if (!entries.length) return;
   const n = entries.length;
@@ -215,12 +264,22 @@ window.addEventListener('storage', (e) => {
   if ([WORK_KEY, CYCLES_KEY, LOG_KEY, META_KEY, null].includes(e.key)) emit();
 });
 
+/** 항목이 지워졌으면 그 시각을 남기고, 다시 생기면 지운다 */
+function markGone(k, had, t) {
+  if (Object.hasOwn(st.items, k)) delete st.gone.i[k];
+  else if (had) { delete st.gone.i[k]; st.gone.i[k] = t; trimGone(st.gone.i); }
+}
 function change(places, fn, label) {
   const prev = new Map();
-  for (const p of places) { const k = keyOf(p); if (!k || prev.has(k)) continue; prev.set(k, Object.hasOwn(st.items, k) ? { ...st.items[k] } : null); fn(k); }
+  const t = new Date().toISOString();
+  for (const p of places) {
+    const k = keyOf(p); if (!k || prev.has(k)) continue;
+    const had = Object.hasOwn(st.items, k);
+    prev.set(k, had ? { ...st.items[k] } : null); fn(k);
+    markGone(k, had, t);
+  }
   undo = prev.size ? { prev, at: Date.now(), label, n: prev.size } : null;
   const ok = persist();
-  const t = new Date().toISOString();
   addLog([...prev].map(([k, a]) => ({ t, k, a: itemText(a), b: itemText(st.items[k]), l: String(label || '').slice(0, 60) })).filter((x) => x.a !== x.b));
   emit();
   return { ok, n: prev.size };
@@ -235,9 +294,9 @@ export const work = {
     const t = new Date().toISOString();
     return change(places, (k) => {
       if (s === 'wait') { delete st.items[k]; return; }
-      const cur = st.items[k] || {};
-      const c = car !== undefined ? car : (cur.car || '');
-      st.items[k] = { s, car: CARS.includes(c) ? c : '', t };
+      const cur = st.items[k] || null;
+      const c = car !== undefined ? car : ((cur && cur.car) || '');
+      st.items[k] = nextItem(cur, s, c, t);
     }, label || STATUS[s]);
   },
   /** 장소마다 다른 결과를 한 번의 변경으로 (한 번에 되돌린다). list: [{ place, s, car }] */
@@ -247,15 +306,27 @@ export const work = {
     return change(list.map((x) => x.place), (k) => {
       const x = to.get(k); if (!x) return;
       if (x.s === 'wait') { delete st.items[k]; return; }
-      st.items[k] = { s: x.s, car: CARS.includes(x.car) ? x.car : '', t };
+      st.items[k] = nextItem(st.items[k] || null, x.s, x.car, t);
     }, label);
   },
   setCar(places, car) {
     const t = new Date().toISOString();
     return change(places, (k) => {
-      const cur = st.items[k] || { s: 'wait' };
-      st.items[k] = { s: cur.s === 'wait' ? 'assigned' : cur.s, car: CARS.includes(car) ? car : '', t };
+      const cur = st.items[k] || null;
+      st.items[k] = nextItem(cur, cur ? cur.s : 'assigned', car, t);
     }, '담당 변경');
+  },
+  /** 현장 결과(보류 사유) 고르기. o 가 없으면 지운다. 고르면 '점검 배정(보류)'로 둔다 (담당은 그대로) */
+  setOutcome(places, o, label = '현장 결과') {
+    const t = new Date().toISOString();
+    const v = OUTCOME_IDS.has(o) ? o : '';
+    return change(places, (k) => {
+      const cur = st.items[k] || null;
+      if (!v) { if (cur && cur.o) { const it = { ...cur, t }; delete it.o; st.items[k] = it; } return; }
+      const it = nextItem(cur, 'assigned', cur ? cur.car : '', t);
+      it.o = v;
+      st.items[k] = it;
+    }, label);
   },
   /** 마지막 변경을 되돌릴 수 있으면 { label, n, left(ms) } */
   canUndo() { if (!undo) return null; const left = UNDO_MS - (Date.now() - undo.at); return left > 0 ? { label: undo.label, n: undo.n, left } : null; },
@@ -263,7 +334,7 @@ export const work = {
     if (!this.canUndo()) return { ok: false, n: 0, gone: true };
     const { prev } = undo; undo = null;
     const t = new Date().toISOString(), ent = [];
-    for (const [k, it] of prev) { ent.push({ t, k, a: itemText(st.items[k]), b: itemText(it), l: '실행 취소' }); if (it) st.items[k] = it; else delete st.items[k]; }
+    for (const [k, it] of prev) { const had = Object.hasOwn(st.items, k); ent.push({ t, k, a: itemText(st.items[k]), b: itemText(it), l: '실행 취소' }); if (it) st.items[k] = it; else delete st.items[k]; markGone(k, had, t); }
     const ok = persist(); addLog(ent.filter((x) => x.a !== x.b)); emit();
     return { ok, n: prev.size };
   },
@@ -274,7 +345,9 @@ export const work = {
     const k = keyOf(p); if (!k) return { ok: false, memo: '' };
     const old = this.note(p);
     const rr = [...new Set((r || []).filter((x) => REASON_IDS.has(x)))], mm = cleanMemo(m);
-    if (!rr.length && !mm) delete st.notes[k]; else st.notes[k] = { r: rr, m: mm, t: new Date().toISOString() };
+    const nt = new Date().toISOString();
+    if (!rr.length && !mm) { if (Object.hasOwn(st.notes, k)) { delete st.gone.n[k]; st.gone.n[k] = nt; trimGone(st.gone.n); } delete st.notes[k]; }
+    else { st.notes[k] = { r: rr, m: mm, t: nt }; delete st.gone.n[k]; }
     const ok = persist();
     const txt = (n) => [...n.r.map((id) => REASONS.find((x) => x.id === id).name), n.m ? '메모' : ''].filter(Boolean).join('·') || '없음';
     const a = txt(old), b = txt({ r: rr, m: mm });
@@ -312,7 +385,7 @@ export const work = {
         for (const [k, n] of Object.entries(old.notes)) if (!old.items[k] || old.items[k].s !== 'done') notes[k] = { ...n, r: [...n.r] };
       }
       carried = Object.keys(items).length;
-      st = { id: newId(now), start: now, items, notes };
+      st = { id: newId(now), start: now, items, notes, gone: cleanGone(null) };
       undo = null;
     });
     emit();
@@ -331,7 +404,7 @@ export const saveState = () => ({ ...save });
 export const BACKUP_APP = 'dalbit-ops';
 export const BACKUP_VER = 1;
 export function exportData() {
-  return { app: BACKUP_APP, version: BACKUP_VER, exportedAt: new Date().toISOString(), note: '과거 신고 기반 점검 시연 · 이 기기 작업 기록', current: { id: st.id, start: st.start, items: { ...st.items }, notes: { ...st.notes } }, cycles: cycles.slice() };
+  return { app: BACKUP_APP, version: BACKUP_VER, exportedAt: new Date().toISOString(), note: '과거 신고 기반 점검 시연 · 이 기기 작업 기록', current: { id: st.id, start: st.start, items: { ...st.items }, notes: { ...st.notes }, gone: copyGone(st.gone) }, cycles: cycles.slice() };
 }
 /** 복원 전 검사. 반환 { ok, error, data, preview: { current: {assigned, done}, cycles, dropped } } */
 export function checkBackup(obj) {
@@ -349,12 +422,13 @@ export function checkBackup(obj) {
   const ci = cleanItems(cur.items);
   const start = isIso(cur.start) ? cur.start : '';
   const cn = cleanNotes(cur.notes);
-  const current = { id: typeof cur.id === 'string' && /^c\d{6,14}$/.test(cur.id) ? cur.id : (start ? newId(start) : ''), start, items: ci.items, notes: cn.notes };
+  const current = { id: typeof cur.id === 'string' && /^c\d{6,14}$/.test(cur.id) ? cur.id : (start ? newId(start) : ''), start, items: ci.items, notes: cn.notes, gone: cleanGone(cur.gone) };
   let dropped = ci.dropped + cn.dropped, droppedCycles = 0;
-  const cyc = [];
+  const cyc = [], seenCyc = new Set();
   for (const v of obj.cycles) {
     const c = cleanCycle(v);
-    if (!c) { droppedCycles++; continue; }
+    if (!c || seenCyc.has(c.id)) { droppedCycles++; continue; } // 같은 주기 id 가 두 번 들면 앞의 것만
+    seenCyc.add(c.id);
     dropped += cleanItems(v.items).dropped + cleanNotes(v.notes).dropped;
     cyc.push(c);
   }
@@ -363,11 +437,86 @@ export function checkBackup(obj) {
   for (const it of Object.values(current.items)) { if (it.s === 'done') done++; else assigned++; }
   return { ok: true, data: { current, cycles: cyc.slice(0, MAX_CYCLES) }, preview: { current: { assigned, done }, notes: Object.keys(current.notes).length, start, cycles: Math.min(cyc.length, MAX_CYCLES), dropped, droppedCycles, over, exportedAt: isIso(obj.exportedAt) ? obj.exportedAt : '' } };
 }
+const tms = (t) => Date.parse(t || '') || 0;
+const sameItem = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+/** 파일 쪽이 확실히 더 최근이면 1, 이 기기가 확실히 더 최근이면 -1, 시각이 없거나 같으면 0 (충돌: 이 기기 것을 둔다) */
+const newer = (ft, mt) => { const a = tms(ft), b = tms(mt); return !a || !b || a === b ? 0 : a > b ? 1 : -1; };
+/**
+ * 합치기 계획: 장소마다 바뀐 시각(t)이 확실히 더 최근인 쪽을 남긴다. 시각이 없거나 같으면 이 기기 것을 둔다(충돌).
+ * 지운 기록(gone)도 시각으로 비교한다: 이 기기에서 해제한 뒤의 옛 배정은 되살리지 않고, 파일에서 더 늦게 해제했으면 여기서도 지운다.
+ * 보관 주기는 id 로 더하고, 더해서 한도(500)를 넘으면 합치지 않는다(blocked).
+ * 반환 { items, notes, gone, cycles, add, upd, del, keep, conflict, noteAdd, noteUpd, cycAdd, otherCycle, blocked }
+ */
+export function mergePlan(checked) {
+  const f = checked.data.current, fg = f.gone || cleanGone(null);
+  const items = Object.assign(Object.create(null), st.items), notes = Object.assign(Object.create(null), st.notes);
+  const gone = copyGone(st.gone || cleanGone(null));
+  let add = 0, upd = 0, del = 0, keep = 0, conflict = 0, noteAdd = 0, noteUpd = 0;
+  for (const [k, it] of Object.entries(f.items)) {
+    const mine = st.items[k];
+    if (!mine) {
+      const g = gone.i[k];
+      if (g) { const c = newer(it.t, g); if (c > 0) { items[k] = it; delete gone.i[k]; add++; } else if (c < 0) keep++; else conflict++; }
+      else { items[k] = it; add++; }
+      continue;
+    }
+    if (sameItem(mine, it)) continue;
+    const c = newer(it.t, mine.t);
+    if (c > 0) { items[k] = { ...extraOf(mine), ...it }; upd++; } // 이 기기에만 있는 확장 칸은 남긴다
+    else if (c < 0) keep++; else conflict++;
+  }
+  // 파일에서 더 늦게 해제한 곳은 여기서도 해제
+  for (const [k, t] of Object.entries(fg.i)) {
+    const mine = items[k];
+    if (mine && mine === st.items[k] && newer(t, mine.t) > 0) { delete items[k]; gone.i[k] = t; del++; }
+    else if (!mine && newer(t, gone.i[k]) > 0) gone.i[k] = t;
+  }
+  for (const [k, n] of Object.entries(f.notes || {})) {
+    const mine = st.notes[k];
+    if (!mine) {
+      const g = gone.n[k];
+      if (!g || newer(n.t, g) > 0) { notes[k] = n; delete gone.n[k]; noteAdd++; }
+    } else if (!sameItem(mine, n) && newer(n.t, mine.t) > 0) { notes[k] = n; noteUpd++; }
+  }
+  for (const [k, t] of Object.entries(fg.n)) {
+    const mine = notes[k];
+    if (mine && mine === st.notes[k] && newer(t, mine.t) > 0) { delete notes[k]; gone.n[k] = t; noteUpd++; }
+  }
+  trimGone(gone.i); trimGone(gone.n);
+  const have = new Set(cycles.map((c) => c.id));
+  if (st.id) have.add(st.id);
+  const extra = [];
+  for (const c of checked.data.cycles) if (!have.has(c.id)) { have.add(c.id); extra.push(c); }
+  const blocked = cycles.length + extra.length > MAX_CYCLES;
+  const all = blocked ? cycles.slice() : [...cycles, ...extra].sort((a, b) => tms(b.end || b.start) - tms(a.end || a.start));
+  return { items, notes, gone, cycles: all, add, upd, del, keep, conflict, noteAdd, noteUpd, cycAdd: extra.length, otherCycle: !!(f.id && st.id && f.id !== st.id), blocked, over: blocked ? cycles.length + extra.length - MAX_CYCLES : 0 };
+}
+/** 합치기 실행 (한 덩어리로 저장, 실패하면 그대로). 반환 { ok, rolledBack, err, add, upd } */
+export function mergeBackup(checked) {
+  if (!checked || !checked.ok) return { ok: false, rolledBack: true, err: '' };
+  const m = mergePlan(checked);
+  if (m.blocked) return { ok: false, rolledBack: true, err: `보관 주기가 ${MAX_CYCLES}개를 넘습니다`, blocked: true, add: 0, upd: 0 };
+  const before = st.items;
+  const r = commitWhole(() => {
+    // 지금 기록이 비어 있으면 파일의 주기 시작을 따른다
+    const empty = !st.start && !Object.keys(st.items).length;
+    st = { id: empty ? checked.data.current.id : st.id, start: empty ? checked.data.current.start : st.start, items: m.items, notes: m.notes, gone: m.gone };
+    cycles = m.cycles;
+    undo = null;
+  });
+  if (r.ok || !r.rolledBack) {
+    const t = new Date().toISOString();
+    const keys = new Set([...Object.keys(m.items), ...Object.keys(before)]);
+    addLog([...keys].filter((k) => m.items[k] !== before[k]).map((k) => ({ t, k, a: itemText(before[k]), b: itemText(m.items[k]), l: '백업 합치기' })).filter((x) => x.a !== x.b));
+  }
+  emit();
+  return { ...r, add: m.add, upd: m.upd, del: m.del };
+}
 /** checkBackup 결과로 덮어쓴다. 저장에 실패하면 아무것도 바꾸지 않는다. 반환 { ok, rolledBack, err } */
 export function applyBackup(checked) {
   if (!checked || !checked.ok) return { ok: false, rolledBack: true, err: '' };
   const r = commitWhole(() => {
-    st = { id: checked.data.current.id, start: checked.data.current.start, items: Object.assign(Object.create(null), checked.data.current.items), notes: Object.assign(Object.create(null), checked.data.current.notes || {}) };
+    st = { id: checked.data.current.id, start: checked.data.current.start, items: Object.assign(Object.create(null), checked.data.current.items), notes: Object.assign(Object.create(null), checked.data.current.notes || {}), gone: copyGone(checked.data.current.gone || cleanGone(null)) };
     cycles = checked.data.cycles.slice();
     undo = null;
   });

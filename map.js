@@ -600,7 +600,7 @@ export class RegionMap {
       boxes.push([px - r, py - r, px + r, py + r]);
     };
     for (const p of this.points) if (!p.clu) add(p.dx, p.dy, p === this.sel ? 16 : dot / 2 + 2);
-    for (const c of this.clusters) add(c.cx, c.cy, 18);
+    for (const c of this.clusters) add(c.cx, c.cy, 21); // 묶음 원(바깥 테 36px) + 여백 3px
     const origin = this.stage.getBoundingClientRect();
     const controls = this.root.parentElement?.querySelectorAll(':scope > .o-mleg, :scope > .mv-top .mv-side button') || [];
     for (const node of [...this.marks.children, this.legend, this.pinEl, ...this.stage.querySelectorAll('.lyinfo'), ...controls]) {
@@ -678,6 +678,14 @@ export class RegionMap {
         if (!best || overlap < best.overlap) best = { x, y, bx, overlap, compact };
       };
       if (spots.length) trySpot(spots[0], w, h, false);
+      // 중심이 묶음 원·점에 가리면 먼저 바로 위·아래·옆으로 비켜 본다 (동 안에서 가까운 자리)
+      if (best?.overlap && inside && !near) {
+        for (const [dx, dy] of [[0, -(h + 6)], [0, h + 6], [-(w * 0.6 + 6), 0], [w * 0.6 + 6, 0], [0, -(h * 2 + 8)], [0, h * 2 + 8]]) {
+          const q = [cx + dx, cy + dy];
+          if (inFeature(f, (q[0] - ox) / k, (q[1] - oy) / k)) trySpot(q, w, h, false);
+          if (best?.overlap === 0) break;
+        }
+      }
       if (best?.overlap !== 0) {
         scan();
         for (const spot of spots) { trySpot(spot, w, h, false); if (best?.overlap === 0) break; }
@@ -686,6 +694,8 @@ export class RegionMap {
         }
       }
       if (!best || (near && best.overlap)) { lab.remove(); continue; }
+      // 그래도 묶음 원·점·표식이 이름을 많이 가리면(고른 동 제외) 이름을 뺀다: 숫자·점이 먼저 읽히게
+      if (best.overlap && f !== d && best.overlap > 0.15 * (best.bx[2] - best.bx[0]) * (best.bx[3] - best.bx[1])) { lab.remove(); continue; }
       if (best.compact) lab.lastChild.remove();
       lab.style.left = best.x + 'px'; lab.style.top = best.y + 'px';
       placed.push(best.bx);

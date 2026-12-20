@@ -22,7 +22,7 @@
     <span class="hb-t">달빗 홈</span>
   </a>
   <h1 class="dh-title">예상 대시보드</h1>
-  <span class="dh-demo">발표용 · 지난 결과 재생</span>
+  <span class="dh-demo">지난 결과 재생</span>
   <div class="dh-top-r">
     <button type="button" class="dh-ib" id="dh-basis" aria-label="자료 기준: 어떤 자료를 사용했나요?" title="자료 기준">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.2M12 7.8v.2"/></svg>
@@ -37,28 +37,42 @@
 <main id="dh-main" class="dsh" tabindex="-1">
   <!-- 조작부 · 집계 -->
   <section class="dh-ctl" aria-label="재생과 집계">
-    <div class="dh-play">
-      <button type="button" class="dh-b dh-pp" id="dh-pp" aria-pressed="false">재생</button>
-      <button type="button" class="dh-b" id="dh-next">다음</button>
-      <div class="seg dh-speed" role="group" aria-label="재생 속도">
-        <button type="button" data-speed="1" aria-pressed="true">1×</button>
-        <button type="button" data-speed="2" aria-pressed="false">2×</button>
-        <button type="button" data-speed="4" aria-pressed="false">4×</button>
+    <div class="dh-primary">
+      <div class="dh-play">
+        <button type="button" class="dh-b dh-pp" id="dh-pp" aria-pressed="false">재생</button>
+        <button type="button" class="dh-b" id="dh-next">다음</button>
+        <div class="seg dh-speed" role="group" aria-label="재생 속도">
+          <button type="button" data-speed="1" aria-pressed="true">1×</button>
+          <button type="button" data-speed="2" aria-pressed="false">2×</button>
+          <button type="button" data-speed="4" aria-pressed="false">4×</button>
+        </div>
+        <select id="dh-speed-mobile" aria-label="재생 속도">
+          <option value="1">1×</option><option value="2">2×</option><option value="4">4×</option>
+        </select>
+        <button type="button" id="dh-more" class="dh-b" aria-expanded="false" aria-label="재생 설정과 등급 필터" aria-controls="dh-filter dh-count dh-reasons dh-reset dh-end dh-range-o">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4m5 0h9M3 17h9m5 0h4"/><circle cx="9.5" cy="7" r="2.5"/><circle cx="14.5" cy="17" r="2.5"/></svg>
+        </button>
+        <div class="dh-actions">
+          <button type="button" class="dh-b dh-quiet" id="dh-reset">처음부터</button>
+          <button type="button" class="dh-b" id="dh-end">전체 결과</button>
+        </div>
       </div>
-      <button type="button" class="dh-b dh-quiet" id="dh-reset">처음부터</button>
-      <button type="button" class="dh-b" id="dh-end">전체 결과 바로 보기</button>
+      <div class="dh-count" aria-live="polite" id="dh-count"></div>
     </div>
-    <div class="dh-count" aria-live="polite" id="dh-count"></div>
     <div class="dh-distribution">
       <div class="dh-stack" id="dh-stack" role="img" aria-label="판정 등급 구성"></div>
       <div id="dh-reasons" class="dh-reasons" aria-label="판단 불가 사유 누적 상위 3개"></div>
     </div>
     <div class="dh-time">
       <label for="dh-range" class="dh-tl">신고일 순서</label>
-      <div class="dh-timeline"><input type="range" id="dh-range" min="0" max="0" value="0" step="1"><div id="dh-months" class="dh-months" aria-label="신고 월 눈금"></div></div>
+      <div class="dh-timeline">
+        <span id="dh-progress" aria-hidden="true"></span>
+        <input type="range" id="dh-range" min="0" max="0" value="0" step="1" aria-label="재생 진행">
+        <div id="dh-months" class="dh-months" aria-label="신고 월 눈금"></div>
+      </div>
       <output id="dh-range-o" for="dh-range" class="dh-to">시작 전</output>
     </div>
-    <div class="dh-filter" role="group" aria-label="지도·사진 목록에 보일 등급" id="dh-filter"></div>
+    <div class="dh-filter" role="group" aria-label="신고 당시 등급 필터" id="dh-filter"></div>
   </section>
 
   <div class="dh-grid">
@@ -83,11 +97,11 @@
       <aside class="dh-side" aria-label="목록">
         <article class="dh-card dh-detail" id="dh-detail" aria-labelledby="dh-dt-t" hidden></article>
         <article class="dh-card" aria-labelledby="dh-top-t">
-          <header class="dh-ch"><h2 id="dh-top-t">성동구 누적 요약</h2><span class="dh-tag" id="dh-context-tag">서울특별시</span></header>
+          <header class="dh-ch"><h2 id="dh-top-t">성동구 누적 요약</h2><button type="button" class="dh-context-go" id="dh-context-go">동별로 보기 →</button></header>
           <div id="dh-context" class="dh-context"></div>
         </article>
         <article class="dh-card" aria-labelledby="dh-rank-t">
-          <header class="dh-ch"><h2 id="dh-rank-t">상위 5개 동</h2><span class="dh-tag">상·중 우선 · 누적 판정</span></header>
+          <header class="dh-ch"><h2 id="dh-rank-t">상위 5개 동</h2><span class="dh-tag">상·중 우선</span><button type="button" class="dh-context-go" id="dh-rank-all" aria-expanded="false" aria-controls="dh-rank" hidden>전체 보기</button></header>
           <div class="dh-ranks" id="dh-rank"></div>
         </article>
         <article class="dh-card" id="dh-addr-card" aria-labelledby="dh-address-t">
@@ -95,7 +109,14 @@
           <ol class="dh-top5" id="dh-top5"></ol>
         </article>
         <article class="dh-card dh-compare" aria-labelledby="dh-pair-t">
-          <header class="dh-ch"><h2 id="dh-pair-t">신고 당시 → 처리 결과</h2><span class="dh-tag" id="dh-pair-n">같은 신고 1:1 비교</span></header>
+          <header class="dh-ch">
+            <h2 id="dh-pair-t">신고 당시 → 처리 결과</h2>
+            <div class="dh-pair-nav" role="group" aria-label="전후 비교 사례">
+              <button type="button" id="dh-prev-pair" aria-label="이전 사례" disabled>◀</button>
+              <span id="dh-pair-n" aria-live="polite">0 / 0</span>
+              <button type="button" id="dh-next-pair" aria-label="다음 사례" disabled>▶</button>
+            </div>
+          </header>
           <div id="dh-pair-stats" class="dh-pair-stats"></div>
           <div id="dh-pair-latest" class="dh-pair-latest"></div>
         </article>

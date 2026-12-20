@@ -14,7 +14,7 @@ import { initLayers, minText } from './layers.js';
 import { planRoute, SPEED_KMH, DEPOT } from './routes.js';
 import { toCSV, printWorkOrder, printHTML, ROUTE_ASSUMPTIONS, csvCell } from './export.js';
 import { derive, pairStats, aiStats, monthStats, reasonStats, gradeCount, dongStats, asOfDate, ymd, fromYmd, NEAR_M } from './ops-data.js';
-import { work, CARS, STATUS, saveState, UNDO_MS, REASONS, NOTE_MAX, cleanMemo } from './ops-state.js';
+import { work, CARS, STATUS, saveState, UNDO_MS, REASONS, NOTE_MAX, cleanMemo, OUTCOMES, outcomeOf } from './ops-state.js';
 import { splitByArea, mockForecast, MOCK, MOCK_NOTE, DRILL_STEPS, reportHTML, reportText } from './ops-extra.js';
 import { fetchForecast, lastForecast, rainStage, rainCheck, rainState, mmText, hourText, OFFICIAL_REFS, RAIN_SRC, RAIN_POLICY_NOTE } from './ops-rain.js';
 import { modal, toast } from './ops-ui.js';
@@ -35,6 +35,10 @@ const btn = (cls, text, attrs = {}) => { const b = el('button', cls, text); b.ty
 const nfc = (t) => String(t || '').normalize('NFC');
 const normQ = (t) => nfc(t).toLowerCase().replace(/[\s\-·‧ㆍ・.,]/g, '');
 const stText = (w) => (w.s === 'assigned' ? (w.car || '점검 배정') : STATUS[w.s]);
+// 현장 결과: 재방문(주차·추가 확인)은 다시 가야 하는 곳, 파손 이관은 다른 부서로 넘길 곳
+const isFollow = (p) => { const o = work.of(p).o; return o === 'revisit' || o === 'check'; };
+const isCarried = (p) => { const w = work.of(p); return !!w.carried && w.s !== 'done'; };
+const ocName = (w) => (w.o && outcomeOf(w.o) ? outcomeOf(w.o).name : '');
 
 // ───────────── 상태 ─────────────
 const F = { dong: '', grades: new Set(ORDER), from: '', to: '', preset: 'all' };
@@ -64,6 +68,11 @@ const WORKMIN_KEY = 'dalbit.ops.workmin';
 let workMin = (() => { try { const v = +localStorage.getItem(WORKMIN_KEY); return v >= 0 && v <= 60 ? (v || 5) : 5; } catch { return 5; } })();
 const setWorkMin = (v) => { workMin = Math.max(0, Math.min(60, Math.round(+v || 0))); try { localStorage.setItem(WORKMIN_KEY, String(workMin)); } catch { /* 화면 설정 */ } };
 const tripMin = (km, n) => km / SPEED_KMH * 60 + n * workMin;
+// 차량 출발 시각 (예상 종료 계산용, 화면 설정) · 하루 8시간 넘으면 과부하
+const SHIFT_KEY = 'dalbit.ops.shift';
+let shiftStart = (() => { try { const v = localStorage.getItem(SHIFT_KEY) || ''; return /^([01]\d|2[0-3]):[0-5]\d$/.test(v) ? v : '09:00'; } catch { return '09:00'; } })();
+const OVER_MIN = 8 * 60;
+const endAt = (min) => { const [h, m] = shiftStart.split(':').map(Number); const t = h * 60 + m + Math.round(min); const d = Math.floor(t / 1440); return `${two(Math.floor(t / 60) % 24)}:${two(t % 60)}${d ? ` (+${d}일)` : ''}`; };
 // 차량 3대 경로 비교
 const CMP = { on: false, seq: 0, routes: null, busy: false };
 const CAR_TONE = { '1호차': 'c1', '2호차': 'c2', '3호차': 'c3' };
@@ -213,6 +222,7 @@ $('#o-mtabs').addEventListener('keydown', (e) => {
   if (n < 0) return; e.preventDefault(); setMTab(MT[n]); $('#mt-' + MT[n]).focus();
 });
 const phoneMQ = window.matchMedia('(max-width: 767px)');
+const sheetMQ = window.matchMedia('(max-width: 1023px)');
 // 폰에서만 세 칸이 탭 내용이다: role="tabpanel" + 그 탭 이름. 데스크톱은 원래 제목(aria-labelledby)으로 되돌린다
 const MT_PANEL = { queue: '#o-queue', map: '#o-mapp', side: '#o-side' };
 const mtOrig = Object.fromEntries(MT.map((t) => [t, $(MT_PANEL[t]).getAttribute('aria-labelledby')]));
@@ -287,7 +297,8 @@ function buildFilters() {
     for (const x of behind) if (x) x.inert = on;
     if (on) $('#f-close').focus(); else tg.focus();
   }
-  phoneMQ.addEventListener('change', () => { if (!phoneMQ.matches && $('.o-bar').classList.contains('sheet')) openSheet(false); });
+  // 필터 시트는 1023px 이하(폰·태블릿)에서 쓴다. 넓어지면 닫는다
+  sheetMQ.addEventListener('change', () => { if (!sheetMQ.matches && $('.o-bar').classList.contains('sheet')) openSheet(false); });
   tg.addEventListener('click', () => openSheet(tg.getAttribute('aria-expanded') !== 'true'));
   $('#f-close').addEventListener('click', () => openSheet(false));
   $('#f-body').addEventListener('keydown', (e) => { if (e.key === 'Escape' && $('.o-bar').classList.contains('sheet')) { e.stopPropagation(); openSheet(false); } });
@@ -512,6 +523,9 @@ const COND = {
   unknown: () => ({ id: 'unknown', chips: ['판단 불가', '점검 전'], test: (p) => p.key === 'unknown' && work.of(p).s !== 'done' }),
   capped: () => ({ id: 'capped', chips: ['덮개', '점검 전'], test: (p) => p.key === 'capped' && work.of(p).s !== 'done' }),
   keys: (keys, label) => ({ id: 'keys', chips: [label], test: (p) => keys.has(work.key(p)) }),
+  follow: () => ({ id: 'follow', chips: ['재방문', '주차·추가 확인'], test: isFollow }),
+  transfer: () => ({ id: 'transfer', chips: ['파손 이관'], test: (p) => work.of(p).o === 'transfer' }),
+  carried: () => ({ id: 'carried', chips: ['이월', '완료 전'], test: isCarried }),
 };
 /** 조건을 걸면 검색·상태·차량 거르기를 풀어, 알림과 같은 집합(placesF 중 조건에 맞는 곳)만 보이게 한다 */
 function applyCond(c) {
@@ -560,15 +574,16 @@ function sorted(list) {
   else if (Q.sort === 'route') a.sort((x, y) => (visit.get(work.key(x)) || 1e9) - (visit.get(work.key(y)) || 1e9) || byKey(x, y));
   return a; // 'pri' 는 data.js 의 우선순위 순서 그대로
 }
-function queueList() { const base = queueBase(); return Q.status === 'all' ? base : base.filter((p) => work.of(p).s === Q.status); }
+function queueList() { const base = queueBase(); return Q.status === 'all' ? base : Q.status === 'fu' ? base.filter(isFollow) : base.filter((p) => work.of(p).s === Q.status); }
 function renderQueue() {
   const base = queueBase();
-  const cnt = { all: base.length, wait: 0, assigned: 0, done: 0 };
-  for (const p of base) cnt[work.of(p).s]++;
+  const cnt = { all: base.length, wait: 0, assigned: 0, done: 0, fu: 0 };
+  for (const p of base) { cnt[work.of(p).s]++; if (isFollow(p)) cnt.fu++; }
   const sb = $('#q-stat'); sb.replaceChildren();
-  for (const s of ['all', 'wait', 'assigned', 'done']) {
-    const b = btn('', '', { 'aria-pressed': String(Q.status === s) });
-    b.append(s === 'all' ? '전체' : STATUS[s]); b.appendChild(el('b', '', String(cnt[s])));
+  for (const s of ['all', 'wait', 'assigned', 'done', 'fu']) {
+    if (s === 'fu' && !cnt.fu && Q.status !== 'fu') continue; // 재방문은 있을 때만
+    const b = btn(s === 'fu' ? 'fu' : '', '', { 'aria-pressed': String(Q.status === s) });
+    b.append(s === 'all' ? '전체' : s === 'fu' ? '재방문' : STATUS[s]); b.appendChild(el('b', '', String(cnt[s])));
     b.addEventListener('click', () => { Q.status = s; renderQueue(); });
     sb.appendChild(b);
   }
@@ -626,10 +641,15 @@ function queueRow(p, rv) {
   if (p.reports > 1) bits.push(`이 주소 신고 ${p.reports}건`);
   if (p.hot) bits.push(p.hot.multiDay ? '여러 날 신고' : '신고 집중');
   const nt = work.note(p); if (nt.r.length || nt.m) bits.push('현장 메모');
-  t.appendChild(el('span', 'o-qm', bits.filter(Boolean).join(' · ')));
+  const qm = el('span', 'o-qm');
+  const oc = w.o && outcomeOf(w.o);
+  if (oc) qm.appendChild(el('span', `o-otag oc-${w.o}`, oc.short));
+  if (w.carried && w.s !== 'done') qm.appendChild(el('span', 'o-otag oc-carry', '이월'));
+  qm.append(bits.filter(Boolean).join(' · '));
+  t.appendChild(qm);
   b.appendChild(t);
   b.appendChild(el('span', `o-st s-${w.s}`, stText(w)));
-  b.setAttribute('aria-label', `${v ? `방문 ${v}번째, ` : ''}${short(p)}, ${p.dong}, ${GRADES[p.key].name} ${ACTION[p.key].label}, ${p.hot ? (p.hot.multiDay ? MULTI_LABEL + ', ' : HOT_LABEL + ', ') : ''}${STATUS[w.s]}${w.car ? ' ' + w.car : ''}`);
+  b.setAttribute('aria-label', `${v ? `방문 ${v}번째, ` : ''}${short(p)}, ${p.dong}, ${GRADES[p.key].name} ${ACTION[p.key].label}, ${p.hot ? (p.hot.multiDay ? MULTI_LABEL + ', ' : HOT_LABEL + ', ') : ''}${STATUS[w.s]}${w.car ? ' ' + w.car : ''}${oc ? ', 현장 결과 ' + oc.name : ''}${w.carried && w.s !== 'done' ? ', 이전 주기 이월' : ''}`);
   b.addEventListener('click', () => openPlace(p, b));
   li.appendChild(b);
   return li;
@@ -739,12 +759,12 @@ export function queueCSV(list) {
   const base = toCSV(list, { route: routeFor(list) });
   const lines = base.replace(/\r\n$/, '').split('\r\n');
   if (lines.length !== list.length + 1) return base;
-  const out = [lines[0] + ',점검 상태,담당,상태 바꾼 시각,경로 범위,현장 사유,현장 메모'];
-  list.forEach((p, i) => { const w = work.of(p), n = work.note(p); out.push(lines[i + 1] + ',' + [STATUS[w.s], w.car || '', w.t ? stamp(w.t) : '', scopeName(), reasonText(n), n.m].map(csvCell).join(',')); });
+  const out = [lines[0] + ',점검 상태,담당,상태 바꾼 시각,경로 범위,현장 결과,이월,현장 사유,현장 메모'];
+  list.forEach((p, i) => { const w = work.of(p), n = work.note(p); out.push(lines[i + 1] + ',' + [STATUS[w.s], w.car || '', w.t ? stamp(w.t) : '', scopeName(), ocName(w), w.carried && w.s !== 'done' ? '이월' : '', reasonText(n), n.m].map(csvCell).join(',')); });
   return out.join('\r\n') + '\r\n';
 }
 const reasonText = (n) => n.r.map((id) => (REASONS.find((x) => x.id === id) || { name: '' }).name).filter(Boolean).join(' / ');
-const noteText = (p) => { const n = work.note(p); return [reasonText(n), n.m].filter(Boolean).join(' · '); };
+const noteText = (p) => { const n = work.note(p), w = work.of(p); return [ocName(w) ? `[${ocName(w)}]` : '', w.carried && w.s !== 'done' ? '[이월]' : '', reasonText(n), n.m].filter(Boolean).join(' · '); };
 // 작업지시서 선택 (현장 사진 · 길찾기 QR): 화면 설정
 const WOOPT_KEY = 'dalbit.ops.woopt';
 const woOpt = (() => { try { const v = JSON.parse(localStorage.getItem(WOOPT_KEY) || '{}'); return { photo: v.photo === true, qr: v.qr === true }; } catch { return { photo: false, qr: false }; } })();
@@ -794,7 +814,7 @@ const LAYERS = [
 const NOTES = {
   status: '',
   route: '',
-  rain: '강수량 (모델 예보)',
+  rain: '지도 = 동별 지난 1시간 (모델) · 24시간 예보는 강수 대응 칸',
   region: '동별 상·중 분포 지수 · 표본 적은 동은 "자료 적음"',
 };
 function buildMapControls() {
@@ -833,7 +853,26 @@ function setMode(id) {
   for (const k of Object.keys(L)) setLayer(k, MODES[id].L[k], true);
   if (id === 'route') Q.sort = 'route'; else if (Q.sort === 'route') Q.sort = 'pri';
   $('#q-sort').value = Q.sort;
-  refreshMap(); renderLegend(); paintMapNote(); renderQueue();
+  // 오른쪽 칸도 같이: 강수 대응 → 강수 대응 · 차량별 경로 → 차량·주기 (지도 때문에 바꾼 칸은 다른 보기로 가면 알림으로 돌린다)
+  const want = id === 'rain' ? 'rain' : id === 'route' ? 'dong' : '';
+  if (want && tab !== want) { setTab(want, { from: 'map' }); tabAuto = true; }
+  else if (!want && tabAuto) { if (tab === 'rain' || tab === 'dong') setTab('alert', { from: 'map' }); tabAuto = false; }
+  refreshMap(); renderLegend(); paintMapNote(); renderQueue(); paintRainChip();
+}
+/** 강수 대응 지도 위 상태 칩: 비가 없으면 ‘비 없음 · 24h 0mm’ (기본 지도와 똑같아 보이지 않게) */
+function paintRainChip() {
+  if (!rmap) return; // 지도가 준비되면 setMode 가 다시 부른다
+  let c = $('#m-rchip');
+  if (!c) { c = el('div', 'o-rchip2'); c.id = 'm-rchip'; c.setAttribute('role', 'status'); rmap.stage.appendChild(c); }
+  c.hidden = mode !== 'rain';
+  if (c.hidden) return;
+  c.replaceChildren(el('i'));
+  const mm0 = (v) => (v === 0 ? '0mm' : mmText(v));
+  if (!fc) { c.dataset.lv = 'none'; c.append(fcBusy ? '강수 받는 중' : '강수 자료 없음'); return; }
+  const hd = rainHeadText(rainState(fc, { err: fcErr, busy: fcBusy, online: navigator.onLine }));
+  c.dataset.lv = hd.lv;
+  c.classList.toggle('mock', !!fc.mock);
+  c.append(`${fc.mock ? '모의 · ' : ''}${hd.text} · 24h ${fc.allZero ? mm0(fc.sum24 ?? 0) : '최대 ' + mm0(fc.max)}`);
 }
 function paintMapNote() {
   let t = NOTES[mode];
@@ -945,6 +984,7 @@ async function initMap() {
   layers = initLayers({
     rmap, hotSpots: () => hotSpotsF(), getStops: () => stopsOf(routeTargets()),
     onStop: (p) => openPlace(p), onRoute: () => {}, onPick: () => { scheduleRoute(); if (CMP.on) setCmp(true); }, startMin: true,
+    declutter: true, // 경로 순번이 겹치면 묶음(‘6–9’)으로 · 고른 곳과 앞뒤 순번은 따로
   });
   rmap.setPoints(mapPoints());
   // 새로고침·뒤로 가기로 다시 온 경우: 남아 있는 지도 단계(history.state.om)로 시작하고, 첫 이동은 기록을 바꾸기만 한다
@@ -965,8 +1005,15 @@ function hotSpotsF() {
 
 // ───────────── 상황 칸: 탭 ─────────────
 const TABS = ['alert', 'rain', 'dong'];
-function setTab(id) {
+let tabAuto = false; // 지도 보기 때문에 오른쪽 칸을 바꿨으면 true
+/** o.from === 'map': 지도 보기에서 부른 것 (다시 지도를 바꾸지 않는다) */
+function setTab(id, o = {}) {
   tab = id;
+  if (!o.from) {
+    tabAuto = false;
+    // 오른쪽 ‘강수 대응’을 고르면 지도도 강수 대응으로
+    if (id === 'rain' && mode !== 'rain' && rmap) setMode('rain');
+  }
   for (const t of TABS) {
     const b = $('#t-' + t), on = t === id;
     b.setAttribute('aria-selected', String(on)); b.tabIndex = on ? 0 : -1;
@@ -1020,6 +1067,12 @@ function alertsNow() {
     if (l1.length) A.push({ lv: 'warn', t: `배정 후 24시간 지난 완료 전 ${l1.length}곳`, d: carSummary(l1), act: condAct(c1) });
     else { const c2 = COND.assigned(), l2 = hit(c2); if (l2.length) A.push({ lv: 'info', t: `점검 배정 · 완료 전 ${l2.length}곳`, d: carSummary(l2), act: condAct(c2) }); }
   }
+  {
+    const c = COND.follow(), l = hit(c);
+    if (l.length) { const pk = l.filter((p) => work.of(p).o === 'revisit').length; A.push({ lv: 'warn', t: `재방문 ${l.length}곳`, d: `주차 ${pk} · 추가 확인 ${l.length - pk} · ${listText(l)}`, act: condAct(c) }); }
+  }
+  { const c = COND.transfer(), l = hit(c); if (l.length) A.push({ lv: 'info', t: `파손 이관 ${l.length}곳`, d: listText(l), act: condAct(c) }); }
+  { const c = COND.carried(), l = hit(c); if (l.length) A.push({ lv: 'warn', t: `이전 주기 이월 ${l.length}곳`, d: carSummary(l), act: condAct(c) }); }
   { const c = COND.unknown(), l = hit(c); if (l.length) A.push({ lv: 'info', t: `판단 불가 ${l.length}곳`, d: ACTION.unknown.action, act: condAct(c) }); }
   { const c = COND.capped(), l = hit(c); if (l.length) A.push({ lv: 'info', t: `덮개(설치 목적 확인) 점검 전 ${l.length}곳`, d: `${ACTION.capped.action} · 강수 전 개방 여부 확인 · ${listText(l)}`, act: condAct(c) }); }
   if (work.backupInfo().nudge) { const bi = work.backupInfo(); A.push({ lv: 'info', t: `백업 권장 · 마지막 백업 뒤 ${bi.since}건 바뀜`, d: bi.at ? `마지막 JSON 백업 ${stamp(bi.at)}` : 'JSON 백업 기록 없음 · 이 기기에만 저장', act: ['백업', () => $('#o-save').click()] }); }
@@ -1123,6 +1176,7 @@ function rainChart() {
   return { s, refs };
 }
 function renderRain() {
+  paintRainChip();
   const box = $('#p-rain');
   const ae = document.activeElement, fid = ae && box.contains(ae) ? ae.dataset.fid || '' : '';
   try { drawRain(box); } finally {
@@ -1253,8 +1307,39 @@ function drillBox(level) {
 
 // ───────────── 차량·주기 ─────────────
 const DS = { col: 'target', dir: -1 };
+// 차량별 업무량: 차량마다 배정(완료 전) 장소로 추천 경로를 계산해 이동 거리 · 작업 포함 시간 · 예상 종료
+const LOAD = { key: '', seq: 0, busy: false, res: null };
+async function scheduleCarLoad() {
+  if (locFail || !D) return;
+  const start = startPt();
+  const lists = CARS.map((car) => placesG.filter((p) => { const w = work.of(p); return w.car === car && w.s === 'assigned' && p.lat != null; }));
+  const key = lists.map((l) => l.map(work.key).join('|')).join('#') + '@' + start.lat + ',' + start.lng;
+  if (key === LOAD.key) return;
+  LOAD.key = key; const seq = ++LOAD.seq;
+  const res = new Map();
+  // 배정이 하나도 없으면 계산할 것이 없다: 바로 채우고 다시 그리지 않는다 (그리는 중에 부르므로)
+  if (lists.every((l) => !l.length)) { for (const car of CARS) res.set(car, { n: 0, visits: 0, km: 0, out: 0 }); LOAD.res = res; LOAD.busy = false; return; }
+  LOAD.busy = true;
+  for (let i = 0; i < CARS.length; i++) {
+    const list = lists[i];
+    try {
+      const Rt = list.length ? await planRoute(routeStops(list, ORDER), start, { merge: false }) : { order: [], km: 0, skipped: [] };
+      res.set(CARS[i], { n: list.length, visits: Rt.order.length, km: Rt.km || 0, out: list.length - Rt.order.length });
+    } catch { res.set(CARS[i], { n: list.length, err: true }); }
+    if (seq !== LOAD.seq) return;
+  }
+  LOAD.res = res; LOAD.busy = false;
+  renderDong();
+}
 function renderDong() {
-  const box = $('#p-dong'); box.replaceChildren();
+  const box = $('#p-dong');
+  const ae = document.activeElement, fid = ae && box.contains(ae) ? ae.dataset.fid || '' : '';
+  try { drawDong(box); } finally {
+    if (fid) { const f = box.querySelector(`[data-fid="${fid}"]`); if (f) f.focus({ preventScroll: true }); }
+  }
+}
+function drawDong(box) {
+  box.replaceChildren();
   if (locFail) { // 진행률·차량별 수치를 0% 로 보이지 않는다
     const p = el('p', 'o-empty o-fail', LOC_FAIL + ' '); p.appendChild(retryBtn()); box.appendChild(p);
     return;
@@ -1286,23 +1371,37 @@ function renderDong() {
   if (F.dong) big.appendChild(el('p', 'o-fine', `동 거르기(${dongName(F.dong)})와 상관없이 성동구 전체 기준입니다`));
   if (saveState().s !== 'saved') big.appendChild(el('p', 'o-dlg-warn', '저장되지 않은 변경이 있습니다 · 위 숫자는 이 화면에만 반영'));
   box.appendChild(big);
-  // 차량별 업무량
-  const cars = el('table', 'o-tbl o-cartbl');
-  cars.appendChild(el('caption', 'visually-hidden', '차량별 점검 진행'));
-  const chr = el('tr'); for (const x of ['차량', '배정', '완료', '완료율', '']) { const th = el('th', x && x !== '차량' ? 'n' : '', x); th.scope = 'col'; chr.appendChild(th); }
-  const cth = el('thead'); cth.appendChild(chr); cars.appendChild(cth);
-  const cb = el('tbody');
+  // 차량별 업무량: 남은 곳 · 이동 거리 · 작업 포함 시간 · 예상 종료 (출발 시각부터)
+  scheduleCarLoad();
+  const cars = el('ul', 'o-carl'); cars.setAttribute('aria-label', '차량별 업무량');
   for (const car of CARS) {
     const mine = placesG.filter((p) => work.of(p).car === car);
     const a = mine.filter((p) => work.of(p).s === 'assigned').length, d = mine.filter((p) => work.of(p).s === 'done').length;
-    const tr = el('tr'); const th = el('th', '', car); th.scope = 'row'; tr.appendChild(th);
-    tr.appendChild(el('td', 'n', String(a))); tr.appendChild(el('td', 'n', String(d))); tr.appendChild(el('td', 'n', a + d ? `${pct(d, a + d)}%` : '—'));
-    const td = el('td', 'n'); const rb = btn('o-btn o-btn-s o-btn-q', '경로'); rb.disabled = !a; rb.setAttribute('aria-label', `${car} 경로 보기`);
+    const li = el('li');
+    const r1 = el('div', 'o-carh');
+    r1.appendChild(el('i', `o-csw ${CAR_TONE[car]}`));
+    r1.appendChild(el('b', '', car));
+    r1.appendChild(el('span', 'o-carn', `남은 ${a}곳 · 완료 ${d}${a + d ? ` (${pct(d, a + d)}%)` : ''}`));
+    const rb = btn('o-btn o-btn-s o-btn-q', '경로', { 'data-fid': 'car-' + car }); rb.disabled = !a; rb.setAttribute('aria-label', `${car} 경로 보기`);
     rb.addEventListener('click', () => { Q.cond = null; Q.q = ''; Q.status = 'all'; $('#q-search').value = ''; setRouteCar(car); setMode('route'); renderQueue(); showMap(); });
-    td.appendChild(rb); tr.appendChild(td);
-    cb.appendChild(tr);
+    r1.appendChild(rb);
+    li.appendChild(r1);
+    if (a) {
+      const r2 = el('div', 'o-carl2');
+      const Lr = !LOAD.busy && LOAD.res ? LOAD.res.get(car) : null;
+      if (!Lr) r2.append('경로 계산 중…');
+      else if (Lr.err) r2.append('경로 계산 실패');
+      else {
+        const tot = tripMin(Lr.km, Lr.visits);
+        r2.append(`${Lr.km.toFixed(1)}km · 작업 포함 ${minText(tot)} · 종료 `);
+        r2.appendChild(el('b', '', endAt(tot)));
+        if (Lr.out) r2.append(` · 경로 제외 ${Lr.out}`);
+        if (tot > OVER_MIN) { r2.appendChild(el('span', 'o-over', '8시간 초과')); li.classList.add('over'); }
+      }
+      li.appendChild(r2);
+    }
+    cars.appendChild(li);
   }
-  cars.appendChild(cb);
   box.appendChild(cars);
   // 권역별 자동 배정안 + 보고
   const aw = el('div', 'o-auto');
@@ -1311,11 +1410,18 @@ function renderDong() {
   ab.addEventListener('click', autoAssignDlg);
   const wl = el('label', 'o-wmin'); wl.append('건당 현장 작업');
   const wi = el('input', 'o-inp o-inp-n'); wi.type = 'number'; wi.min = '0'; wi.max = '60'; wi.step = '1'; wi.value = String(workMin); wi.inputMode = 'numeric'; wi.dataset.fid = 'wmin';
-  wi.addEventListener('change', () => { setWorkMin(wi.value); wi.value = String(workMin); renderKpis(); if (CMP.on) paintCmp(); });
+  wi.addEventListener('change', () => { setWorkMin(wi.value); wi.value = String(workMin); renderKpis(); renderDong(); if (CMP.on) paintCmp(); });
   wl.append(wi, '분');
+  const sl = el('label', 'o-wmin'); sl.append('출발');
+  const si = el('input', 'o-inp o-inp-t'); si.type = 'time'; si.value = shiftStart; si.step = '300'; si.dataset.fid = 'shift';
+  si.addEventListener('change', () => {
+    if (/^([01]\d|2[0-3]):[0-5]\d$/.test(si.value)) { shiftStart = si.value; try { localStorage.setItem(SHIFT_KEY, shiftStart); } catch { /* 화면 설정 */ } }
+    si.value = shiftStart; renderDong();
+  });
+  sl.appendChild(si);
   const rp = btn('o-btn o-btn-s o-btn-q', '보고용 요약 인쇄'); rp.addEventListener('click', printReport);
   const rc = btn('o-btn o-btn-s o-btn-q', '보고 문구 복사'); rc.addEventListener('click', copyReport);
-  aw.append(ab, wl, rp, rc);
+  aw.append(ab, wl, sl, rp, rc);
   box.appendChild(aw);
   // 동별 표
   const cols = [['name', '동'], ['n', '후보'], ['high', '상'], ['mid', '중'], ['done', '완료'], ['rate', '진행률']];
@@ -1432,6 +1538,7 @@ function reportData() {
     target: T.length, done, asg, wait: T.length - done - asg, cars, top,
     capped: placesG.filter((p) => p.key === 'capped' && sgg(p)).length, unknown: placesG.filter((p) => p.key === 'unknown' && sgg(p)).length,
     notes: work.noteCount(), rain,
+    fu: (() => { const c = { revisit: 0, transfer: 0, check: 0, carried: 0 }; for (const p of placesG) { if (p.codes.sgg !== SD_SGG) continue; const w = work.of(p); if (w.o && c[w.o] != null) c[w.o]++; if (w.carried && w.s !== 'done') c.carried++; } return c; })(),
     note: '과거 신고 기반 시연 · 로컬 기록 (이 기기 작업 기록 기준, 실제 민원 처리 결과 아님)',
   };
 }
@@ -1907,8 +2014,21 @@ function drawBody(p) {
     afterChange(res, `${short(p)} · ${car.value || '담당 없음'}`);
   });
   d2.append(seg, car);
-  if (w.t) d2.appendChild(el('span', 'o-wt', `${STATUS[w.s]} ${stamp(w.t).slice(5)}${w.carried ? ' · 이월' : ''}`));
+  if (w.t) d2.appendChild(el('span', 'o-wt', `${STATUS[w.s]} ${stamp(w.t).slice(5)}${w.carried && w.s !== 'done' ? ' · 이월' : ''}`));
   r2.appendChild(d2); rows.appendChild(r2);
+  // 현장 결과(보류): 하나만 고른다. 고르면 점검 배정(보류)로 남고, 점검 완료하면 지워진다
+  const r3 = el('div', 'o-drow'); r3.appendChild(el('dt', '', '현장 결과'));
+  const d3 = el('dd', 'o-rchips o-ochips'); d3.setAttribute('role', 'group'); d3.setAttribute('aria-label', '현장 결과 (하나 고름 · 다시 누르면 해제)');
+  for (const x of OUTCOMES) {
+    const b = btn('o-rchip', x.name, { 'aria-pressed': String(w.o === x.id), 'data-fid': 'oc-' + x.id });
+    b.addEventListener('click', () => {
+      const off = work.of(p).o === x.id;
+      const res = work.setOutcome([p], off ? '' : x.id, `${short(p)} ${off ? '현장 결과 해제' : x.name}`);
+      afterChange(res, `${short(p)} · ${off ? '현장 결과 해제' : x.name + (w.s === 'assigned' ? '' : ' (보류)')}`);
+    });
+    d3.appendChild(b);
+  }
+  r3.appendChild(d3); rows.appendChild(r3);
   body.appendChild(rows);
   body.appendChild(noteBox(p));
 

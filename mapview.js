@@ -33,6 +33,24 @@ const ready = () => !!(rmap && layers);
 
 // ───────────── 지도 점 · 동 색 ─────────────
 const shown = () => (sd ? sd.places.filter((p) => M.grades.has(p.key)) : []);
+/** 목록 범위 (막힘 현황만): 내 주변이 켜졌으면 가까운 순 > 동으로 확대했으면 그 동 > 성동구 전체(null) */
+function scope() {
+  if (M.mode !== 'status' || !sd) return null;
+  if (nearMark && nearMark.me) return { type: 'near', me: nearMark.me };
+  const st = rmap && rmap.st;
+  if (st && st.level === 3 && st.d) return { type: 'dong', code: String(st.d.code), name: st.d.name };
+  return null;
+}
+const scopeKey = (sc) => (sc ? (sc.type === 'near' ? `near:${sc.me.lat},${sc.me.lng}` : `dong:${sc.code}`) : '');
+let listScope = '';
+/** 범위에 맞춘 목록: 동이면 그 동 장소만, 내 주변이면 가까운 순 (위치 없는 곳은 뒤로) */
+function scopedList(sc = scope()) {
+  const list = shown();
+  if (!sc) return list;
+  if (sc.type === 'dong') return list.filter((p) => p.codes && String(p.codes.dong) === sc.code);
+  const d = (p) => (p.lat != null ? metresTo(sc.me, p) : Infinity);
+  return list.map((p) => [p, d(p)]).sort((a, b) => a[1] - b[1]).map(([p]) => p);
+}
 function points() {
   if (M.mode === 'route') return [];
   const list = shown();
@@ -184,10 +202,11 @@ function headList() {
     return;
   }
   if (M.mode === 'status') {
-    const n = shown().filter((p) => p.key === 'high' || p.key === 'mid').length;
+    const L = scopedList();
+    const n = L.filter((p) => p.key === 'high' || p.key === 'mid').length;
     t.appendChild(el('b', '', `우선 확인 ${n}곳`));
-    const reports = shown().reduce((s, p) => s + p.reports, 0);
-    const sub = el('span', 'sh-sub', `지난 신고 ${reports}건 · ${shown().length}곳 `); sub.appendChild(basisBtn());
+    const reports = L.reduce((s, p) => s + p.reports, 0);
+    const sub = el('span', 'sh-sub', `지난 신고 ${reports}건 · ${L.length}곳 `); sub.appendChild(basisBtn());
     t.appendChild(sub);
     head.appendChild(t);
     const b = el('button', 'btn btn-primary btn-small', '경로 보기'); b.type = 'button';
@@ -209,7 +228,7 @@ function headList() {
   }
 }
 /** 목록 한 줄: [등급] 주소 › / 동 · 사진 N장 · 신고 N건 · 집중 */
-function placeRow(p, i) {
+function placeRow(p, i, dist) {
   const li = el('li');
   const b = el('button', `prow c-${p.key}`); b.type = 'button'; b.dataset.id = p.id;
   if (i != null) b.appendChild(el('span', `ord c-${p.key}`, String(i + 1)));
@@ -218,6 +237,7 @@ function placeRow(p, i) {
   w.appendChild(el('b', 'a', short(p)));
   const m = el('span', 'm');
   const bits = [];
+  if (dist != null && Number.isFinite(dist)) bits.push(mText(dist));
   if (i != null) bits.push(GRADES[p.key].name);
   if (p.dong) bits.push(p.dong);
   bits.push(`사진 ${p.photos}장`);
@@ -227,7 +247,7 @@ function placeRow(p, i) {
   w.appendChild(m);
   b.appendChild(w);
   b.appendChild(chev());
-  b.setAttribute('aria-label', `${i != null ? `${i + 1}번째 방문, ` : ''}${short(p)}${p.dong ? `, ${p.dong}` : ''}, ${GRADES[p.key].name} ${GRADES[p.key].plain}, 사진 ${p.photos}장${p.reports > 1 ? `, 이 주소 신고 ${p.reports}건` : ''}${p.hot ? `, ${p.hot.multiDay ? MULTI_LABEL : HOT_LABEL}` : ''}. 자세히 보기`);
+  b.setAttribute('aria-label', `${i != null ? `${i + 1}번째 방문, ` : ''}${dist != null && Number.isFinite(dist) ? `${mText(dist)}, ` : ''}${short(p)}${p.dong ? `, ${p.dong}` : ''}, ${GRADES[p.key].name} ${GRADES[p.key].plain}, 사진 ${p.photos}장${p.reports > 1 ? `, 이 주소 신고 ${p.reports}건` : ''}${p.hot ? `, ${p.hot.multiDay ? MULTI_LABEL : HOT_LABEL}` : ''}. 자세히 보기`);
   b.addEventListener('click', () => openPlace(p, b));
   if (desktop.matches) {
     b.addEventListener('mouseenter', () => rmap && rmap.highlight(p));
@@ -242,7 +262,7 @@ const chev = () => { const s = el('span', 'chev'); s.setAttribute('aria-hidden',
 /** 내보낼 장소: 막힘 현황은 보이는 장소 전체(방문 순서 없음) · 추천 경로는 경로에 든 장소만 방문 순서대로 */
 function exportSet() {
   const R = M.mode === 'route' && M.route && Array.isArray(M.route.order) && M.route.order.length ? M.route : null;
-  if (!R) return { list: shown(), route: null };
+  if (!R) return { list: scopedList(), route: null }; // 목록과 같은 범위(동 · 내 주변)
   const list = [];
   for (const o of R.order) for (const it of o.stop.items) { const p = it.rec || it; if (p && !list.includes(p)) list.push(p); }
   return { list, route: R };
@@ -258,6 +278,23 @@ function exportRow(withPrint) {
     wo.addEventListener('click', () => { const x = exportSet(); printWorkOrder(x.list, { route: x.route }); });
     row.appendChild(wo);
   }
+  return row;
+}
+/** 목록 범위 칩: ‘행당1동 · 7곳 ✕’ / ‘내 주변 · 가까운 순 ✕’. ✕ = 내 주변 끄기 · 성동구 전체로 */
+function scopeChip(sc, n) {
+  const row = el('div', 'sc-row');
+  const c = el('span', 'sc-chip');
+  const label = sc.type === 'near' ? `내 주변 · 가까운 순 · ${n}곳` : `${sc.name} · ${n}곳`;
+  c.appendChild(el('span', 'sc-t', label));
+  const x = el('button', 'sc-x'); x.type = 'button';
+  x.setAttribute('aria-label', sc.type === 'near' ? '내 주변 끄기 (목록을 원래 순서로)' : `${sc.name}만 보기 끄기 (성동구 전체로)`);
+  x.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"/></svg>';
+  x.addEventListener('click', () => {
+    if (sc.type === 'near') { clearNear(); const f = body.querySelector('.sc-x') || grabBtn; f.focus({ preventScroll: true }); return; }
+    if (rmap) { M.mapSheetH = snapPx(M.snap === 'full' ? 'half' : M.snap); rmap.go(SD_CODES); }
+  });
+  c.appendChild(x);
+  row.appendChild(c);
   return row;
 }
 function bodyList() {
@@ -288,12 +325,23 @@ function bodyList() {
     if (R && R.skipped && R.skipped.length) body.appendChild(el('p', 'note', `길이 닿지 않아 뺀 곳 ${R.skipped.length}곳`));
     return;
   }
-  const list = shown();
-  if (!list.length) { body.appendChild(el('p', 'empty-l', '조건에 맞는 장소가 없습니다')); return; }
+  const sc = scope();
+  listScope = scopeKey(sc);
+  const list = scopedList(sc);
+  const dist = (p) => (sc && sc.type === 'near' && p.lat != null ? metresTo(sc.me, p) : null);
+  if (sc) body.appendChild(scopeChip(sc, list.length));
+  if (!list.length) { body.appendChild(el('p', 'empty-l', sc && sc.type === 'dong' ? '이 동에는 조건에 맞는 장소가 없습니다' : '조건에 맞는 장소가 없습니다')); return; }
+  if (sc && sc.type === 'near') { // 내 주변: 등급으로 나누지 않고 가까운 순 한 목록
+    const ol = el('ol', 'plist');
+    for (const p of list) ol.appendChild(placeRow(p, null, dist(p)));
+    body.appendChild(ol);
+    body.appendChild(exportRow(false));
+    return;
+  }
   const pri = list.filter((p) => p.key === 'high' || p.key === 'mid'), rest = list.filter((p) => !pri.includes(p));
   if (pri.length) {
     const ol = el('ol', 'plist');
-    for (const p of pri) ol.appendChild(placeRow(p));
+    for (const p of pri) ol.appendChild(placeRow(p, null, dist(p)));
     body.appendChild(ol);
   }
   if (rest.length) {
@@ -305,7 +353,7 @@ function bodyList() {
     t.addEventListener('click', () => { M.others = !M.others; bodyList(); const nt = body.querySelector('.others-t'); if (nt) nt.focus({ preventScroll: true }); });
     body.appendChild(t);
     const ol = el('ol', 'plist'); ol.id = 'mv-others'; ol.hidden = !M.others;
-    for (const p of rest) ol.appendChild(placeRow(p));
+    for (const p of rest) ol.appendChild(placeRow(p, null, dist(p)));
     body.appendChild(ol);
   }
   body.appendChild(exportRow(false));
@@ -603,7 +651,7 @@ async function initMap() {
     regionInfo,
     // 상세를 연 동안에는 지도 위 말풍선을 띄우지 않는다 (아래 칸에 같은 주소·등급이 있다)
     pointTip: (p) => (M.view === 'detail' && M.sel && p.id === M.sel.id ? [] : [`${GRADES[p.key].name} · ${GRADES[p.key].plain}`, p.mine ? '내 판정' : short(p)]),
-    onNavigate: () => { if (layers) layers.onNavigate(); },
+    onNavigate: () => { if (layers) layers.onNavigate(); syncScope(); },
     onPoint: (p, how) => { if (p && how === 'click') openPlace(p); },
     onCluster: (list) => clusterList(list),
     onOverlays: () => { if (layers) layers.place(); if (live) live.place(); placeNear(); },
@@ -629,6 +677,11 @@ async function initMap() {
   await rmap.go(SD_CODES, { instant: true });
   initSearch();
   setControlsReady(true);
+}
+/** 지도 범위(동 확대 · 내 주변)가 바뀌어 목록 범위가 달라졌을 때만 목록을 다시 그린다 (목록 위치·초점을 괜히 잃지 않게) */
+function syncScope() {
+  if (!sd || M.view !== 'list' || M.mode !== 'status') return;
+  if (scopeKey(scope()) !== listScope) { headList(); bodyList(); }
 }
 /** 아주 가까운 곳(확대해도 겹치는 묶음): 목록으로 고른다 */
 function clusterList(list) {
@@ -661,6 +714,7 @@ function initSearch() {
     },
     onDong: (code) => {
       if (M.view === 'detail') closeDetail();
+      clearNear(); // 다른 동을 찾으면 ‘내 주변’ 거리순 목록을 끄고 그 동 목록으로
       if (rmap && code) rmap.go([...SD_CODES, code]);
     },
   });
@@ -693,6 +747,7 @@ function clearNear() {
   if (nearMark) { nearMark.dot.remove(); nearMark.ring.remove(); nearMark = null; }
   nearCard.hidden = true; nearCard.replaceChildren();
   $('#mv-near').setAttribute('aria-pressed', 'false');
+  syncScope();
 }
 function nearShow(parts, actions = []) {
   nearCard.replaceChildren();
@@ -733,7 +788,7 @@ async function showNear(pos) {
   const ring = el('span', 'mv-nring'), dot = el('span', 'mv-ndot');
   ring.setAttribute('aria-hidden', 'true'); dot.setAttribute('aria-hidden', 'true');
   rmap.marks.append(ring, dot);
-  nearMark = { x, y, r: Math.abs(x2 - x) || R, dot, ring };
+  nearMark = { x, y, r: Math.abs(x2 - x) || R, dot, ring, me };
   if (M.view === 'detail') closeDetail();
   M.mapSheetH = snapPx(M.snap === 'full' ? 'half' : M.snap);
   const codes = r.dong ? [...SD_CODES, r.dong.code] : SD_CODES;
@@ -839,7 +894,8 @@ async function start() {
   try {
     sd = await loadSd();
     msg.hidden = true;
-    await loadMine().catch(() => {});
+    // 내 기록(IndexedDB)이 다른 탭 때문에 열리지 않아도 지도는 연다: 1.5초만 기다리고, 늦게 오면 onMineChange 로 점을 더한다
+    await Promise.race([loadMine().catch(() => {}), new Promise((r) => setTimeout(r, 1500))]);
     setSnap('peek', true);
     renderSheet(); paintLyBtn();
     await initMap();

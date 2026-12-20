@@ -21,15 +21,15 @@ export function unknownReasons(records) {
 export function replayPairs(records, judged) {
   const by = new Map();
   for (const r of records) {
-    if (!r.rn || !['신고당시', '처리결과'].includes(r.k)) continue;
+    if (r.mine || !r.rn || !['신고당시', '처리결과'].includes(r.k)) continue;
     if (!by.has(r.rn)) by.set(r.rn, { at: [], after: [] });
     by.get(r.rn)[r.k === '신고당시' ? 'at' : 'after'].push(r);
   }
   const level = { high: 3, mid: 2, low: 1 };
-  const out = { better: 0, same: 0, worse: 0, other: 0, latest: null, n: 0 };
+  const out = { better: 0, same: 0, worse: 0, other: 0, pairs: [], latest: null, n: 0 };
   const seen = new Set();
   for (const r of judged) {
-    if (r.mine || !r.rn || seen.has(r.rn)) continue;
+    if (r.mine || r.k !== '신고당시' || !r.rn || seen.has(r.rn)) continue;
     seen.add(r.rn);
     const pair = by.get(r.rn);
     if (!pair || pair.at.length !== 1 || pair.after.length !== 1) continue;
@@ -37,6 +37,7 @@ export function replayPairs(records, judged) {
     const a = level[at.key], b = level[after.key];
     const result = a == null || b == null ? 'other' : b < a ? 'better' : b > a ? 'worse' : 'same';
     out[result]++; out.n++; out.latest = { at, after, result };
+    out.pairs.push(out.latest);
   }
   return out;
 }

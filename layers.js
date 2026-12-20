@@ -372,10 +372,23 @@ export function initLayers(o) {
   // ③ 한 곳만 남은 묶음은 그대로(우선 표식과 겹치면 비켜 놓음), 두 곳 이상은 묶음 단추(연속 번호면 ‘6–9’, 아니면 ‘4곳’)
   const grpPool = [];
   const R0 = 14, R1 = 17, GAP = 3; // 순번 원 반지름 (보통 28px · 고른 것 34px)
+  // 화면 격자 색인: 가까운 칸(3×3)만 본다. 지도가 움직이는 동안 매 프레임 부르므로 모든 쌍을 비교하지 않는다
+  const CELL = 40; // 두 원이 겹칠 수 있는 최대 거리(17+17+3)보다 크다
+  function gridIndex() {
+    const m = new Map(), key = (i, j) => i * 65536 + j;
+    return {
+      add(o) { const k = key(Math.floor(o.px / CELL), Math.floor(o.py / CELL)); let l = m.get(k); if (!l) m.set(k, (l = [])); l.push(o); },
+      near(x, y) {
+        const i = Math.floor(x / CELL), j = Math.floor(y / CELL), out = [];
+        for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const l = m.get(key(i + a, j + b)); if (l) for (const o of l) out.push(o); }
+        return out;
+      },
+    };
+  }
   function nudge(p, fixed) {
     for (let k = 0; k < 6; k++) {
       let moved = false;
-      for (const f of fixed) {
+      for (const f of fixed.near(p.px, p.py)) {
         const dx = p.px - f.px, dy = p.py - f.py, d = Math.hypot(dx, dy), need = p.r + f.r + GAP;
         if (d >= need) continue;
         const ux = d > 0.01 ? dx / d : 0.7071, uy = d > 0.01 ? dy / d : -0.7071;
@@ -398,25 +411,28 @@ export function initLayers(o) {
     }
     const isPri = (m) => !!on && (m === on || Math.abs(m.seq - on.seq) === 1);
     const pri = vis.filter(isPri).sort((a, b) => (b === on) - (a === on) || a.seq - b.seq);
-    const fixed = [];
-    for (const m of pri) { nudge(m, fixed); fixed.push(m); }
-    const groups = [];
+    const fixed = gridIndex(), fixedAll = [];
+    const fix = (o) => { fixed.add(o); fixedAll.push(o); };
+    for (const m of pri) { nudge(m, fixed); fix(m); }
+    const groups = [], gidx = gridIndex();
     for (const m of vis.filter((x) => !isPri(x)).sort((a, b) => a.seq - b.seq)) {
-      const g = groups.find((q) => Math.hypot(q.px - m.px, q.py - m.py) < R0 * 2 + GAP);
-      if (g) g.m.push(m); else groups.push({ px: m.px, py: m.py, r: R0, m: [m] });
+      // 먼저 만든 묶음부터 (순서가 같으면 예전과 같은 결과)
+      let g = null;
+      for (const q of gidx.near(m.px, m.py)) if (Math.hypot(q.px - m.px, q.py - m.py) < R0 * 2 + GAP && (!g || q.i < g.i)) g = q;
+      if (g) g.m.push(m); else { const q = { px: m.px, py: m.py, r: R0, m: [m], i: groups.length }; groups.push(q); gidx.add(q); }
     }
     let gi = 0;
     for (const m of ms) m.el.hidden = m.out;
     for (const g of groups) {
       if (g.m.length === 1) {
-        const m = g.m[0]; nudge(m, fixed); fixed.push(m);
+        const m = g.m[0]; nudge(m, fixed); fix(m);
         continue;
       }
       for (const m of g.m) m.el.hidden = true;
       const seqs = g.m.map((m) => m.seq).sort((a, b) => a - b);
       const run = seqs[seqs.length - 1] - seqs[0] === seqs.length - 1;
       const label = run ? `${seqs[0] + 1}–${seqs[seqs.length - 1] + 1}` : `${seqs.length}곳`;
-      g.r = 16; nudge(g, fixed); fixed.push(g);
+      g.r = 16; nudge(g, fixed); fix(g);
       let b = grpPool[gi];
       if (!b) {
         b = el('button', 'lym-grp'); b.type = 'button';
@@ -438,7 +454,7 @@ export function initLayers(o) {
       const dw = (depot.w = depot.w || depot.el.offsetWidth || 40) / 2 + 2, dh = 13;
       let y = py;
       for (let k = 0; k < 4; k++) {
-        const hit = fixed.find((f) => Math.abs(f.px - px) < f.r + dw && Math.abs(f.py - y) < f.r + dh);
+        const hit = fixedAll.find((f) => Math.abs(f.px - px) < f.r + dw && Math.abs(f.py - y) < f.r + dh);
         if (!hit) break;
         y = hit.py - hit.r - dh - 1;
       }

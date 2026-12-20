@@ -224,6 +224,26 @@
 .air-get { justify-self: start; min-height: var(--tap); }
 .air[data-state="ready"] .air-note, .air[data-state="checking"] .air-note { color: var(--text-3); }
 
+.air-btns { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.air-ex { min-height: var(--tap); }
+.air-tech > summary { display: inline-flex; align-items: center; gap: 6px; min-height: var(--tap); font: var(--t-cap); color: var(--text-3); cursor: pointer; list-style: none; }
+.air-tech > summary::-webkit-details-marker { display: none; }
+.air-tech > summary::after { content: ""; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg) translateY(-2px); }
+.air-tech[open] > summary::after { transform: rotate(-135deg); }
+.air-tech > p { font: var(--t-cap); color: var(--text-3); overflow-wrap: anywhere; }
+
+/* ── 모델 파일이 없을 때 (#view-judge[data-ai="missing"], assets.js): 상태 칸 → 예시 → (꺼진) 사진 고르기 순서 ── */
+.judge[data-ai="missing"] #ai-ready { order: -2; margin-top: 0; border-left: 3px solid var(--primary); }
+.judge[data-ai="missing"] .j-ex { order: -1; }
+.judge[data-ai="missing"] .drop { order: 1; background: var(--surface-2); border-style: solid; border-color: var(--line); }
+.judge[data-ai="missing"] .shot-guide { order: 2; }
+.judge[data-ai="missing"] .air-st.s-missing { background: var(--mid-b); color: var(--mid-t); }
+.judge[data-ai="missing"] .air-t h2 { font: var(--t-card, var(--t-sub)); font-weight: var(--fw-bold); }
+.judge[data-ai="missing"] .drop .j-hint { color: var(--text-3); }
+.judge[data-ai="missing"] .drop .j-hint svg { stroke: var(--text-3); }
+.judge[data-ai="missing"] .drop .btn { background: var(--surface); color: var(--text-3); border-color: var(--line); cursor: not-allowed; box-shadow: none; }
+.judge[data-ai="missing"] .drop .btn svg { stroke: var(--text-3); }
+
 /* ── 리포트: 휴대폰은 원그래프 없이 쌓은 막대 + 표, 데스크톱은 독립된 두 열 ── */
 #rp-donut .rp-stack { height: 18px; margin-bottom: var(--sp-3); }
 #rp-donut .rp-stack i span { font-size: var(--fs-xs); }

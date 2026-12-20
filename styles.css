@@ -512,6 +512,14 @@ button.pf:focus-visible { outline: none; box-shadow: var(--focus); }
 .pw .a { font: var(--t-addr); font-weight: var(--fw-strong); }
 .pw .m { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; font: var(--t-cap); font-weight: 450; color: var(--text-3); font-variant-numeric: tabular-nums; }
 .hotb { font: var(--t-chip); font-size: var(--fs-xs); line-height: 18px; color: #8A5300; background: #FFF3D6; padding: 0 6px; border-radius: 4px; }
+/* 목록 범위 칩 (동 확대 · 내 주변): ‘행당1동 · 7곳 ✕’ */
+.sc-row { padding: var(--sp-2) var(--gutter); border-bottom: 1px solid var(--divider); }
+.sc-chip { display: inline-flex; align-items: center; gap: 2px; min-height: var(--tap); max-width: 100%; padding-left: 14px; border-radius: var(--r-pill); background: var(--primary-soft); color: var(--primary-pressed); font: var(--t-chip); font-size: var(--fs-md); }
+.sc-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.sc-x { flex: none; display: inline-flex; align-items: center; justify-content: center; width: var(--tap); height: var(--tap); padding: 0; border: 0; border-radius: var(--r-pill); background: none; color: inherit; cursor: pointer; }
+.sc-x svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
+.sc-x:hover { background: color-mix(in srgb, var(--primary) 12%, transparent); }
+.sc-x:focus-visible { outline: none; box-shadow: var(--focus); }
 .others-t { display: flex; align-items: center; gap: var(--sp-2); width: 100%; min-height: 60px; padding: 10px 10px 10px var(--gutter); border: 0; border-bottom: 1px solid var(--divider); background: var(--surface-2); color: var(--text); text-align: left; cursor: pointer; }
 .others-t .ot { flex: 1; display: flex; flex-direction: column; }
 .others-t b { font: var(--t-sub); font-size: var(--fs-base); font-weight: var(--fw-bold); }
@@ -682,7 +690,7 @@ button.pf:focus-visible { outline: none; box-shadow: var(--focus); }
 .ex-tc { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; font-size: var(--fs-sm); color: var(--tx2); font-weight: var(--fw-semibold); }
 .ex3:empty::before { content: ""; display: block; grid-column: 1 / -1; height: 120px; border-radius: 10px; background: var(--well); }
 .gallery { margin-top: 14px; min-width: 0; }
-.criteria summary { list-style: none; display: flex; align-items: center; justify-content: space-between; min-height: 28px; cursor: pointer; }
+.criteria summary { list-style: none; display: flex; align-items: center; justify-content: space-between; min-height: var(--tap); margin: -8px 0; cursor: pointer; }
 .criteria summary::-webkit-details-marker { display: none; }
 .criteria summary h2 { font-size: var(--fs-xl); font-weight: var(--fw-bold); }
 .criteria summary::after { content: ""; width: 9px; height: 9px; border-right: 2px solid var(--tx3); border-bottom: 2px solid var(--tx3); transform: rotate(45deg); margin: -4px 4px 0 0; transition: transform .15s; }
@@ -819,6 +827,28 @@ button.pf:focus-visible { outline: none; box-shadow: var(--focus); }
 .cl small { font: var(--t-cap); color: var(--text-3); font-variant-numeric: tabular-nums; }
 .pair { margin-top: var(--sp-5); padding-top: var(--sp-4); border-top: 1px solid var(--divider); }
 .pbar i { background: var(--pc); }
+/* 리포트 맨 위 요약 숫자 네 칸 + 자료 한계 한 줄(접힘) */
+.rp-kpi { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2); margin-bottom: var(--sp-2); }
+.kp { display: grid; align-content: start; gap: 0; min-height: 68px; padding: 8px var(--sp-3); border: 1px solid var(--line); border-radius: var(--r-card); background: var(--surface); color: var(--text); text-decoration: none; min-width: 0; }
+.kp-k { font: var(--t-cap); color: var(--text-2); }
+.kp-v { font-size: 22px; line-height: 28px; font-weight: var(--fw-heavy); letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.kp-v small { margin-left: 2px; font-size: var(--fs-md); font-weight: var(--fw-bold); color: var(--text-2); }
+.kp-s { font: var(--t-cap); font-size: var(--fs-xs); color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kp-go { position: relative; border-color: var(--primary-line); }
+.kp-go .kp-v { color: var(--primary); }
+.kp-go::after { content: ""; position: absolute; right: 12px; top: 14px; width: 7px; height: 7px; border: solid var(--primary); border-width: 2px 2px 0 0; transform: rotate(45deg); }
+.kp-go:hover { background: var(--primary-soft); }
+.kp-go:focus-visible { outline: none; box-shadow: var(--focus); }
+.rp-lim { margin-bottom: var(--sp-3); }
+.rp-lim > summary { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--tap); padding: 0 2px; cursor: pointer; list-style: none; font: var(--t-sub); }
+.rp-lim > summary::-webkit-details-marker { display: none; }
+.rp-lim > summary b { font-weight: var(--fw-bold); color: var(--text); }
+.rp-lim > summary span { color: var(--text-3); font: var(--t-cap); }
+.rp-lim > summary::after { content: ""; width: 7px; height: 7px; border: solid var(--text-3); border-width: 0 2px 2px 0; transform: rotate(45deg) translateY(-2px); flex: none; }
+.rp-lim[open] > summary::after { transform: rotate(-135deg); }
+.rp-lim > summary:focus-visible { outline: none; box-shadow: var(--focus); border-radius: var(--r-sm); }
+.rp-lim .rp-notes { padding: var(--sp-3); border-radius: var(--r-sm); background: var(--surface-2); }
+@media (min-width: 768px) { .rp-kpi { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-3); } }
 .pr-better { --pc: #2F9E6A; } .pr-same { --pc: #A7B1BD; } .pr-worse { --pc: #E0613C; } .pr-unk { --pc: #D9DEE4; }
 .pair-l { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px var(--sp-4); margin: 10px 0; }
 .pair-l li { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto 3.2em; align-items: center; gap: 6px; min-height: 30px; font: var(--t-sub); }
@@ -828,12 +858,12 @@ button.pf:focus-visible { outline: none; box-shadow: var(--focus); }
 .pair-l .pp { color: var(--text-3); font: var(--t-cap); text-align: right; font-variant-numeric: tabular-nums; }
 .mchart { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 4px; height: 170px; }
 .mc { display: flex; flex-direction: column; min-width: 0; text-align: center; }
-.mt { font-size: 11px; color: var(--text-2); line-height: 1.5; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.mt { font-size: var(--fs-xs); color: var(--text-2); line-height: 1.5; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .mw { flex: 1; display: flex; align-items: flex-end; min-height: 0; border-bottom: 1px solid var(--line-strong); }
 .mb { width: 100%; display: flex; flex-direction: column; gap: 1px; border-radius: 3px 3px 0 0; overflow: hidden; }
 .mb i { display: block; background: var(--c); min-height: 1px; }
 .ml { font-size: var(--fs-xs); color: var(--text-2); height: 2.5em; line-height: 1.25; padding-top: 3px; }
-.ml small { display: block; font-size: .85em; color: var(--text-3); }
+.ml small { display: block; font-size: var(--fs-xs); color: var(--text-3); }
 .mlg { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: var(--sp-2); font: var(--t-cap); color: var(--text-2); }
 .mlg i { display: inline-block; width: 10px; height: 10px; background: var(--c); margin-right: 5px; border-radius: 2px; }
 #pm-body { position: relative; }
@@ -1149,8 +1179,13 @@ button.pf:focus-visible { outline: none; box-shadow: var(--focus); }
 @media (max-width: 419px) {
   /* 리포트: 전후 비교 범례는 한 줄에 하나 (‘판단 불가’가 두 줄로 꺾이지 않게) · 월별 막대 위 숫자는 조금 작게 (세 자리도 칸 안에) */
   .pair-l { grid-template-columns: minmax(0, 1fr); }
-  .mt { font-size: 10px; letter-spacing: -.03em; }
+  .mt { letter-spacing: -.05em; } /* 12px 그대로, 세 자리도 칸 안에: 막대 사이를 2px 로 */
+  .mchart { gap: 2px; }
 }
+/* 휴대폰 누르는 곳 44px: 지도·리포트 보기 전환, 목록 손잡이 (손잡이 막대는 위쪽 그대로) */
+#view-map .mv-mode button, #view-report .rp-seg button { min-height: var(--tap); }
+#view-map .mv-mode, #view-report .rp-seg { padding: 2px; }
+.sh-handle { height: var(--tap); align-items: flex-start; padding-top: 7px; }
 @media (max-width: 359px) {
   .mv-mode button { padding: 0 10px; font-size: var(--fs-md); }
   .fab { padding: 0 10px; }

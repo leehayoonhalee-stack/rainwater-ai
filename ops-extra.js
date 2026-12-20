@@ -86,8 +86,10 @@ export const DRILL_STEPS = {
 const esc = (s) => String(s == null ? '' : s).normalize('NFC').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 /**
  * r: { title, created, cycle, asOf, target, done, asg, wait, cars: [{ car, a, d, km?, min? }], top: [{ addr, dong, st }],
- *      capped: n, unknown: n, rain: '강수 요약 문구(실제 예보만)', notes: n, note }
+ *      capped: n, unknown: n, rain: '강수 요약 문구(실제 예보만)', notes: n, note,
+ *      fu?: { revisit, transfer, check, carried } (현장 결과 보류 · 이월 수) }
  */
+const fuText = (f) => `주차로 재방문 ${f.revisit}곳 · 파손 이관 ${f.transfer}곳 · 추가 확인 ${f.check}곳 · 이전 주기 이월 ${f.carried}곳`;
 export function reportText(r) {
   const pct = r.target ? Math.round((100 * r.done) / r.target) : 0;
   const L = [];
@@ -97,6 +99,7 @@ export function reportText(r) {
   L.push(`- 차량: ${r.cars.map((c) => `${c.car} 배정 ${c.a}·완료 ${c.d}`).join(' / ')}`);
   if (r.top.length) L.push(`- 완료 전 상 등급 우선 ${r.top.length}곳: ${r.top.map((t) => t.addr).join(', ')}`);
   L.push(`- 덮개(설치 목적 확인) 점검 전 ${r.capped}곳 · 판단 불가 ${r.unknown}곳 · 현장 메모 ${r.notes}곳`);
+  if (r.fu) L.push(`- 현장 결과 보류: ${fuText(r.fu)}`);
   L.push(`- 강수: ${r.rain}`);
   L.push(`※ ${r.note}`);
   return L.join('\n');
@@ -133,6 +136,7 @@ export function reportHTML(r) {
 <table><thead><tr><th class="c" style="width:10mm">순</th><th>주소</th><th style="width:30mm">동</th><th style="width:28mm">지금 상태</th></tr></thead><tbody>${topRows}</tbody></table>
 <h2>기타</h2>
 <p>덮개(설치 목적 확인) 점검 전 ${r.capped}곳 · 판단 불가(재촬영·현장 확인) ${r.unknown}곳 · 현장 메모 남긴 곳 ${r.notes}곳</p>
+${r.fu ? `<p>현장 결과 보류: ${esc(fuText(r.fu))}</p>` : ''}
 <p>강수: ${esc(r.rain)}</p>
 <p class="fine">${esc(r.note)}</p>
 </div></body></html>`;

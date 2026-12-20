@@ -68,29 +68,49 @@ export function mountAiReady() {
   const card = mk('section', 'card air'); card.id = 'ai-ready'; card.setAttribute('aria-labelledby', 'air-h');
   const top = mk('div', 'air-top');
   const tt = mk('div', 'air-t'); const h = mk('h2', '', 'AI 판정 파일'); h.id = 'air-h';
-  tt.append(h, mk('span', 'air-sz', `약 ${MB}MB · 처음 한 번 이 기기에 저장`));
+  const sz = mk('span', 'air-sz', `약 ${MB}MB · 처음 한 번 이 기기에 저장`);
+  tt.append(h, sz);
   const st = mk('span', 'air-st', AI_STATES.checking); st.setAttribute('role', 'status');
   top.append(tt, st);
   const bar = mk('div', 'bar air-bar'); bar.setAttribute('role', 'progressbar'); bar.setAttribute('aria-labelledby', 'air-h');
   bar.setAttribute('aria-valuemin', '0'); bar.setAttribute('aria-valuemax', '100'); bar.appendChild(mk('i')); bar.hidden = true;
   const note = mk('p', 'air-note', '');
   const btn = mk('button', 'btn btn-secondary btn-small air-get', 'AI 파일 미리 받기'); btn.type = 'button'; btn.hidden = true;
-  card.append(top, bar, note, btn);
+  // 모델 파일이 없을 때: 할 수 있는 일(예시 결과 보기)을 먼저, 파일 이름·크기는 ‘기술 정보’ 안으로
+  const exBtn = mk('button', 'btn btn-primary btn-small air-ex', '예시 결과 보기'); exBtn.type = 'button'; exBtn.hidden = true;
+  exBtn.addEventListener('click', () => document.dispatchEvent(new CustomEvent('dalbit:example-first')));
+  const btns = mk('div', 'air-btns'); btns.append(exBtn, btn);
+  const tech = mk('details', 'air-tech'); tech.hidden = true;
+  const techP = mk('p', '', '');
+  tech.append(mk('summary', '', '기술 정보'), techP);
+  card.append(top, bar, note, btns, tech);
   model.after(card);
+  const view = document.getElementById('view-judge');
+  const b64Names = ASSETS.filter((a) => a.b64).map((a) => a.url.split('/').pop());
 
   let probed = null, probing = null, action = null;
-  function show(state, text, act) {
+  function show(state, text, act, files) {
     card.dataset.state = state;
     st.textContent = AI_STATES[state] || state; st.className = 'air-st s-' + state;
     note.textContent = text || '';
     action = act ? act.fn : null;
     btn.hidden = !act; if (act) { btn.textContent = act.label; btn.disabled = false; }
+    // ‘다시 확인’ 중(checking · init · downloading)에는 missing 을 유지한다: 확인이 끝날 때까지 사진 고르기는 꺼진 채로, 순서도 그대로
+    const pending = view && view.dataset.ai === 'missing' && (state === 'checking' || state === 'init' || state === 'downloading');
+    const miss = state === 'missing' || pending;
+    h.textContent = miss ? 'AI 모델 준비 중' : 'AI 판정 파일';
+    sz.hidden = miss; exBtn.hidden = !miss; tech.hidden = !miss;
+    if (miss) techP.textContent = `올라와 있지 않은 파일: ${(files && files.length ? files : b64Names).join(', ')} · 전체 약 ${MB}MB`;
+    btns.hidden = btn.hidden && exBtn.hidden;
+    // 판정 화면 전체가 이 상태를 안다: 모델이 없으면 예시가 먼저, 사진 고르기는 뒤로·꺼짐 (judge-extra.css · app.js)
+    if (view && !pending && view.dataset.ai !== state) { view.dataset.ai = state; document.dispatchEvent(new CustomEvent('dalbit:ai-state', { detail: { state } })); }
   }
+  const MISS_NOTE = '이 버전에선 내 사진 판정 불가 · 저장된 예시 결과는 볼 수 있어요';
   const clickApp = (id) => () => { const b = $id(id); if (b) b.click(); };
   function paintProbe(p) {
     if (!p) return;
     if (p.state === 'downloaded') show('downloaded', '이 기기에 받아 두었습니다. 판정 화면을 열면 AI를 바로 준비합니다.', { label: 'AI 실행 준비', fn: clickApp('model-get') });
-    else if (p.state === 'missing') show('missing', `이 사이트에 AI 판정 파일이 올라와 있지 않습니다 (${p.missing.join(', ')}). 내 사진 판정은 할 수 없고, 예시 사진의 판정 결과는 볼 수 있습니다.`, { label: '다시 확인', fn: () => reprobe() });
+    else if (p.state === 'missing') show('missing', MISS_NOTE, { label: '다시 확인', fn: () => reprobe() }, p.missing);
     else if (p.state === 'offline') show('offline', '인터넷에 연결되면 받을 수 있습니다. 예시 사진의 판정 결과는 지금도 볼 수 있습니다.', { label: '다시 확인', fn: () => reprobe() });
     else if (p.state === 'quota') show('quota', `이 기기의 남은 저장 공간(약 ${Math.max(0, Math.round(p.free / 1048576))}MB)이 AI 파일(약 ${MB}MB)을 받기에 부족합니다. 공간을 비운 뒤 다시 확인해 주세요.`, { label: '다시 확인', fn: () => reprobe() });
     else if (p.state === 'dlfail') show('dlfail', `파일 서버가 응답하지 않습니다${p.code ? ` (${p.code})` : ''}. 잠시 뒤 다시 확인해 주세요.`, { label: '다시 확인', fn: () => reprobe() });
@@ -133,7 +153,7 @@ export function mountAiReady() {
     } else if (m.state === 'ready') show('ready', '이 기기에서 바로 판정할 수 있습니다. 인터넷 연결 없이도 됩니다.');
     else if (m.state === 'mock') show('mock', '주소에 ?mock 이 붙어 있어 모델 없이 가짜 결과를 냅니다. 화면 시험용입니다.');
     // 실제로 받다가 404 로 실패한 경우: ‘다시 확인’은 app.js 의 다시 시도(#model-retry)로 서버에 파일을 다시 요청한다
-    else if (m.state === 'missing') show('missing', '이 사이트에 AI 판정 파일이 올라와 있지 않습니다. 내 사진 판정은 할 수 없고, 예시 사진의 판정 결과는 볼 수 있습니다.', { label: '다시 확인', fn: clickApp('model-retry') });
+    else if (m.state === 'missing') show('missing', MISS_NOTE, { label: '다시 확인', fn: clickApp('model-retry') });
     else if (m.state === 'offline') show('offline', '인터넷 연결이 끊겨 받지 못했습니다. 연결되면 다시 시도해 주세요.', { label: '다시 시도', fn: clickApp('model-retry') });
     else if (m.state === 'dlfail') show('dlfail', `받는 중 문제가 생겼습니다. (${m.msg})`, { label: '다시 시도', fn: clickApp('model-retry') });
     else show('initfail', `파일은 받았지만 이 브라우저에서 AI를 시작하지 못했습니다. (${m.msg})`, { label: '다시 시도', fn: clickApp('model-retry') });
