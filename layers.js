@@ -1,12 +1,14 @@
-// 지도 겹쳐 보기: 추천 경로 · 청소차 평소 동선(예시) · 자주 막힌 곳 · 강수량
+// 지도 겹쳐 보기: 추천 경로 · 청소차 평소 동선(예시) · 신고 집중 지역 · 강수량
 // 지도(map.js RegionMap)의 rm-extra(SVG 선)와 rm-marks(HTML 표식)에 그린다. 선은 투영 좌표라 끌기·확대를 그대로 따라가고,
 // 표식은 지도가 움직일 때마다(onOverlays → place) 화면 자리를 다시 잡는다.
 // 켜고 끄기는 바깥(청소 지도의 모드·레이어 단추)에서 set(id, on) 으로 한다. 경로 목록은 바깥이 onRoute 로 받아 그린다.
-// 청소차 동선·추천 경로·자주 막힌 곳은 자료가 있는 성동구에서만 보인다. 다른 곳에서 켜면 성동구로 옮겨 간다.
-import { el } from './ui.js';
+// 청소차 동선·추천 경로·신고 집중 지역은 자료가 있는 성동구에서만 보인다. 다른 곳에서 켜면 성동구로 옮겨 간다.
+import { el, rainSafety } from './ui.js';
+import { RAIN_POLICY_NOTE } from './rain-policy.js';
 import { project, unproject, inFeature } from './map.js';
 import { ROUTE_SGG, SPEED_KMH, DEPOT, loadSweep, planRoute } from './routes.js';
 import { RAIN_LEVELS, classify, fetchRain, demoRain } from './rain.js';
+import { HOT_LABEL, MULTI_LABEL } from './hotspots.js';
 
 const SVGNS = 'http://www.w3.org/2000/svg';
 const svg = (tag, attrs = {}) => { const e = document.createElementNS(SVGNS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
@@ -24,7 +26,9 @@ const START_KEY = 'dalbit.routeStart';
  *  getStops(): 추천 경로에 넣을 지점 [{ lat, lng, rank(0 상 · 1 중), rec }] · onStop(rec): 순번 표식을 눌렀을 때
  *  onRoute(state): 경로 계산 상태가 바뀔 때 { busy, err, route, start }
  *  onPick(): 출발지 고르기가 끝났을 때 · demoRain: 처음부터 예시 비 · info: false 면 범례 칸 없음(홈 미리 보기)
- *  hotSpots(): 자주 막힌 곳 목록 (data.js 의 sd.hot)
+ *  hotSpots(): 신고 집중 지역 목록 (data.js 의 sd.hot)
+ *  declutter: true 면 경로 순번이 화면에서 겹칠 때 묶는다 ('sel' 이면 고른 순번과 출발 표식의 겹침만) (가까운 곳은 ‘6–9’·‘4곳’ 묶음 단추 → 누르면 방문 목록).
+ *             고른 순번과 그 직전·직후 순번은 묶지 않고 항상 보인다. 출발 표식도 순번과 겹치면 비켜 놓는다.
  */
 export function initLayers(o) {
   const { rmap } = o;
@@ -95,7 +99,7 @@ export function initLayers(o) {
   const emitRoute = () => { if (o.onRoute) o.onRoute({ busy: S.routeBusy, err: S.routeErr, route: S.route, start: startPt(), own: !!S.start }); };
 
   async function drawRoute() {
-    gRoute.replaceChildren(); clearMarks('route');
+    gRoute.replaceChildren(); clearMarks('route'); clearGroups();
     if (!on.route) { if (on.sweep && inSd() && S.sweep) { clearMarks('sweep'); depotMark('sweep'); } return; }
     if (!inSd()) return;
     clearMarks('sweep');
@@ -121,10 +125,11 @@ export function initLayers(o) {
       const s = o2.stop, it = s.items[0];
       const [x, y] = project(it.lng, it.lat);
       const b = el('button', `lym-stop c-${s.rank ? 'mid' : 'high'}` + (i === R.order.length - 1 ? ' last' : ''), String(i + 1)); b.type = 'button';
-      b.setAttribute('aria-label', `${i + 1}번째 방문: ${it.rec.addr || it.rec.dong || ''}, ${s.rank ? '중' : '상'}`);
+      b.setAttribute('aria-label', `${i + 1}번째 방문: ${(it.rec.addr || it.rec.dong || '').replace(/^성동구\s+/, '')}, ${s.rank ? '중' : '상'}`);
       b.dataset.id = it.rec.id;
       b.addEventListener('click', (e) => { e.stopPropagation(); o.onStop(it.rec); });
       addMark('route', b, x, y);
+      Object.assign(marks[marks.length - 1], { seq: i, rec: it.rec, rank: s.rank });
     });
     emitRoute(); // 순번 표시를 다 붙인 뒤에 알린다 (받는 쪽이 markStop 으로 고른 곳을 강조할 수 있게)
   }
@@ -137,7 +142,8 @@ export function initLayers(o) {
       const [x, y] = project(h.lng, h.lat);
       const b = el('button', 'lym-hot'); b.type = 'button';
       b.innerHTML = '<svg viewBox="0 0 24 22" aria-hidden="true"><path d="M12 1.5 23 20.5H1z"/><path class="ex" d="M12 8v6.2M12 16.8v.4"/></svg>';
-      b.setAttribute('aria-label', `반복 신고 지역: ${h.addrs[0] || h.dong}, 주변 50m 막힘 신고 ${h.n}건` + (h.avg != null ? `, 평균 약 ${Math.round(h.avg)}일마다` : ''));
+      b.setAttribute('aria-label', `${h.multiDay ? MULTI_LABEL : HOT_LABEL}: ${(h.addrs[0] || h.dong || '').replace(/^성동구\s+/, '')}, 막힘 관련 신고 ${h.n}건, 신고일 ${h.days || 1}일`);
+      b.classList.toggle('multi', !!h.multiDay);
       b.addEventListener('click', (e) => { e.stopPropagation(); openPop(i, b); });
       h.el = b;
       addMark('hot', b, x, y, -10, -12);
@@ -147,17 +153,18 @@ export function initLayers(o) {
     closePop();
     const h = S.hot && S.hot[i]; if (!h) return;
     const [x, y] = project(h.lng, h.lat);
-    const box = el('div', 'lym-pop'); box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', '반복 신고 지역');
-    const head = el('div', 'lp-h'); head.appendChild(el('b', '', '반복 신고 지역'));
+    const title = h.multiDay ? MULTI_LABEL : HOT_LABEL;
+    const box = el('div', 'lym-pop'); box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', title);
+    const head = el('div', 'lp-h'); head.appendChild(el('b', '', title));
     const x0 = el('button', 'kbtn lp-x', '닫기'); x0.type = 'button'; x0.addEventListener('click', () => { closePop(); opener && opener.focus(); });
     head.appendChild(x0); box.appendChild(head);
-    box.appendChild(el('p', 'lp-a', h.addrs.join(' · ') + (h.dong ? ` (${h.dong})` : '')));
+    box.appendChild(el('p', 'lp-a', h.addrs.map((a) => a.replace(/^성동구\s+/, '')).join(' · ') + (h.dong ? ` (${h.dong})` : '')));
     const dl = el('dl');
     const row2 = (k, v) => { dl.appendChild(el('dt', '', k)); dl.appendChild(el('dd', '', v)); };
-    row2('주변 50m 신고', `${h.n}건 (신고 당시 기준)`);
-    row2('기간', h.first === h.last ? `${dateText(h.first)} 하루` : `${dateText(h.first)} ~ ${dateText(h.last)}`);
-    if (h.avg != null) row2('간격', `약 ${h.avg < 1.5 ? 1 : Math.round(h.avg)}일마다`);
+    row2(HOT_LABEL, `막힘 관련 신고 ${h.n}건`);
+    row2('신고일', h.first === h.last ? `${dateText(h.first)} 하루 (같은 날 신고)` : `${h.days}일 · ${dateText(h.first)} ~ ${dateText(h.last)}`);
     box.appendChild(dl);
+    box.appendChild(el('p', 'lp-n', '서로 50m 안에 이어진 과거 막힘 신고를 한 묶음으로 센 수입니다.'));
     for (const t of ['wheel', 'pointerdown']) box.addEventListener(t, (e) => e.stopPropagation());
     box.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); closePop(); opener && opener.focus(); } });
     S.pop = addMark('pop', box, x, y, 0, 0);
@@ -167,7 +174,7 @@ export function initLayers(o) {
   }
   function closePop() { clearMarks('pop'); S.pop = null; }
   // capture: 목록 시트 등이 pointerdown 을 멈춰도(stopPropagation) 바깥 누르기로 닫히게
-  document.addEventListener('pointerdown', (e) => { if (S.pop && !S.pop.contains(e.target) && !(e.target.closest && e.target.closest('.lym-hot'))) closePop(); }, { capture: true });
+  document.addEventListener('pointerdown', (e) => { if (S.pop && !S.pop.contains(e.target) && !(e.target.closest && e.target.closest('.lym-hot, .lym-grp'))) closePop(); }, { capture: true });
 
   async function drawRain() {
     gRain.replaceChildren(); clearMarks('rain'); demoTag.hidden = true;
@@ -243,7 +250,7 @@ export function initLayers(o) {
     update('route');
   }
 
-  // ── 범례 칸: 평소 동선 · 자주 막힌 곳 · 강수량 ──
+  // ── 범례 칸: 평소 동선 · 신고 집중 지역 · 강수량 ──
   function renderInfo() {
     const ids = ['sweep', 'hot', 'rain'].filter((id) => on[id]);
     info.hidden = !ids.length;
@@ -268,8 +275,8 @@ export function initLayers(o) {
     }
     if (on.sweep && inSd()) sweepInfo(sec('ly-sweep', '청소차 평소 동선', '예시'));
     if (on.hot && inSd()) {
-      const s = sec('ly-hot', '반복 신고 지역', `${S.hot.length}곳`);
-      s.appendChild(el('p', 'lyn', '50m 안 막힘 신고 2건 이상'));
+      const s = sec('ly-hot', HOT_LABEL, `${S.hot.length}곳 · ${MULTI_LABEL} ${S.hot.filter((h) => h.multiDay).length}곳`);
+      s.appendChild(el('p', 'lyn', '50m 안 막힘 신고 2건 이상 (과거 신고)'));
     }
     if (on.rain) rainInfo(sec('ly-rain', '강수량', S.demo ? '예시' : '지난 1시간'));
   }
@@ -302,6 +309,8 @@ export function initLayers(o) {
       }
       s.appendChild(p);
     }
+    // 강수량 지도를 켜면 비 올 때 안전 수칙 (홈 미리 보기 지도에는 범례 칸이 없다)
+    if (!S.rainBusy) s.appendChild(rainSafety(S.demo ? '예시 비 화면입니다 · 실제 예보 아님' : RAIN_POLICY_NOTE, { compact: true }));
     const ul = el('ul', 'lyleg rain');
     for (const lv of RAIN_LEVELS) {
       const li = el('li', `r-${lv.tag === '위험' ? 'danger' : (lv.tag === '주의' ? 'warn' : lv.id)}`); li.appendChild(el('i'));
@@ -316,6 +325,7 @@ export function initLayers(o) {
     if (!rmap.vb || !rmap.size[0]) return;
     const [W, H] = rmap.size;
     const showSd = inSd();
+    if (!showSd || !on.route) clearGroups();
     for (const m of marks) {
       if (m.layer === 'pop' || m.layer === 'rain') continue;
       if (!showSd) { m.el.hidden = true; continue; }
@@ -324,6 +334,7 @@ export function initLayers(o) {
       m.el.hidden = out;
       if (!out) m.el.style.transform = `translate(${(px + m.dx).toFixed(1)}px, ${(py + m.dy).toFixed(1)}px)`;
     }
+    if (o.declutter && showSd) declutter(W, H);
     // 강수량 표: 서로 겹치면 중요한 것(위험 → 주의 → 많은 비)만 남긴다
     const placed = [];
     for (const m of marks.filter((x) => x.layer === 'rain').sort((a, b) => b.pri - a.pri)) {
@@ -354,6 +365,112 @@ export function initLayers(o) {
     }
   }
 
+  // ── 경로 순번 겹침 정리 (declutter) ──
+  // 화면 좌표로: ① 고른 순번·직전·직후(우선)를 먼저 놓고 서로 겹치면 비켜 놓는다 ② 나머지는 순서대로 가까운 것끼리 묶는다
+  // ③ 한 곳만 남은 묶음은 그대로(우선 표식과 겹치면 비켜 놓음), 두 곳 이상은 묶음 단추(연속 번호면 ‘6–9’, 아니면 ‘4곳’)
+  const grpPool = [];
+  const R0 = 14, R1 = 17, GAP = 3; // 순번 원 반지름 (보통 28px · 고른 것 34px)
+  function nudge(p, fixed) {
+    for (let k = 0; k < 6; k++) {
+      let moved = false;
+      for (const f of fixed) {
+        const dx = p.px - f.px, dy = p.py - f.py, d = Math.hypot(dx, dy), need = p.r + f.r + GAP;
+        if (d >= need) continue;
+        const ux = d > 0.01 ? dx / d : 0.7071, uy = d > 0.01 ? dy / d : -0.7071;
+        p.px = f.px + ux * need; p.py = f.py + uy * need; moved = true;
+      }
+      if (!moved) break;
+    }
+  }
+  function declutter(W, H) {
+    // declutter: 'sel' (홈 미리 보기) — 고른 순번 하나만 보이므로 출발 표식과의 겹침만 정리한다
+    const ms = marks.filter((m) => m.layer === 'route' && m.seq != null && (o.declutter !== 'sel' || m.el.classList.contains('on')));
+    const depot = marks.find((m) => m.layer === 'route' && m.seq == null);
+    const on = ms.find((m) => m.el.classList.contains('on'));
+    const vis = [];
+    for (const m of ms) {
+      const [px, py] = rmap.toPx(m.x, m.y);
+      m.px = px; m.py = py; m.r = m === on ? R1 : R0;
+      m.out = px < -20 || py < -20 || px > W + 20 || py > H + 20;
+      if (!m.out) vis.push(m);
+    }
+    const isPri = (m) => !!on && (m === on || Math.abs(m.seq - on.seq) === 1);
+    const pri = vis.filter(isPri).sort((a, b) => (b === on) - (a === on) || a.seq - b.seq);
+    const fixed = [];
+    for (const m of pri) { nudge(m, fixed); fixed.push(m); }
+    const groups = [];
+    for (const m of vis.filter((x) => !isPri(x)).sort((a, b) => a.seq - b.seq)) {
+      const g = groups.find((q) => Math.hypot(q.px - m.px, q.py - m.py) < R0 * 2 + GAP);
+      if (g) g.m.push(m); else groups.push({ px: m.px, py: m.py, r: R0, m: [m] });
+    }
+    let gi = 0;
+    for (const m of ms) m.el.hidden = m.out;
+    for (const g of groups) {
+      if (g.m.length === 1) {
+        const m = g.m[0]; nudge(m, fixed); fixed.push(m);
+        continue;
+      }
+      for (const m of g.m) m.el.hidden = true;
+      const seqs = g.m.map((m) => m.seq).sort((a, b) => a - b);
+      const run = seqs[seqs.length - 1] - seqs[0] === seqs.length - 1;
+      const label = run ? `${seqs[0] + 1}–${seqs[seqs.length - 1] + 1}` : `${seqs.length}곳`;
+      g.r = 16; nudge(g, fixed); fixed.push(g);
+      let b = grpPool[gi];
+      if (!b) {
+        b = el('button', 'lym-grp'); b.type = 'button';
+        b.addEventListener('click', (e) => { e.stopPropagation(); openGroup(b); });
+        rmap.marks.appendChild(b); grpPool.push(b);
+      }
+      gi++;
+      b.hidden = false; b.members = g.m.map((m) => ({ seq: m.seq, rec: m.rec, rank: m.rank }));
+      b.textContent = label;
+      b.classList.toggle('hi', g.m.some((m) => !m.rank));
+      b.setAttribute('aria-label', `가까운 방문지 ${seqs.length}곳 (${seqs.map((q) => q + 1).join('·')}번째). 누르면 목록`);
+      b.style.transform = `translate(${g.px.toFixed(1)}px, ${g.py.toFixed(1)}px)`;
+    }
+    for (; gi < grpPool.length; gi++) grpPool[gi].hidden = true;
+    for (const m of ms) if (!m.out && !m.el.hidden) m.el.style.transform = `translate(${m.px.toFixed(1)}px, ${m.py.toFixed(1)}px)`;
+    // 출발 표식: 순번과 겹치면 위로 비켜 놓는다
+    if (depot && !depot.el.hidden) {
+      const [px, py] = rmap.toPx(depot.x, depot.y);
+      const dw = (depot.w = depot.w || depot.el.offsetWidth || 40) / 2 + 2, dh = 13;
+      let y = py;
+      for (let k = 0; k < 4; k++) {
+        const hit = fixed.find((f) => Math.abs(f.px - px) < f.r + dw && Math.abs(f.py - y) < f.r + dh);
+        if (!hit) break;
+        y = hit.py - hit.r - dh - 1;
+      }
+      depot.el.style.transform = `translate(${px.toFixed(1)}px, ${y.toFixed(1)}px)`;
+    }
+  }
+  function clearGroups() { for (const b of grpPool) b.hidden = true; }
+  function openGroup(b) {
+    closePop();
+    const box = el('div', 'lym-pop lym-gpop'); box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', '가까운 방문지');
+    const head = el('div', 'lp-h'); head.appendChild(el('b', '', `가까운 방문지 ${b.members.length}곳`));
+    const x0 = el('button', 'kbtn lp-x', '닫기'); x0.type = 'button'; x0.addEventListener('click', () => { closePop(); b.focus(); });
+    head.appendChild(x0); box.appendChild(head);
+    const ul = el('ul', 'lp-list');
+    for (const m of b.members.slice().sort((a, c) => a.seq - c.seq)) {
+      const li = el('li');
+      const it = el('button', 'lp-it'); it.type = 'button';
+      it.appendChild(el('span', `lym-n c-${m.rank ? 'mid' : 'high'}`, String(m.seq + 1)));
+      it.appendChild(el('span', 'lp-ad', (m.rec.addr || m.rec.dong || '').replace(/^성동구\s+/, '')));
+      it.setAttribute('aria-label', `${m.seq + 1}번째 방문: ${(m.rec.addr || '').replace(/^성동구\s+/, '')}, ${m.rank ? '중' : '상'}. 자세히 보기`);
+      it.addEventListener('click', (e) => { e.stopPropagation(); closePop(); o.onStop(m.rec); });
+      li.appendChild(it); ul.appendChild(li);
+    }
+    box.appendChild(ul);
+    for (const t of ['wheel', 'pointerdown']) box.addEventListener(t, (e) => e.stopPropagation());
+    box.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); closePop(); b.focus(); } });
+    const tr = /translate\(([-\d.]+)px, ([-\d.]+)px\)/.exec(b.style.transform || '');
+    const [ux, uy] = tr ? rmap.fromClient(rmap.stage.getBoundingClientRect().left + +tr[1], rmap.stage.getBoundingClientRect().top + +tr[2]) : [0, 0];
+    S.pop = addMark('pop', box, ux, uy, 0, 0);
+    rmap.stage.appendChild(box);
+    place();
+    const f = box.querySelector('.lp-it'); (f || x0).focus({ preventScroll: true });
+  }
+
   return {
     place, set,
     isOn: (id) => !!on[id],
@@ -364,7 +481,7 @@ export function initLayers(o) {
     setPicking, picking: () => S.picking, resetStart, start: startPt, ownStart: () => !!S.start,
     routeState: () => ({ busy: S.routeBusy, err: S.routeErr, route: S.route, start: startPt(), own: !!S.start }),
     /** 순번 표식 강조 (고른 장소) */
-    markStop(id) { for (const m of marks) if (m.layer === 'route') m.el.classList.toggle('on', m.el.dataset.id === id); },
+    markStop(id) { for (const m of marks) if (m.layer === 'route') m.el.classList.toggle('on', m.el.dataset.id === id); if (o.declutter) place(); },
     /** 지도를 옮긴 뒤: 강수량은 새 지역으로 다시 묻고, 성동구 밖이면 성동구 전용 그림을 숨긴다 */
     onNavigate() { updateAll(); },
     /** 경로에 넣을 지점이 바뀌었을 때 */

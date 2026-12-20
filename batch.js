@@ -5,6 +5,7 @@ import { addItem, updateItem, persistent } from './db.js';
 import { readGps } from './exif.js';
 import { el, GRADES, ORDER, chip, renderBusy, renderResult } from './ui.js';
 import { PhotoConfirm, makeLoc, placeText } from './locconfirm.js';
+import './correction.js'; // 판정 수정 · 신고 문구 (renderResult 훅)
 
 const PRESHRINK_LONG = 2048;
 const SHOWABLE = /^image\/(jpeg|png|webp|gif|avif|bmp)$/i;
@@ -26,7 +27,7 @@ export function recordOf(r, thumb, extra = {}) {
   return {
     ts: Date.now(), grade: r.grade, gradeKey: r.gradeKey, probs: r.probs, prob: r.prob, confidence: r.confidence,
     reasons: r.reasons, gated: r.gated, risk: r.risk, detConf: r.detConf, bbox: r.bbox, present: r.present,
-    bright: r.bright, sharp: r.sharp, ms: r.ms != null ? Math.round(r.ms) : undefined, thumb, ...extra,
+    bright: r.bright, sharp: r.sharp, boxPx: r.boxPx != null ? Math.round(r.boxPx) : undefined, ms: r.ms != null ? Math.round(r.ms) : undefined, thumb, ...extra,
   };
 }
 
@@ -151,7 +152,10 @@ export function createBatch(host, { getEngine, mock = false, onSaved = () => {},
     dh.textContent = items.length > 1 ? `${it.i + 1}번째 사진` : '판정 결과';
     dmeta.textContent = it.rec && it.rec.ms != null ? `${(it.rec.ms / 1000).toFixed(1)}초` : '';
     const photo = it.showUrl || it.thumb;
-    if (it.state === 'done') renderResult(dbody, it.rec, { photo, footer: true, saved: it.saved });
+    if (it.state === 'done') {
+      // onFix: 판정을 고치거나 되돌리면 칸·등급 요약·결과를 다시 그린다 (correction.js)
+      renderResult(dbody, it.rec, { photo, footer: true, saved: it.saved, onFix: () => { updateTile(it); renderStatus(); if (sel === it) showDetail(); onSaved(); } });
+    }
     else if (it.state === 'fail') { dbody.replaceChildren(el('div', 'alert', it.err || '이 사진을 열 수 없습니다.')); }
     else if (it.state === 'cancel') { dbody.replaceChildren(el('p', 'note', '판정하지 않은 사진입니다.')); }
     else {
@@ -164,7 +168,7 @@ export function createBatch(host, { getEngine, mock = false, onSaved = () => {},
   async function decided(it, loc) {
     it.decided = true; it.loc = loc;
     let st = 'fail'; // 판정 기록 자체를 저장하지 못했으면(id 없음) 위치도 저장되지 않는다
-    if (it.id != null) { try { await updateItem(it.id, { loc: loc || null }); st = (await persistent()) ? 'ok' : 'mem'; onSaved(); } catch { st = 'fail'; } }
+    if (it.id != null) { try { if (await updateItem(it.id, { loc: loc || null })) { if (it.rec) it.rec.loc = loc || null; st = (await persistent()) ? 'ok' : 'mem'; onSaved(); } } catch { st = 'fail'; } }
     it.saveState = st;
     updateTile(it); renderExtra();
     return st;
@@ -236,7 +240,8 @@ export function createBatch(host, { getEngine, mock = false, onSaved = () => {},
       it.waitEngine = false;
       const msg = String((e && e.message) || e);
       it.state = 'fail';
-      it.err = /memory|allocation|Out of/i.test(msg) ? '사진이 너무 커서 이 기기에서 처리하지 못했습니다.' : `판정하지 못했습니다. (${msg})`;
+      it.err = /memory|allocation|Out of/i.test(msg) ? '사진이 너무 커서 이 기기에서 처리하지 못했습니다.'
+        : (/404|파일 없음/.test(msg) ? '이 사이트에 AI 판정 파일이 없어 판정할 수 없습니다. 예시 사진의 판정 결과는 볼 수 있습니다.' : `판정하지 못했습니다. (${msg})`);
     } finally {
       try { if (prep && prep.src && prep.src.close) prep.src.close(); } catch { /* 이미 넘겨준 사진 */ }
     }

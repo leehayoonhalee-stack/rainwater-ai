@@ -245,7 +245,9 @@ export class RegionMap {
     this.hint = el('div', 'rm-hint');
     this.msg = el('div', 'rm-msg'); this.msg.hidden = true;
     this.legend = el('div', 'rm-legend'); this.legend.hidden = true; this.legend.setAttribute('aria-hidden', 'true');
-    this.stage.append(this.svg, this.labels, this.marks, this.pinEl, this.tip, this.hint, this.legend, this.msg);
+    // 묶음 점(opts.cluster)의 개수 글자: 점 그림 위, 표식 아래. 누르기는 지도(svg)가 받는다
+    this.cluLayer = el('div', 'rm-clu'); this.cluLayer.setAttribute('aria-hidden', 'true'); this.clusters = [];
+    this.stage.append(this.svg, this.labels, this.cluLayer, this.marks, this.pinEl, this.tip, this.hint, this.legend, this.msg);
     root.append(bar, this.stage);
 
     // 끌어서 옮기기(마우스·한 손가락), 두 손가락 벌리기·휠로 확대. 6px 넘게 움직이면 누르기로 치지 않는다
@@ -434,7 +436,7 @@ export class RegionMap {
     const { level, sido, s, g, d } = this.st;
     if (level === 2 && this.focusBox) return this.fit(this.focusBox, 0.1); // 미리 보기: 시·군·구 전체 대신 이 범위(예: 경로)에 맞춘다
     if (level === 0) return this.fit(sido.bbox, 0.03);
-    if (level === 1) return this.fit(s.bbox, 0.06);
+    if (level === 1) return this.fit(this.st.sgg && this.st.sgg.bbox && this.o.base ? this.st.sgg.bbox : s.bbox, 0.06); // base 모드: 시·도 모양을 받지 않으므로 그 안 시·군·구 전체 범위
     if (level === 2) return this.fit(g.bbox, 0.06);
     // 동: 고른 동이 지도 칸을 거의 채우게 확대한다 (가장자리에 이웃 동이 조금 보이게 여백 9%).
     // 아주 작은 동은 너무 크게 확대되지 않게 한 변을 최소 약 600m 로 둔다 (투영 1단위 ≈ 1.11km)
@@ -443,22 +445,24 @@ export class RegionMap {
     const cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2;
     return this.fit([cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2], 0.09);
   }
-  /** 지도 위에 겹친 칸(위쪽 단추 줄·아래 목록)을 뺀, 실제로 보이는 세로 범위 (px) */
+  /** 지도 위에 겹친 칸(위쪽 단추 줄·아래 목록·옆의 카메라 창)을 뺀, 실제로 보이는 범위 (px): 세로 t·hv, 가로 l·wv */
   inset() {
-    const H = this.size[1], o = (this.o.inset && this.o.inset()) || {};
-    const t = Math.max(0, o.top || 0), b = Math.max(0, o.bottom || 0);
-    return H - t - b < 80 ? { t: 0, hv: H } : { t, hv: H - t - b };
+    const [W, H] = this.size, o = (this.o.inset && this.o.inset()) || {};
+    const t = Math.max(0, o.top || 0), b = Math.max(0, o.bottom || 0), l = Math.max(0, o.left || 0), r = Math.max(0, o.right || 0);
+    const v = H - t - b < 80 ? { t: 0, hv: H } : { t, hv: H - t - b };
+    const h = W - l - r < 160 ? { l: 0, wv: W } : { l, wv: W - l - r };
+    return { ...v, ...h };
   }
   fit(bb, pad) {
     const [W, H] = this.size;
     let w = (bb[2] - bb[0]) * (1 + 2 * pad), h = (bb[3] - bb[1]) * (1 + 2 * pad);
-    const { t, hv } = this.inset();
-    const A = W && hv ? W / hv : 1.2;
+    const { t, hv, l, wv } = this.inset();
+    const A = wv && hv ? wv / hv : 1.2;
     if (w / h > A) h = w / A; else w = h * A;
     const cx = (bb[0] + bb[2]) / 2, cy = (bb[1] + bb[3]) / 2;
     if (!W || !H) return [cx - w / 2, cy - h / 2, w, h];
-    const k = W / w; // 화면 px / 투영 단위. 보이는 범위의 가운데에 놓는다
-    return [cx - w / 2, cy - (t + hv / 2) / k, w, H / k];
+    const k = wv / w; // 화면 px / 투영 단위. 보이는 범위의 가운데에 놓는다
+    return [cx - (l + wv / 2) / k, cy - (t + hv / 2) / k, W / k, H / k];
   }
   /** 시·군·구 화면에서 맞출 범위를 바꾼다 (null 이면 시·군·구 전체) */
   setFocus(bb) {
@@ -469,9 +473,9 @@ export class RegionMap {
   /** 지금 확대 정도 그대로, 투영 좌표 (x, y) 를 보이는 범위의 가운데로 옮긴다 */
   centerOn(x, y, dur = 280) {
     if (!this.vb || !this.size[0]) return;
-    const [W, H] = this.size, { t, hv } = this.inset();
+    const [W, H] = this.size, { t, hv, l, wv } = this.inset();
     const k = Math.min(W / this.vb[2], H / this.vb[3]);
-    this.animateTo([x - W / k / 2, y - (t + hv / 2) / k, W / k, H / k], false, dur);
+    this.animateTo([x - (l + wv / 2) / k, y - (t + hv / 2) / k, W / k, H / k], false, dur);
   }
   /** 확대 정도는 그대로 두고 화면을 dy px 만큼 옮긴다 (양수: 지도 내용이 위로). 바닥 시트가 올라오고 내려갈 때 쓴다 */
   panBy(dx, dy, dur = 260) {
@@ -631,15 +635,43 @@ export class RegionMap {
     if (this.sel && !points.includes(this.sel)) this.selectPoint(null);
     this.renderDots();
   }
-  /** 화면에서 겹치는 점(같은 자리이거나 점 크기보다 가까운 곳)은 묶음 가운데를 둘러 고리 모양으로 벌려 놓는다 */
+  /** 화면에서 겹치는 점(같은 자리이거나 점 크기보다 가까운 곳)은 묶음 가운데를 둘러 고리 모양으로 벌려 놓는다.
+   *  opts.cluster 면 화면에서 26px 보다 가까운 점들을 32px 묶음 원(개수 표시)으로 바꾼다. 고른 점은 묶지 않는다 */
   layoutDots() {
     const k = this.vb && this.size[0] ? this.toPx(0, 0)[2] : 1;
     const dot = [5, 6, 14, 22][this.level] || 8; // 점 지름(px) — styles.css 의 --dot 와 같게
-    const near = (dot + 4) / k; // 이보다 가까우면 겹친다
     const rank = { high: 4, mid: 3, capped: 2, low: 1, unknown: 0 };
     const list = this.points.slice().sort((a, b) => (rank[b.key] || 0) - (rank[a.key] || 0));
+    this.clusters = [];
+    if (this.o.cluster && this.st && this.st.level >= 2) {
+      const near = 26 / k;
+      for (const p of list) {
+        p.clu = null;
+        if (p === this.sel) { p.dx = p.x; p.dy = p.y; continue; }
+        let g = null;
+        for (const q of this.clusters) { if (Math.hypot(q.ax - p.x, q.ay - p.y) < near) { g = q; break; } }
+        if (!g) this.clusters.push((g = { ax: p.x, ay: p.y, m: [] }));
+        g.m.push(p);
+      }
+      this.clusters = this.clusters.filter((g) => {
+        if (g.m.length === 1) { const p = g.m[0]; p.dx = p.x; p.dy = p.y; return false; }
+        g.cx = g.m.reduce((t, x) => t + x.x, 0) / g.m.length; g.cy = g.m.reduce((t, x) => t + x.y, 0) / g.m.length;
+        g.key = g.m[0].key; // 가장 막힌 등급의 색
+        // 고른 점(24px)과 묶음 원(32px)이 겹치면 묶음 원을 고른 점 반대쪽으로 비켜 놓는다 (고른 점이 이긴다)
+        const s = this.sel;
+        if (s && s.x != null) {
+          const ddx = g.cx - s.x, ddy = g.cy - s.y, d = Math.hypot(ddx, ddy), min = 36 / k;
+          if (d < min) { const ux = d > 1e-9 ? ddx / d : 0, uy = d > 1e-9 ? ddy / d : -1; g.cx = s.x + ux * min; g.cy = s.y + uy * min; }
+        }
+        for (const p of g.m) { p.clu = g; p.dx = g.cx; p.dy = g.cy; }
+        return true;
+      });
+      return;
+    }
+    const near = (dot + 4) / k; // 이보다 가까우면 겹친다
     const groups = [];
     for (const p of list) {
+      p.clu = null;
       let g = null;
       for (const q of groups) { if (Math.hypot(q.cx - p.x, q.cy - p.y) < near) { g = q; break; } }
       if (!g) groups.push((g = { cx: p.x, cy: p.y, m: [] }));
@@ -652,6 +684,27 @@ export class RegionMap {
       const r = Math.max(dot * 0.62, (dot + 3) / (2 * Math.sin(Math.PI / n))) / k; // 이웃 점이 닿지 않는 반지름
       g.m.forEach((p, i) => { const a = -Math.PI / 2 + (2 * Math.PI * i) / n; p.dx = g.cx + Math.cos(a) * r; p.dy = g.cy + Math.sin(a) * r; });
     }
+  }
+  /** 묶음 원을 누르면: 그 묶음 범위로 확대한다 (한 변 약 250m 까지). 더 확대해도 벌어지지 않으면 opts.onCluster(목록), 없으면 가장 막힌 곳을 고른다 */
+  openCluster(g) {
+    if (!g || !this.vb) return;
+    const xs = g.m.map((p) => p.x), ys = g.m.map((p) => p.y);
+    let bb = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+    const MIN = 0.22; // 투영 1단위 ≈ 1.1km → 약 250m
+    const [W, H] = this.size, k = Math.min(W / this.vb[2], H / this.vb[3]);
+    const spread = Math.max(bb[2] - bb[0], bb[3] - bb[1]) * k; // 지금 화면에서 묶음이 퍼진 정도(px)
+    const zoomable = Math.min(this.vb[2], this.vb[3] * (W / H)) > MIN * 1.15 && spread * (this.vb[2] / MIN) > 26;
+    if (!zoomable) { if (this.o.onCluster) this.o.onCluster(g.m.slice()); else this.selectPoint(g.m[0], true, 'click'); return; }
+    const cx = (bb[0] + bb[2]) / 2, cy = (bb[1] + bb[3]) / 2, w = Math.max(bb[2] - bb[0], MIN / 2), h = Math.max(bb[3] - bb[1], MIN / 2);
+    bb = [cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2];
+    this.animateTo(this.fit(bb, 0.6), false);
+  }
+  nearestCluster(cx, cy, radiusPx) {
+    if (!this.clusters.length || !this.vb) return null;
+    const [x, y] = this.fromClient(cx, cy), k = this.toPx(0, 0)[2], r = radiusPx / k;
+    let best = null, bd = r * r;
+    for (const g of this.clusters) { const d2 = (g.cx - x) ** 2 + (g.cy - y) ** 2; if (d2 < bd) { bd = d2; best = g; } }
+    return best;
   }
   /** 목록에서 마우스를 올리거나 초점이 간 장소를 지도에서 살짝 밝힌다 */
   highlight(p) {
@@ -666,6 +719,7 @@ export class RegionMap {
     this.layoutDots();
     const by = {}; let all = '', core = '';
     for (const p of this.points) {
+      if (p.clu) continue;
       const s = `M${r3(p.dx)} ${r3(p.dy)}h.0001`;
       (by[p.key] || (by[p.key] = [])).push(s); all += s;
       if (p.mine) core += s; // 내 사진: 가운데에 흰 점
@@ -676,6 +730,15 @@ export class RegionMap {
       for (const k of DOT_ORDER) if (by[k]) this.gDots.appendChild(svg('path', { class: 'dot c-' + k, d: by[k].join('') }));
       if (core) this.gDots.appendChild(svg('path', { class: 'core', d: core }));
     }
+    // 묶음 원 (32px) + 개수
+    this.cluLayer.replaceChildren();
+    for (const g of this.clusters) {
+      const s = `M${r3(g.cx)} ${r3(g.cy)}h.0001`;
+      this.gDots.append(svg('path', { class: 'clu-halo', d: s }), svg('path', { class: 'clu c-' + g.key, d: s }));
+      g.el = el('span', 'rm-cn c-' + g.key, String(g.m.length));
+      this.cluLayer.appendChild(g.el);
+    }
+    this.placeClusters();
     this.drawSel();
   }
   nearestPoint(cx, cy, radiusPx) {
@@ -685,14 +748,16 @@ export class RegionMap {
     let best = null, bd = r * r;
     const rank = { high: 4, mid: 3, capped: 2, low: 1, unknown: 0 };
     for (const p of this.points) {
+      if (p.clu) continue; // 묶음 원 안의 점은 묶음을 눌러 확대한 뒤 고른다
       const dx = p.dx - x, dy = p.dy - y, d2 = dx * dx + dy * dy;
       if (d2 < bd || (best && d2 === bd && rank[p.key] > rank[best.key])) { bd = d2; best = p; }
     }
     return best;
   }
   selectPoint(p, emit = true, how = '') {
+    const was = this.sel;
     this.sel = p || null;
-    this.drawSel();
+    if (this.o.cluster && was !== this.sel && this.points.length) this.renderDots(); else this.drawSel(); // 고른 점은 묶음에서 뺀다
     this.placeOverlays();
     if (emit && this.o.onPoint) this.o.onPoint(this.sel, how);
   }
@@ -710,9 +775,14 @@ export class RegionMap {
     this.tip.hidden = false; this.tipFor = p;
     this.placeOverlays();
   }
+  placeClusters() {
+    if (!this.vb || !this.size[0]) return;
+    for (const g of this.clusters) { if (!g.el) continue; const [px, py] = this.toPx(g.cx, g.cy); g.el.style.transform = `translate(${px.toFixed(1)}px, ${py.toFixed(1)}px)`; }
+  }
   placeOverlays() {
     if (!this.vb || !this.size[0]) return;
     const [W] = this.size;
+    this.placeClusters();
     if (this.pin) {
       const [px, py] = this.toPx(this.pin[0], this.pin[1]);
       this.pinEl.style.transform = `translate(${px}px, ${py}px)`;
@@ -847,7 +917,8 @@ export class RegionMap {
   // ── 누르기 ──
   onHover(e) {
     if (this.moving) return;
-    const p = this.st && this.st.level >= 2 ? this.nearestPoint(e.clientX, e.clientY, 12) : null;
+    const p = this.st && this.st.level >= 2 ? (this.nearestCluster(e.clientX, e.clientY, 16) ? { clu: true } : this.nearestPoint(e.clientX, e.clientY, 12)) : null;
+    if (p && p.clu === true) { this.svg.style.cursor = 'zoom-in'; this.hov.removeAttribute('d'); return; }
     if (p) { this.svg.style.cursor = 'pointer'; this.hov.removeAttribute('d'); if (!this.sel) this.showTip(p); return; }
     this.svg.style.cursor = '';
     if (!this.sel) this.tip.hidden = true;
@@ -861,6 +932,8 @@ export class RegionMap {
     const pickHere = this.o.mode === 'pick' && this.st.level === 3;
     // 전국·시도 화면에서는 점이 몰려 있어 누르면 확대가 먼저다. 점 고르기는 시·군·구부터
     if (!pickHere && this.points.length && this.st.level >= 2) {
+      const g = this.nearestCluster(e.clientX, e.clientY, touch ? 22 : 16);
+      if (g) { this.openCluster(g); return; }
       const p = this.nearestPoint(e.clientX, e.clientY, touch ? 22 : 12); // 손가락은 44px 안을 누르면 된다
       if (p) { this.selectPoint(p, true, 'click'); return; } // 같은 점을 다시 눌러도 그 점의 사진을 다시 연다
     }

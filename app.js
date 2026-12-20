@@ -14,11 +14,11 @@ import { TOTAL_BYTES, assetsCachedLight } from './assets.js';
 const desktop = window.matchMedia('(min-width: 1024px)');
 
 // ───────────── 탭 전환 ─────────────
-// 주소: #home(#qr) · #map(#dash) · #map-route · #map-rain · #map-hot · #camera · #judge · #mine · #report · #report-ai(#about)
+// 주소: #home(#qr) · #map · #map-route · #map-rain · #map-hot · #camera · #judge · #mine · #report · #report-ai(#about)
 const TABS = ['home', 'map', 'judge', 'report'];
 function parse(h) {
   if (h === '' || h === 'home' || h === 'qr') return ['home', ''];
-  if (h === 'dash' || h === 'map') return ['map', ''];
+  if (h === 'map') return ['map', ''];
   if (h === 'camera') return ['map', 'camera'];
   if (h.startsWith('map-')) return ['map', h.slice(4)];
   if (h === 'mine') return ['judge', 'mine'];
@@ -28,7 +28,10 @@ function parse(h) {
   return ['home', ''];
 }
 let lastTab = '';
+// 예상 대시보드는 따로 된 쪽(dashboard.html)이다. 예전 주소(#dash · #dashboard · #live)로 오면 그쪽으로 보낸다
+const DASH = new Set(['dash', 'dashboard', 'live']);
 function route() {
+  if (DASH.has(location.hash.slice(1))) { location.replace('./dashboard.html'); return; }
   const [tab, sub] = parse(location.hash.slice(1));
   closePhoto(); // 뒤로 가기 등으로 화면이 바뀌면 사진 크게 보기를 닫는다 (바깥 inert 도 풀린다)
   for (const t of TABS) {
@@ -149,8 +152,10 @@ function mockEngine() {
     const probs = Object.fromEntries(ORDER.map((k) => [k, raw[k] / sum]));
     const gated = key === 'unknown';
     const score = { high: 85, mid: 60, capped: 70, low: 25, unknown: 30 }[key];
+    // 판단 불가는 실제 게이트처럼 화질 값 하나를 기준 밖으로 둔다 (재촬영 처방 화면 시험용)
+    const q = gated ? [{ detConf: 0.2, sharp: 180, bright: 120 }, { detConf: 0.8, boxPx: 30, sharp: 180, bright: 120 }, { detConf: 0.7, sharp: 180, bright: 32 }, { detConf: 0.7, sharp: 60, bright: 120 }][Math.floor(Math.random() * 4)] : { detConf: 0.91, sharp: 180, bright: 120 };
     return {
-      present: !gated, bbox: gated ? null : [0.24, 0.42, 0.76, 0.78], detConf: gated ? 0.2 : 0.91, sharp: 180, bright: 120,
+      present: !gated, bbox: gated ? null : [0.24, 0.42, 0.76, 0.78], ...q,
       grade: GRADES[key].name, gradeKey: key, probs: gated ? null : probs, prob: gated ? null : probs[key], confidence: 'high', gated,
       reasons: gated ? ['개발용 가짜 판정: 판단 불가'] : [], risk: { level: key === 'unknown' ? '확인필요' : (score >= 65 ? '높음' : (score >= 40 ? '중간' : '낮음')), score }, t: {},
     };
@@ -263,7 +268,9 @@ function showExample(ex) {
 
 // ───────────── 사진 여러 장 · 영상 (batch.js · videojudge.js). 판정 뒤 "이곳이 맞습니까?"로 위치를 확인한다 ─────────────
 const resultPane = $('.pane-result');
-const savedHook = () => { loadMine().catch(() => {}); }; // 내 기록 개수 · 지도 점
+// 내 기록 개수 · 지도 점. 다른 창에 열린 예상 대시보드에도 알린다 (같은 기기·같은 주소의 창끼리만, 바깥으로 보내지 않는다)
+const savedBus = typeof BroadcastChannel === 'function' ? new BroadcastChannel('dalbit-judge') : null;
+const savedHook = () => { loadMine().catch(() => {}); try { if (savedBus) savedBus.postMessage({ type: 'saved', at: Date.now() }); } catch { /* 무시 */ } };
 const multiOpts = { getEngine: () => startEngine(), mock: !!MOCK, onSaved: savedHook, onBusy: (b) => setJudging(b) };
 const batch = createBatch(resultPane, multiOpts);
 const vjudge = createVideoJudge(resultPane, multiOpts);
@@ -303,6 +310,12 @@ window.addEventListener('drop', (e) => {
 window.addEventListener('paste', (e) => {
   const fs = e.clipboardData ? [...e.clipboardData.files].filter((x) => x.type.startsWith('image/')) : [];
   if (fs.length) { e.preventDefault(); handleFiles(fs); }
+});
+// 판단 불가 결과의 ‘바로 다시 찍기’(ui.js): 터치 기기는 카메라, 그 밖에는 사진 고르기 창. 누른 동작 안에서 바로 연다
+document.addEventListener('dalbit:retake', () => {
+  if (judging) return;
+  const cam = $('#btn-camera');
+  (cam && !cam.hidden ? $('#in-camera') : $('#in-pick')).click();
 });
 // 카메라 촬영 버튼은 터치 기기에서만 보인다 (PC 에서는 같은 파일 창이 열릴 뿐이라 숨김)
 const touchLike = window.matchMedia('(pointer: coarse)').matches || (window.matchMedia('(any-pointer: coarse)').matches && !window.matchMedia('(hover: hover) and (pointer: fine)').matches) || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);

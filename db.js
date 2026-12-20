@@ -43,19 +43,27 @@ export async function allItems() {
   if (!db) return mem.slice();
   return (await tx(db, 'readonly', (s) => s.getAll())) || [];
 }
-/** 저장한 기록의 일부 칸만 바꾼다 (예: 판정 뒤에 위치를 고른 경우). 저장소 구조는 그대로라 버전을 올리지 않는다. */
+/** 저장한 기록의 일부 칸만 바꾼다 (예: 판정 뒤에 위치를 고른 경우 · 판정 수정). 저장소 구조는 그대로라 버전을 올리지 않는다.
+ *  반환: 바꿨으면 true, 그런 기록이 없으면 false (없는 기록을 새로 만들지 않는다). 쓰기 오류는 예외로 던진다. */
 export async function updateItem(id, patch) {
   const db = await open();
-  if (!db) { const it = mem.find((x) => x.id === id); if (it) Object.assign(it, patch); return; }
-  await new Promise((resolve, reject) => {
+  if (!db) { const it = mem.find((x) => x.id === id); if (!it) return false; Object.assign(it, patch); return true; }
+  return new Promise((resolve, reject) => {
     const t = db.transaction(STORE, 'readwrite');
     const s = t.objectStore(STORE);
     const g = s.get(id);
-    g.onsuccess = () => { if (g.result) s.put({ ...g.result, ...patch }); };
-    t.oncomplete = () => resolve();
+    let found = false;
+    g.onsuccess = () => { if (g.result) { found = true; s.put({ ...g.result, ...patch }); } };
+    t.oncomplete = () => resolve(found);
     t.onerror = () => reject(t.error);
     t.onabort = () => reject(t.error);
   });
+}
+/** 기록 한 건 (없으면 null) */
+export async function getItem(id) {
+  const db = await open();
+  if (!db) return mem.find((x) => x.id === id) || null;
+  return (await tx(db, 'readonly', (s) => s.get(id))) || null;
 }
 export async function deleteItem(id) {
   const db = await open();

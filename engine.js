@@ -32,8 +32,10 @@ async function fetchAsset(asset, cache, onBytes) {
       }
     } catch { /* 캐시를 못 읽으면 네트워크로 */ }
   }
-  const res = await fetch(asset.url, { cache: 'no-cache' });
-  if (!res.ok) throw new Error(`내려받기 실패 (${res.status})`);
+  let res;
+  try { res = await fetch(asset.url, { cache: 'no-cache' }); } catch { throw new Error('내려받기 실패 (인터넷 연결 끊김)'); }
+  // 404: 사이트에 모델 파일이 없다 (화면은 ‘모델 파일 없음’으로 구분한다)
+  if (!res.ok) throw new Error(res.status === 404 ? 'AI 판정 파일 없음 (404)' : `내려받기 실패 (${res.status})`);
   let buf;
   if (res.body && res.body.getReader) {
     const reader = res.body.getReader();
@@ -134,8 +136,11 @@ export async function createEngine({ onProgress = () => {} } = {}) {
   ort.env.wasm.wasmBinary = bufs.runtime; // 직접 넘겨서 MIME(application/wasm) 에 기대지 않는다
   ort.env.logLevel = 'error';
   const so = { executionProviders: ['wasm'], graphOptimizationLevel: 'all' };
-  const det = await ort.InferenceSession.create(new Uint8Array(bufs.det), so);
-  const cls = await ort.InferenceSession.create(new Uint8Array(bufs.cls), so);
+  let det, cls;
+  try {
+    det = await ort.InferenceSession.create(new Uint8Array(bufs.det), so);
+    cls = await ort.InferenceSession.create(new Uint8Array(bufs.cls), so);
+  } catch (e) { throw new Error(`초기화 실패 (${String((e && e.message) || e).slice(0, 80)})`); }
   bufs.det = bufs.cls = null;
   const detIn = det.inputNames[0], detOut = det.outputNames[0];
   const clsIn = cls.inputNames[0], clsOut = cls.outputNames[0];

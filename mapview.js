@@ -1,16 +1,22 @@
 // 청소 지도 (#map): 지도 한 장 + 아래에서 끌어 올리는 목록 한 장 (데스크톱은 왼쪽 400px 칸)
 //  - 모드: 막힘 현황(등급 점) | 추천 경로(경로 선 · 방문 순서). 숫자는 모두 지난 신고(신고 당시 사진) 기준
 //  - 지도 점·목록·경로는 장소(같은 주소) 단위이고 신고 당시 사진만 쓴다. 처리 결과 사진은 같은 신고번호끼리만 짝지어 상세에서 보여 준다
-//  - 레이어: 등급 거르기 · 반복 신고 지역 · 동별 막힘 분포 · 강수량 · 청소차 평소 동선 · 내 판정 기록
+//  - 지도 설정: 등급 거르기 · 신고 집중 지역 · 동별 막힘 분포 · 강수량 · 청소차 평소 동선 · 내 판정 기록
+//  - 시트 높이는 실제 내용으로 잰다: 접힘(머리만) · 중간(목록 세 줄, 높이 700px 미만은 두 줄) · 상세(사진과 핵심 숫자까지) · 전체 90%
 //  - 시트 높이가 바뀌어도 지도 축척은 그대로 두고, 보이는 범위의 가운데만 옮긴다
-//  - 청소차 카메라: 휴대폰은 전체 화면, 데스크톱은 지도 위 작은 창(처음에는 접혀 있음)
-import { $, el, GRADES, ORDER, chip, renderResult, placeName, photoFrame, trapOutside } from './ui.js';
+//  - 상세를 닫으면(뒤로 단추·휴대폰 뒤로 가기) 열기 전의 지도 범위·모드·시트 단계·목록 위치로 돌아간다
+//  - 지점이 화면에서 26px 보다 가까우면 묶음 원(개수), 경로 순번이 겹치면 ‘6–9’ 묶음 (map.js cluster · layers.js declutter)
+//  - 주소·동 검색(search.js): 휴대폰은 위 검색 단추 → 검색 화면, 데스크톱은 왼쪽 목록 위 검색창
+//  - 청소차 카메라: 휴대폰은 전체 화면, 데스크톱은 지도 위 작은 창(처음에는 접혀 있음). 작은 창이 가리는 쪽은 지도 맞춤 범위에서 뺀다
+import { $, el, GRADES, ORDER, chip, renderResult, placeName, photoPager, trapOutside, infoDialog } from './ui.js';
 import { loadSd, routeStops, myRecord, heatOf, kakaoTo, dateText, SCORE_PARTS, SD_SGG } from './data.js';
-import { RegionMap, project } from './map.js';
+import { HOT_LABEL, MULTI_LABEL } from './hotspots.js';
+import { RegionMap, project, locate } from './map.js';
 import { initLayers } from './layers.js';
 import { SPEED_KMH } from './routes.js';
 import { onMineChange, loadMine } from './mine.js';
-import { minutes, numBlocks } from './home.js';
+import { minutes, showBasis } from './home.js';
+import { createSearch } from './search.js';
 import { downloadCSV, printWorkOrder } from './export.js';
 
 const SD_CODES = ['11', SD_SGG];
@@ -21,7 +27,7 @@ const M = {
   mode: 'status', grades: new Set(ORDER), hot: false, heat: false, rain: false, sweep: false, mine: false,
   view: 'list', sel: null, snap: 'peek', route: null, routeBusy: false, routeErr: '', others: false, mapSheetH: 0, listTop: 0,
 };
-let sd = null, rmap = null, layers = null, started = null, myRecs = [], live = null, liveP = null, cam = 'none', showSeq = 0;
+let sd = null, rmap = null, layers = null, started = null, myRecs = [], live = null, liveP = null, cam = 'none', showSeq = 0, search = null;
 const short = (p) => placeName(p.rep || p, true);
 const ready = () => !!(rmap && layers);
 
@@ -61,14 +67,34 @@ function refreshMap() {
 }
 
 // ───────────── 아래 칸 (휴대폰: 끌어 올리는 시트 · 데스크톱: 왼쪽 칸) ─────────────
-// 높이: 접힘 108px · 목록 38% · 상세 46% · 전체 88% (지도 칸 높이 기준)
+// 높이: 접힘 = 머리(손잡이·제목) · 중간 = 머리 + 목록 세 줄(지도 칸 700px 미만은 두 줄)이 온전히 · 상세 = 사진과 핵심 숫자까지 · 전체 90%
+// 모두 실제 그려진 줄 높이를 재서 정한다. 중간·상세는 지도 칸의 34~62% 안으로만
 const SNAPS = ['peek', 'half', 'full'];
 const SNAP_NAME = { peek: '접힘', half: '중간', full: '전체' };
+function headH() { return Math.round($('#mv-grab').getBoundingClientRect().height) || 84; }
+/** 목록 n 줄이 끝나는 곳 (시트 몸통 위에서부터 px). 줄이 없으면 null */
+function rowsBottom(n) {
+  const rows = [...body.querySelectorAll('.plist > li')].filter((li) => li.offsetParent);
+  if (!rows.length) return null;
+  const top = body.getBoundingClientRect().top - body.scrollTop;
+  const r = rows[Math.min(n, rows.length) - 1].getBoundingClientRect();
+  return Math.ceil(r.bottom - top);
+}
 function snapPx(s) {
   const H = view.clientHeight || 600;
-  if (s === 'peek') return 108;
-  if (s === 'full') return Math.round(H * 0.88);
-  return Math.round(H * (M.view === 'detail' ? 0.46 : 0.38));
+  const hh = headH();
+  if (s === 'peek') return hh + 8;
+  if (s === 'full') return Math.round(H * 0.9);
+  const lo = Math.round(H * 0.34), hi = Math.round(H * (M.view === 'detail' ? 0.56 : 0.62));
+  if (M.view === 'detail') {
+    // 상세: 사진 두 장과 숫자 칸(이 주소 · 주변 · 경로)까지 보이게
+    const f = body.querySelector('.cmp2') || body.querySelector('.res-body');
+    if (f) { const top = body.getBoundingClientRect().top - body.scrollTop; return Math.max(lo, Math.min(hi, hh + Math.ceil(f.getBoundingClientRect().bottom - top) + 12)); }
+    return Math.round(H * 0.5);
+  }
+  const rb = rowsBottom(H < 700 ? 2 : 3);
+  if (rb == null) return Math.round(H * 0.4);
+  return Math.max(lo, Math.min(hi, hh + rb + 4));
 }
 /** 지도가 지금 맞춰 둔 시트 높이에서 새 높이로: 축척은 그대로, 중심만 옮긴다. 전체 펼침은 지도를 그대로 둔다 */
 function followSheet(h, instant) {
@@ -138,6 +164,13 @@ grabBtn.addEventListener('keydown', (e) => {
 window.addEventListener('resize', () => { if (started && !view.hidden) setSnap(M.snap, true); }); // 숨긴 동안(높이 0)에는 재지 않는다
 
 // ───────────── 목록 ─────────────
+function basisBtn() {
+  const b = el('button', 'basis-btn'); b.type = 'button'; b.setAttribute('aria-haspopup', 'dialog');
+  b.append('자료 기준');
+  b.insertAdjacentHTML('beforeend', '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.2M12 7.8v.2"/></svg>');
+  b.addEventListener('click', () => showBasis(b));
+  return b;
+}
 function headList() {
   head.replaceChildren();
   const t = el('div', 'sh-t');
@@ -145,7 +178,8 @@ function headList() {
     const n = shown().filter((p) => p.key === 'high' || p.key === 'mid').length;
     t.appendChild(el('b', '', `우선 확인 ${n}곳`));
     const reports = shown().reduce((s, p) => s + p.reports, 0);
-    t.appendChild(el('span', '', `지난 신고 ${reports}건 · ${shown().length}곳 · 신고 당시 기준`));
+    const sub = el('span', 'sh-sub', `지난 신고 ${reports}건 · ${shown().length}곳 `); sub.appendChild(basisBtn());
+    t.appendChild(sub);
     head.appendChild(t);
     const b = el('button', 'btn btn-primary btn-small', '경로 보기'); b.type = 'button';
     b.addEventListener('click', () => setMode('route'));
@@ -156,9 +190,8 @@ function headList() {
     else if (M.routeErr) t.appendChild(el('b', '', '경로를 계산하지 못했습니다'));
     else if (!R || !R.order || !R.order.length) t.appendChild(el('b', '', '방문할 곳이 없습니다'));
     else {
-      const nh = R.order.filter((x) => !x.stop.rank).length;
       t.appendChild(el('b', '', `추천 경로 ${R.order.length}곳`));
-      t.appendChild(el('span', '', `상 ${nh} · 중 ${R.order.length - nh} · ${R.km.toFixed(1)}km · 이동 약 ${minutes(R.km)}분`));
+      t.appendChild(el('span', 'sh-sub', `${R.km.toFixed(1)}km · 이동 약 ${minutes(R.km)}분`));
     }
     head.appendChild(t);
     const b = el('button', 'btn btn-secondary btn-small', '막힘 현황'); b.type = 'button';
@@ -166,7 +199,7 @@ function headList() {
     head.appendChild(b);
   }
 }
-/** 목록 한 줄: [등급] 주소 › / 동 · 사진 N장 · 신고 N건 · 반복 */
+/** 목록 한 줄: [등급] 주소 › / 동 · 사진 N장 · 신고 N건 · 집중 */
 function placeRow(p, i) {
   const li = el('li');
   const b = el('button', `prow c-${p.key}`); b.type = 'button'; b.dataset.id = p.id;
@@ -181,11 +214,11 @@ function placeRow(p, i) {
   bits.push(`사진 ${p.photos}장`);
   if (p.reports > 1) bits.push(`신고 ${p.reports}건`);
   m.append(bits.join(' · '));
-  if (p.hot) m.appendChild(el('span', 'hotb', '반복'));
+  if (p.hot) m.appendChild(el('span', 'hotb', p.hot.multiDay ? '여러 날' : '집중'));
   w.appendChild(m);
   b.appendChild(w);
   b.appendChild(chev());
-  b.setAttribute('aria-label', `${i != null ? `${i + 1}번째 방문, ` : ''}${short(p)}${p.dong ? `, ${p.dong}` : ''}, ${GRADES[p.key].name} ${GRADES[p.key].plain}, 사진 ${p.photos}장${p.reports > 1 ? `, 이 주소 신고 ${p.reports}건` : ''}${p.hot ? ', 반복 신고 지역' : ''}. 자세히 보기`);
+  b.setAttribute('aria-label', `${i != null ? `${i + 1}번째 방문, ` : ''}${short(p)}${p.dong ? `, ${p.dong}` : ''}, ${GRADES[p.key].name} ${GRADES[p.key].plain}, 사진 ${p.photos}장${p.reports > 1 ? `, 이 주소 신고 ${p.reports}건` : ''}${p.hot ? `, ${p.hot.multiDay ? MULTI_LABEL : HOT_LABEL}` : ''}. 자세히 보기`);
   b.addEventListener('click', () => openPlace(p, b));
   if (desktop.matches) {
     b.addEventListener('mouseenter', () => rmap && rmap.highlight(p));
@@ -224,18 +257,22 @@ function bodyList() {
     const st = layers ? layers.routeState() : null;
     const row = el('div', 'start-row');
     const s = el('span', 'st'); s.append('출발 '); s.appendChild(el('b', '', st ? st.start.name : '성동구청(예시)')); row.appendChild(s);
-    const pk = el('button', 'kbtn', '지도에서 고르기'); pk.type = 'button';
+    const pk = el('button', 'kbtn', '변경'); pk.type = 'button'; pk.setAttribute('aria-label', '출발지 변경: 지도에서 고르기');
     pk.addEventListener('click', () => { if (!ready()) return; layers.setPicking(true); if (!desktop.matches) setSnap('peek'); });
     row.appendChild(pk);
     if (st && st.own) { const r = el('button', 'kbtn', '구청으로'); r.type = 'button'; r.addEventListener('click', () => layers.resetStart()); row.appendChild(r); }
     body.appendChild(row);
     const R = M.route;
     if (R && R.order && R.order.length) {
-      const nb = el('dl', 'rc-nums sh-nums'); numBlocks(nb, R); body.appendChild(nb);
-      body.appendChild(el('p', 'sh-note', `시속 ${SPEED_KMH}km 가정 · 작업·복귀 시간 제외 · 도로 방향(일방통행)은 반영하지 않은 예시 경로`));
       const ol = el('ol', 'plist');
       R.order.forEach((o, i) => ol.appendChild(placeRow(o.stop.items[0].rec, i)));
       body.appendChild(ol);
+      // 경로 계산 기준 ⓘ (전체로 펼쳐 읽는 곳): 조건 · 내보내기
+      const nh = R.order.filter((x) => !x.stop.rank).length;
+      const cond = el('details', 'rt-cond');
+      const sm = el('summary'); sm.appendChild(el('b', '', '경로 계산 기준')); cond.appendChild(sm);
+      cond.appendChild(el('p', '', `상 ${nh}곳 · 중 ${R.order.length - nh}곳을 가까운 순서로 잇습니다. 시속 ${SPEED_KMH}km 가정, 작업·복귀 시간 제외, 도로 방향(일방통행)은 반영하지 않은 예시 경로입니다.`));
+      body.appendChild(cond);
       if (!M.routeBusy && !M.routeErr) body.appendChild(exportRow(true));
     }
     if (R && R.skipped && R.skipped.length) body.appendChild(el('p', 'note', `길이 닿지 않아 뺀 곳 ${R.skipped.length}곳`));
@@ -270,15 +307,6 @@ function renderSheet() {
 }
 
 // ───────────── 장소 상세 (같은 시트 안에서 바꿔 보인다) ─────────────
-/** 사진 한 칸 (4:5, 빗물받이 가운데로 자름). 누르면 원본 */
-function photoTile(r, label, emptyText) {
-  const f = el('figure', 'cmp-t');
-  if (r && r.thumb) f.appendChild(photoFrame(r.thumb, { ar: r.ar, box: r.box, key: r.key, frameAr: 4 / 5, alt: `${label} 사진, ${GRADES[r.key].name} ${GRADES[r.key].plain}` }));
-  else { const n = el('div', 'pf-none'); n.appendChild(el('span', '', emptyText || '사진 없음')); f.appendChild(n); }
-  const cap = el('figcaption'); cap.append(el('span', '', label)); if (r) cap.appendChild(chip(r.key));
-  f.appendChild(cap);
-  return f;
-}
 function routeIndex(p) {
   const R = M.route || (layers && layers.routeState().route);
   if (!R || !R.order) return -1;
@@ -289,12 +317,13 @@ function routeFact(p) {
   const ri = routeIndex(p);
   return ri >= 0 ? ['추천 경로', `${ri + 1}번째`] : ['신고 당시 사진', `${p.photos}장`];
 }
+const statusText = (st) => (st ? `공개 신고 ${st}` : '');
 function renderDetail() {
   const p = M.sel;
   head.replaceChildren();
   const back = el('button', 'back-btn'); back.type = 'button'; back.setAttribute('aria-label', '목록으로');
   back.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>';
-  back.addEventListener('click', closeDetail);
+  back.addEventListener('click', () => closeDetail());
   head.appendChild(back);
   const t = el('div', 'sh-t'); t.appendChild(el('b', '', p.mine ? '내 판정' : short(p)));
   if (!p.mine && p.dong) t.appendChild(el('span', '', p.dong));
@@ -302,26 +331,45 @@ function renderDetail() {
   body.replaceChildren();
   const box = el('div', 'pd');
   if (p.mine) { renderResult(box, p.item, {}); body.appendChild(box); return; }
-  const g = GRADES[p.key];
-  // 등급 · 처리 상태 · 신고일 (대표 신고 하나)
-  const gr = el('div', `pd-grade c-${p.key}`);
-  gr.appendChild(chip(p.key, 'lg'));
-  const gt = el('div', 'pd-gt'); gt.appendChild(el('b', '', g.plain));
-  gt.appendChild(el('span', '', `${p.date ? dateText(p.date) + ' 신고' : '신고일 모름'} · 신고 당시`)); gr.appendChild(gt);
-  if (p.status) gr.appendChild(el('span', 'pd-st' + (p.status === '처리완료' ? ' done' : ''), p.status));
+  // 신고 한 건(신고번호)을 골라 보인다. 처음은 대표 신고. ‘이 주소의 다른 신고’에서 바꾸면 사진·날짜·상태가 함께 바뀐다
+  let c = p.cases.find((x) => x.rn === M.caseRn) || p.repCase || p.cases[0];
+  // 등급 · 신고일 · 신고번호 · 처리 상태
+  const gr = el('div', 'pd-grade');
+  const gt = el('div', 'pd-gt');
+  const stEl = el('span', 'pd-st');
+  gr.append(el('span'), gt, stEl);
   box.appendChild(gr);
-  // 같은 신고의 신고 당시 · 처리 결과
-  const cmp = el('div', 'cmp2');
-  cmp.append(photoTile(p.rep, '신고 당시'), photoTile(p.repAfter, '처리 결과', '처리 결과 사진 없음'));
-  box.appendChild(cmp);
-  box.appendChild(el('p', 'pd-rn', p.repAfter ? `두 사진 모두 신고 ${p.rep.rn}번 · 사진을 누르면 원본을 봅니다` : `신고 ${p.rep.rn}번 · 같은 신고의 처리 결과 사진은 없습니다`));
-  // 숫자: 이 주소 신고 · 주변 50m 신고 · 경로 순서 (각각 뜻을 적는다)
+  // 숫자: 이 주소 신고 · 반경 50m 신고 · 경로 순서 (각각 뜻을 적는다)
   const facts = el('dl', 'pd-facts');
   const fact = (k, v) => { const d = el('div'); d.appendChild(el('dt', '', k)); d.appendChild(el('dd', '', v)); facts.appendChild(d); };
-  fact('이 주소 신고', `${p.reports}건`);
-  if (p.hot) fact('주변 50m 신고', `${p.hot.n}건`);
+  fact('이 주소 신고', `${p.addrReports ?? p.reports}건`);
+  fact('반경 50m 신고', `${p.near ?? p.reports}건`);
   fact(...routeFact(p)); facts.lastChild.dataset.f = 'route';
-  box.appendChild(facts);
+  box.appendChild(facts); // 숫자 칸을 사진 위에 둔다: 시트 중간 높이에서 등급·숫자·사진이 한 번에 보이게
+  // 같은 신고의 신고 당시 · 처리 결과 (각각 여러 장이면 1 / 2 로 넘긴다)
+  const cmp = el('div', 'cmp2');
+  const fAt = el('figure', 'cmp-t'), fAf = el('figure', 'cmp-t');
+  const capAt = el('figcaption'), capAf = el('figcaption');
+  const capChip = (f, r) => { const old = f.querySelector('.chip'); if (old) old.remove(); if (r) f.appendChild(chip(r.key)); };
+  const pgAt = photoPager([], { label: '신고 당시', frameAr: 4 / 5, onChange: (i, r) => capChip(capAt, r) });
+  const pgAf = photoPager([], { label: '처리 결과', frameAr: 4 / 5, emptyText: '처리 결과 사진 없음', onChange: (i, r) => capChip(capAf, r) });
+  fAt.append(pgAt.el, capAt); fAf.append(pgAf.el, capAf);
+  cmp.append(fAt, fAf);
+  box.appendChild(cmp);
+  const rnEl = el('p', 'pd-rn');
+  box.appendChild(rnEl);
+  function paintCase() {
+    gr.className = `pd-grade c-${c.key}`;
+    gr.firstChild.replaceWith(chip(c.key, 'lg'));
+    gt.replaceChildren(el('b', '', GRADES[c.key].plain), el('span', '', `${c.date ? dateText(c.date) + ' 신고' : '신고일 모름'} · ${c.rn}번`));
+    stEl.textContent = statusText(c.status); stEl.hidden = !c.status;
+    stEl.className = 'pd-st' + (c.status === '처리완료' ? ' done' : '');
+    pgAt.set(c.at); pgAf.set(c.after);
+    const cap = (f, list, label) => { f.replaceChildren(el('span', '', list.length > 1 ? `${label} ${list.length}장` : label)); capChip(f, list[0]); };
+    cap(capAt, c.at, '신고 당시'); cap(capAf, c.after, '처리 결과');
+    rnEl.textContent = c.after.length ? `두 사진 모두 신고 ${c.rn}번 · 사진을 누르면 크게 봅니다` : `신고 ${c.rn}번 · 같은 신고의 처리 결과 사진은 없습니다`;
+  }
+  paintCase();
   const a = el('a', 'btn btn-primary pd-kakao', '카카오맵 길찾기');
   a.href = kakaoTo(p.lat, p.lng); a.target = '_blank'; a.rel = 'noopener noreferrer';
   box.appendChild(a);
@@ -337,78 +385,112 @@ function renderDetail() {
   }
   why.append(bar, lg);
   why.appendChild(el('p', 'pd-help', '우선순위 산정 예시입니다. 등급이 먼저이고, 같은 등급 안에서는 점수 → 최근 신고일 순입니다. '
-    + `‘주변 50m 신고’는 서로 50m 안에 이어진 막힘 신고를 한 묶음으로 센 수입니다.`));
+    + `같은 날 들어온 신고는 한 번으로 셉니다. ‘반경 50m 신고’는 이 주소 좌표에서 50m 안에 있는 과거 신고 수입니다.`
+    + (p.hot ? ` 이 주소는 ${p.hot.multiDay ? MULTI_LABEL : HOT_LABEL}(서로 50m 안에 이어진 막힘 신고 ${p.hot.n}건)에 속합니다.` : '')));
   box.appendChild(why);
-  // 이 주소의 다른 신고 (신고번호별)
+  // 이 주소의 다른 신고 (신고번호별): 누르면 위 사진·날짜·상태가 그 신고로 바뀐다
   if (p.cases.length > 1) {
     const oc = el('details', 'pd-cases');
     const s2 = el('summary'); s2.appendChild(el('b', '', `이 주소의 신고 ${p.cases.length}건`)); oc.appendChild(s2);
     const ul = el('ul');
-    for (const c of p.cases) {
-      const li = el('li', 'case-row');
-      const meta = el('div', 'cr-m'); meta.appendChild(el('b', '', `신고 ${c.rn}번`)); meta.appendChild(el('span', '', [c.date ? dateText(c.date) : '', c.status].filter(Boolean).join(' · ')));
-      li.appendChild(meta);
-      const ph = el('div', 'cr-ph');
-      ph.append(photoTile(c.at[0], '신고 당시'), photoTile(c.after[0] || null, '처리 결과', '없음'));
-      li.appendChild(ph);
-      ul.appendChild(li);
+    for (const cc of p.cases) {
+      const li = el('li');
+      const b = el('button', 'case-pick'); b.type = 'button'; b.setAttribute('aria-pressed', String(cc === c));
+      b.appendChild(chip(cc.key));
+      const m = el('span', 'cp-m'); m.appendChild(el('b', '', `신고 ${cc.rn}번`));
+      m.appendChild(el('span', '', [cc.date ? dateText(cc.date) : '', `사진 ${cc.at.length + cc.after.length}장`, cc.status].filter(Boolean).join(' · ')));
+      b.appendChild(m);
+      b.addEventListener('click', () => {
+        c = cc; M.caseRn = cc.rn; paintCase();
+        for (const x of ul.querySelectorAll('.case-pick')) x.setAttribute('aria-pressed', String(x === b));
+        cmp.scrollIntoView({ block: 'nearest', behavior: reduceMotion.matches ? 'auto' : 'smooth' });
+      });
+      li.appendChild(b); ul.appendChild(li);
     }
     oc.appendChild(ul);
     box.appendChild(oc);
   }
   body.appendChild(box);
 }
+// 상세를 열기 전 상태: 지도 범위 · 행정구역 · 모드 · 시트 단계 · 목록 위치 · 마지막으로 고른 줄
+let saved = null, pushed = false;
 function openPlace(p, opener) {
-  if (M.view === 'list') M.listTop = body.scrollTop;
-  M.sel = p; M.view = 'detail'; M.opener = opener || null;
+  if (M.view === 'list') {
+    saved = { vb: rmap && rmap.vb ? rmap.vb.slice() : null, codes: rmap && rmap.st ? rmap.state().codes : null, mode: M.mode, snap: M.snap, listTop: body.scrollTop, id: p.id };
+    M.listTop = body.scrollTop;
+  }
+  M.sel = p; M.view = 'detail'; M.opener = opener || null; M.caseRn = null;
+  if (search) search.close(false);
   renderSheet();
   body.scrollTop = 0;
-  if (!desktop.matches) setSnap(M.snap === 'full' ? 'full' : 'half'); // 상세 높이(46%)로 맞추고 고른 곳을 보이는 가운데로
+  if (!desktop.matches) setSnap(M.snap === 'full' ? 'full' : 'half'); // 상세 높이(사진·숫자까지)로 맞추고 고른 곳을 보이는 가운데로
   if (rmap) {
     if (M.mode === 'status') { const pt = rmap.points.find((x) => x.id === p.id); if (pt) rmap.selectPoint(pt, false); }
     else layers.markStop(p.id);
-    if (desktop.matches && p.lat != null) { const [x, y] = project(p.lng, p.lat); rmap.centerOn(x, y); }
+    if (desktop.matches && p.lat != null) { const [x, y] = project(p.lng, p.lat); rmap.centerOn(x, y); } // 맞춤 범위(inset)에서 카메라 작은 창 쪽을 비우므로 고른 곳이 창 뒤에 숨지 않는다
   }
+  // 휴대폰 뒤로 가기로 상세를 닫을 수 있게 같은 주소로 한 칸 쌓는다 (주소가 바뀌지 않아 화면 전환은 일어나지 않는다)
+  if (!pushed) { try { history.pushState({ dalbitDetail: 1 }, '', location.href); pushed = true; } catch { /* 무시 */ } }
   const bk = head.querySelector('.back-btn'); if (bk) bk.focus({ preventScroll: true });
 }
-function closeDetail() {
+/** 쌓아 둔 상세 기록 한 칸을 걷어 낸다 (화면 단추로 닫을 때). 뒤따르는 popstate 는 아무것도 하지 않는다 */
+function dropPushed() { if (pushed) { pushed = false; try { history.back(); } catch { /* 무시 */ } } }
+/** 상세 닫기. fromPop: 휴대폰·브라우저 뒤로 가기(popstate)로 닫힐 때 */
+function closeDetail(fromPop) {
+  if (M.view !== 'detail') return;
+  if (fromPop) pushed = false; else dropPushed();
   const id = M.sel && M.sel.id;
   M.view = 'list'; M.sel = null;
   if (rmap) { rmap.selectPoint(null, false); if (layers) layers.markStop(null); }
+  const sv = saved; saved = null;
+  if (sv && sv.mode !== M.mode) setMode(sv.mode, true);
   renderSheet();
-  if (!desktop.matches && M.snap === 'half') setSnap('half');
-  body.scrollTop = M.listTop || 0; // 목록 위치 되돌리기
-  const b = id && body.querySelector(`[data-id="${id}"]`);
-  if (b) { b.classList.add('on'); b.focus({ preventScroll: true }); b.scrollIntoView({ block: 'nearest' }); } // 방금 본 줄 표시 (데스크톱)
+  if (!desktop.matches) setSnap(sv ? sv.snap : M.snap, true);
+  body.scrollTop = sv ? sv.listTop : (M.listTop || 0); // 목록 위치 되돌리기
+  // 지도 범위 되돌리기 (같은 행정구역이면 그 자리로, 아니면 그 구역으로 옮긴 뒤)
+  if (rmap && sv && sv.vb) {
+    const same = rmap.st && sv.codes && rmap.state().codes.join() === sv.codes.join();
+    if (same) rmap.animateTo(sv.vb, false, 320);
+    else if (sv.codes) rmap.go(sv.codes).then(() => rmap.animateTo(sv.vb, true));
+    M.mapSheetH = desktop.matches ? 0 : snapPx(M.snap);
+  }
+  // 목록에서 연 상세면: 처음 누른 줄(saved.id)로 초점을 돌리고, 되돌린 목록 위치는 그대로 둔다 (상세에서 지도로 다른 곳을 골랐어도)
+  // 목록을 거치지 않고 연 상세면: 방금 본 줄을 보이게 한다
+  const rid = sv && sv.id ? sv.id : id;
+  const b = rid && body.querySelector(`[data-id="${rid}"]`);
+  if (b) { b.classList.add('on'); b.focus({ preventScroll: true }); if (!sv) b.scrollIntoView({ block: 'nearest' }); }
 }
+window.addEventListener('popstate', () => { if (pushed && M.view === 'detail' && !view.hidden) closeDetail(true); else pushed = false; });
 
 // ───────────── 모드 · 레이어 ─────────────
 const modeBtns = [...document.querySelectorAll('.mv-mode button')];
 for (const b of modeBtns) b.addEventListener('click', () => { if (ready()) setMode(b.dataset.mode); });
 function setControlsReady(v) {
-  for (const b of [...modeBtns, $('#mv-lybtn'), $('#mv-cam'), $('#mv-up')]) { b.disabled = !v; b.setAttribute('aria-busy', String(!v)); }
+  for (const b of [...modeBtns, $('#mv-lybtn'), $('#mv-cam'), $('#mv-near'), $('#mv-up'), $('#mv-find')]) { b.disabled = !v; b.setAttribute('aria-busy', String(!v)); }
 }
 setControlsReady(false); // 지도가 준비되기 전에는 모드·레이어를 못 누른다
-function setMode(m) {
+/** keepView: 지도 범위를 그대로 둔다 (상세를 닫으며 이전 범위로 되돌릴 때) */
+function setMode(m, keepView) {
   M.mode = m === 'route' ? 'route' : 'status';
   for (const b of modeBtns) b.setAttribute('aria-pressed', String(b.dataset.mode === M.mode));
   view.dataset.mode = M.mode;
+  if (M.view === 'detail' && !keepView) { dropPushed(); saved = null; }
   M.view = 'list'; M.sel = null;
   if (rmap) rmap.selectPoint(null, false);
   if (layers) layers.set('route', M.mode === 'route');
   refreshMap(); renderSheet();
   // 모드를 바꾸면 성동구 전체가 보이게 되돌린다 (상세에서 옮겨 둔 화면이 경로를 자르지 않게)
-  if (rmap && rmap.st) { if (rmap.st.level === 2) { rmap.goal = rmap.target(); rmap.animateTo(rmap.goal, false); } else rmap.go(SD_CODES); }
+  if (!keepView && rmap && rmap.st) { if (rmap.st.level === 2) { rmap.goal = rmap.target(); rmap.animateTo(rmap.goal, false); } else rmap.go(SD_CODES); }
 }
 function filterCount() { return (ORDER.length - M.grades.size) + M.hot + M.heat + M.rain + M.sweep + M.mine; }
 function paintLyBtn() {
   const n = filterCount();
-  $('#mv-lylab').textContent = n ? `레이어 ${n}` : '레이어';
+  $('#mv-lylab').textContent = n ? `지도 설정 ${n}` : '지도 설정';
   $('#mv-lybtn').classList.toggle('on', n > 0);
 }
 function renderLayers() {
   lyBox.replaceChildren();
-  const h = el('div', 'ly-h'); h.appendChild(el('b', '', '레이어'));
+  const h = el('div', 'ly-h'); h.appendChild(el('b', '', '지도 설정'));
   const x = el('button', 'kbtn', '닫기'); x.type = 'button'; x.dataset.id = 'close'; x.addEventListener('click', () => openLayers(false)); h.appendChild(x);
   lyBox.appendChild(h);
   const g = el('div', 'ly-sec'); g.appendChild(el('span', 'ly-k', '등급 · 지도 점 색'));
@@ -433,7 +515,7 @@ function renderLayers() {
     lyBox.appendChild(b);
     return b;
   };
-  sw('hot', '반복 신고 지역', sd ? `${sd.hot.length}곳 · 50m 안 막힘 신고 2건 이상` : '', M.hot, () => { M.hot = !M.hot; layers.set('hot', M.hot); afterFilter(); });
+  sw('hot', HOT_LABEL, sd ? `${sd.hot.length}곳 · 50m 안 막힘 신고 2건 이상 · ${MULTI_LABEL} ${sd.hot.filter((h) => h.multiDay).length}곳` : '', M.hot, () => { M.hot = !M.hot; layers.set('hot', M.hot); afterFilter(); });
   sw('heat', '동별 막힘 분포', '상·중 장소 비율이 높을수록 붉게', M.heat, () => { M.heat = !M.heat; if (M.heat && M.rain) { M.rain = false; layers.set('rain', false); } afterFilter(); });
   if (M.heat && !M.rain) {
     const lg = el('div', 'ly-heatlg'); lg.setAttribute('aria-hidden', 'true');
@@ -490,23 +572,33 @@ for (const t of ['wheel', 'pointerdown', 'gesturestart']) { lyBox.addEventListen
 // ───────────── 지도 ─────────────
 /** 지도 위에 겹친 칸: 위 조작부 아래 12px ~ 시트 위 12px 가 실제로 보이는 범위 */
 function inset() {
-  const top = ($('.mv-top').offsetHeight || 0) + 22;
-  if (desktop.matches) return { top, bottom: 16 };
+  // 위쪽 단추 줄(보기 전환·검색) 높이만 뺀다. 오른쪽 세로 단추(카메라·전체 보기)는 폭이 좁아 가운데를 가리지 않는다
+  const top = ($('.mv-mode').getBoundingClientRect().bottom - view.getBoundingClientRect().top || 0) + 16;
+  if (desktop.matches) {
+    // 카메라 작은 창이 열려 있으면 그 폭만큼 오른쪽(또는 왼쪽)을 맞춤 범위에서 뺀다 (고른 지점이 창 뒤에 숨지 않게)
+    const pip = view.querySelector('.lf-pip');
+    if (pip && pip.offsetWidth) {
+      const w = pip.offsetWidth + 24, left = pip.classList.contains('pl');
+      return { top, bottom: 16, left: left ? w : 0, right: left ? 0 : w };
+    }
+    return { top, bottom: 16 };
+  }
   return { top, bottom: snapPx(M.snap === 'full' ? 'half' : M.snap) + 12 };
 }
 async function initMap() {
   if (!rmap) rmap = new RegionMap($('#mv-map'), {
-    mode: 'browse', base: { codes: SD_CODES, sidoName: '서울특별시' }, inset,
+    mode: 'browse', base: { codes: SD_CODES, sidoName: '서울특별시' }, inset, cluster: true,
     label: '청소 지도: 점을 누르면 그 장소를 봅니다. 동을 누르면 확대하고, 끌어서 옮깁니다',
     regionInfo,
     // 상세를 연 동안에는 지도 위 말풍선을 띄우지 않는다 (아래 칸에 같은 주소·등급이 있다)
     pointTip: (p) => (M.view === 'detail' && M.sel && p.id === M.sel.id ? [] : [`${GRADES[p.key].name} · ${GRADES[p.key].plain}`, p.mine ? '내 판정' : short(p)]),
     onNavigate: () => { if (layers) layers.onNavigate(); },
     onPoint: (p, how) => { if (p && how === 'click') openPlace(p); },
-    onOverlays: () => { if (layers) layers.place(); if (live) live.place(); },
+    onCluster: (list) => clusterList(list),
+    onOverlays: () => { if (layers) layers.place(); if (live) live.place(); placeNear(); },
   });
   if (!layers) layers = initLayers({
-    rmap, hotSpots: () => sd.hot, getStops: () => routeStops(shown()),
+    rmap, declutter: true, hotSpots: () => sd.hot, getStops: () => routeStops(shown()),
     onStop: (p) => openPlace(p),
     onRoute: (st) => {
       M.route = st.route; M.routeBusy = st.busy; M.routeErr = st.err;
@@ -524,9 +616,158 @@ async function initMap() {
   rmap.setPoints(points());
   M.mapSheetH = desktop.matches ? 0 : snapPx(M.snap);
   await rmap.go(SD_CODES, { instant: true });
+  initSearch();
   setControlsReady(true);
 }
+/** 아주 가까운 곳(확대해도 겹치는 묶음): 목록으로 고른다 */
+function clusterList(list) {
+  const ul = el('ul', 'sx-list');
+  let close = null;
+  for (const p of list) {
+    const li = el('li');
+    const b = el('button', 'sx-it'); b.type = 'button';
+    b.appendChild(chip(p.key));
+    const t = el('span', 'sx-t'); t.appendChild(el('b', '', p.mine ? '내 판정' : short(p))); t.appendChild(el('span', '', [p.dong, p.reports ? `신고 ${p.reports}건` : ''].filter(Boolean).join(' · ')));
+    b.appendChild(t);
+    b.addEventListener('click', () => { if (close) close(); openPlace(p); });
+    li.appendChild(b); ul.appendChild(li);
+  }
+  close = infoDialog({ title: `가까운 곳 ${list.length}곳`, body: [el('p', 'bs-note', '지도에서 거의 같은 자리에 있는 장소입니다.'), ul], cls: 'clist' });
+}
+// ───────────── 주소·동 검색 (search.js) ─────────────
+function initSearch() {
+  if (search) return;
+  search = createSearch({
+    view, slot: $('#mv-search'), desktop,
+    getPlaces: () => (sd ? sd.places : []),
+    getFeatures: () => (rmap && rmap.st && rmap.st.dong ? rmap.st.dong.features : []),
+    isShown: (p) => M.grades.has(p.key),
+    onClearFilter: () => { M.grades = new Set(ORDER); afterFilter(); },
+    onPlace: (p) => {
+      if (M.view === 'detail') closeDetail();
+      if (M.mode === 'route' && routeIndex(p) < 0) setMode('status'); // 경로에 없는 곳은 막힘 현황에서 보인다
+      openPlace(p);
+    },
+    onDong: (code) => {
+      if (M.view === 'detail') closeDetail();
+      if (rmap && code) rmap.go([...SD_CODES, code]);
+    },
+  });
+}
+$('#mv-find').addEventListener('click', (e) => { if (ready() && search) search.open(e.currentTarget); });
 $('#mv-up').addEventListener('click', () => { if (rmap) { M.mapSheetH = snapPx(M.snap === 'full' ? 'half' : M.snap); rmap.go(SD_CODES); } });
+
+// ───────────── 내 주변 300m (누를 때만 현재 위치를 읽는다 · 이 기기 안에서만 계산 · 저장·전송 없음) ─────────────
+const NEAR_M = 300;
+const nearCard = $('#mv-nearcard');
+let nearMark = null, nearSeq = 0; // { x, y, dot, ring }
+const metresTo = (a, b) => {
+  const R = 6371000, rad = Math.PI / 180;
+  const dLat = (b.lat - a.lat) * rad, dLng = (b.lng - a.lng) * rad;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+};
+const mText = (m) => (m < 1000 ? `약 ${Math.max(10, Math.round(m / 10) * 10)}m` : `약 ${(m / 1000).toFixed(1)}km`);
+function placeNear() {
+  if (!nearMark || !rmap) return;
+  const [px, py] = rmap.toPx(nearMark.x, nearMark.y);
+  const [qx] = rmap.toPx(nearMark.x + nearMark.r, nearMark.y);
+  const rp = Math.max(6, qx - px);
+  nearMark.dot.style.transform = `translate(${px.toFixed(1)}px, ${py.toFixed(1)}px)`;
+  nearMark.ring.style.transform = `translate(${px.toFixed(1)}px, ${py.toFixed(1)}px)`;
+  nearMark.ring.style.width = nearMark.ring.style.height = `${(rp * 2).toFixed(1)}px`;
+}
+function clearNear() {
+  nearSeq++;
+  if (nearMark) { nearMark.dot.remove(); nearMark.ring.remove(); nearMark = null; }
+  nearCard.hidden = true; nearCard.replaceChildren();
+  $('#mv-near').setAttribute('aria-pressed', 'false');
+}
+function nearShow(parts, actions = []) {
+  nearCard.replaceChildren();
+  const x = el('button', 'icon-btn mv-nx'); x.type = 'button'; x.setAttribute('aria-label', '내 주변 닫기');
+  x.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
+  x.addEventListener('click', () => { clearNear(); $('#mv-near').focus({ preventScroll: true }); });
+  const tx = el('div', 'mv-nt');
+  for (const p of parts) tx.appendChild(p);
+  nearCard.append(tx, x);
+  if (actions.length) { const row = el('div', 'mv-na'); for (const a of actions) row.appendChild(a); nearCard.appendChild(row); }
+  nearCard.appendChild(el('p', 'mv-nn', '위치는 이 기기 안에서만 쓰고 저장·전송하지 않습니다.'));
+  nearCard.hidden = false;
+}
+const nbtn = (text, fn, cls = 'kbtn') => { const b = el('button', cls, text); b.type = 'button'; b.addEventListener('click', fn); return b; };
+async function showNear(pos) {
+  const me = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+  const my = nearSeq;
+  let r = null;
+  try { r = await locate(me.lat, me.lng); } catch { r = null; }
+  if (my !== nearSeq || !rmap) return;
+  if (!r || !r.sgg || r.sgg.code !== SD_SGG) {
+    nearShow([el('b', '', '현재 위치는 성동구 밖입니다'), el('span', '', '이 지도는 성동구 공개 신고로 만든 시연 지도입니다.')],
+      [nbtn('성동구 시연 지도 보기', () => { clearNear(); if (rmap) { M.mapSheetH = snapPx(M.snap === 'full' ? 'half' : M.snap); rmap.go(SD_CODES); } }, 'kbtn primary')]);
+    return;
+  }
+  // 300m 안의 지난 신고(신고번호 기준, 위치가 확인된 신고 당시 사진)
+  const rns = new Set();
+  for (const x of sd.recs) if (x.src === 'sd' && x.located && x.k === '신고당시' && x.rn && metresTo(me, x) <= NEAR_M) rns.add(x.rn);
+  let hot = null, hd = Infinity;
+  for (const h of sd.hot || []) { const d = metresTo(me, h); if (d < hd) { hd = d; hot = h; } }
+  let near = null, pd = Infinity;
+  for (const p of sd.places) if (p.lat != null) { const d = metresTo(me, p); if (d < pd) { pd = d; near = p; } }
+  // 지도: 내 위치가 든 동으로 가서 300m 원이 보이게 맞춘다
+  const [x, y] = project(me.lng, me.lat);
+  const R = (NEAR_M / 1000) / 1.11; // 투영 1단위 ≈ 1.11km (map.js) — 아래 계산이 안 될 때만 쓴다
+  const [x2] = project(me.lng + NEAR_M / (111320 * Math.cos(me.lat * Math.PI / 180)), me.lat);
+  if (nearMark) { nearMark.dot.remove(); nearMark.ring.remove(); }
+  const ring = el('span', 'mv-nring'), dot = el('span', 'mv-ndot');
+  ring.setAttribute('aria-hidden', 'true'); dot.setAttribute('aria-hidden', 'true');
+  rmap.marks.append(ring, dot);
+  nearMark = { x, y, r: Math.abs(x2 - x) || R, dot, ring };
+  if (M.view === 'detail') closeDetail();
+  M.mapSheetH = snapPx(M.snap === 'full' ? 'half' : M.snap);
+  const codes = r.dong ? [...SD_CODES, r.dong.code] : SD_CODES;
+  await rmap.go(codes);
+  if (my !== nearSeq) return;
+  const parts = [el('b', '', `내 주변 300m 안 지난 신고 ${rns.size}건`), el('span', '', `${r.dong ? r.dong.name + ' · ' : ''}지난 공개 신고 기준`)];
+  if (hot) parts.push(el('span', 'mv-nh', `가장 가까운 ${hot.multiDay ? MULTI_LABEL : HOT_LABEL}: ${hot.dong || ''} ${mText(hd)} · 신고 ${hot.n}건`));
+  const acts = [];
+  if (hot) acts.push(nbtn('집중 지점 보기', () => {
+    const [hx, hy] = project(hot.lng, hot.lat);
+    if (!M.hot) { M.hot = true; layers.set('hot', true); afterFilter(); }
+    rmap.centerOn(hx, hy);
+  }));
+  if (near) acts.push(nbtn(`가까운 곳 ${mText(pd)}`, () => openPlace(near)));
+  nearShow(parts, acts);
+  // 300m 원이 카드에 가리지 않게: 카드 높이의 절반만큼 원을 위로 올려 맞춘다
+  const k = nearMark.r * 1.5;
+  let vb = rmap.fit([x - k, y - k, x + k, y + k], 0.05);
+  const [W, H] = rmap.size;
+  if (!desktop.matches && W && H) {
+    // 휴대폰: 위쪽 단추 줄과 카드 사이의 빈 곳 가운데에 원이 다 들어오게 맞춘다
+    const st = $('#mv-map').getBoundingClientRect();
+    const top = $('.mv-mode').getBoundingClientRect().bottom - st.top + 8;
+    const bot = nearCard.getBoundingClientRect().top - st.top - 8;
+    const avail = Math.max(80, bot - top);
+    const p = Math.min(W / vb[2], avail / (2 * nearMark.r * 1.12), (W - 24) / (2 * nearMark.r * 1.12));
+    const cy = top + avail / 2;
+    vb = [x - (W / 2) / p, y - cy / p, W / p, H / p];
+  }
+  rmap.animateTo(vb, reduceMotion.matches);
+  placeNear();
+}
+$('#mv-near').addEventListener('click', () => {
+  if (!ready()) return;
+  clearNear();
+  const my = nearSeq;
+  $('#mv-near').setAttribute('aria-pressed', 'true');
+  if (!('geolocation' in navigator)) { nearShow([el('b', '', '이 브라우저에서는 현재 위치를 쓸 수 없습니다'), el('span', '', '위쪽 검색에서 주소나 동 이름으로 찾아 주세요.')]); return; }
+  nearShow([el('b', '', '현재 위치를 찾는 중…'), el('span', '', '처음이면 브라우저가 위치 사용을 물어봅니다.')]);
+  navigator.geolocation.getCurrentPosition((pos) => { if (my === nearSeq) showNear(pos).catch(() => nearShow([el('b', '', '내 주변을 계산하지 못했습니다'), el('span', '', '잠시 뒤 다시 눌러 주세요.')])); }, (err) => {
+    if (my !== nearSeq) return;
+    if (err && err.code === 1) nearShow([el('b', '', '위치 사용이 꺼져 있습니다'), el('span', '', '브라우저 설정에서 이 사이트의 위치를 허용하거나, 위쪽 검색에서 주소·동 이름으로 찾아 주세요.')]);
+    else nearShow([el('b', '', '현재 위치를 찾지 못했습니다'), el('span', '', err && err.code === 3 ? '시간이 오래 걸려 멈췄습니다. 잠시 뒤 다시 눌러 주세요.' : '위치 신호가 약합니다. 잠시 뒤 다시 눌러 주세요.')]);
+  }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 });
+});
 
 // ───────────── 청소차 카메라 (livefeed.js) ─────────────
 const camview = $('#camview');
@@ -538,6 +779,8 @@ function ensureLive() {
       getMap: () => rmap, recs: sd.recs, feedRows: 4,
       onPick: (r) => { const p = sd.places.find((x) => x.addr === r.addr); setCam(desktop.matches ? 'pip' : 'none'); if (p) openPlace(p); },
       onExpand: () => setCam('full'), onCollapse: () => setCam('none'),
+      // 작은 창을 다른 귀퉁이로 옮기면 고른 지점을 다시 보이는 범위 가운데로
+      onMove: () => { if (M.sel && M.sel.lat != null && rmap) { const [x, y] = project(M.sel.lng, M.sel.lat); rmap.centerOn(x, y); } },
     });
     return live;
   }).catch(() => { liveP = null; $('#cv-live').replaceChildren(el('p', 'lf-load', '불러오지 못했습니다.')); });
@@ -606,7 +849,7 @@ export async function showMap(opt = '') {
   setSnap(M.snap, true);
   if (opt === 'route' && M.mode !== 'route') setMode('route');
   if (opt === 'rain' && !M.rain) { M.rain = true; M.heat = false; layers.set('rain', true); afterFilter(); }
-  if (opt === 'hot' && M.mode !== 'status') setMode('status'); // 반복 신고 지역은 막힘 현황 위에서 본다
+  if (opt === 'hot' && M.mode !== 'status') setMode('status'); // 신고 집중 지역은 막힘 현황 위에서 본다
   if (opt === 'hot' && !M.hot) { M.hot = true; layers.set('hot', true); afterFilter(); }
   if (opt.startsWith('place-')) {
     const p = sd.places.find((x) => x.id === opt.slice(6));

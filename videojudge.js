@@ -9,6 +9,7 @@ import { fitSize } from './imgutil.js';
 import { drawScaled, recordOf } from './batch.js';
 import { RouteConfirm, clock, placeText } from './locconfirm.js';
 import { readVideoLocation } from './vidmeta.js';
+import './correction.js'; // 판정 수정 · 신고 문구 (renderResult 훅)
 
 const MAX_FRAMES = 300;
 const FRAME_LONG = 1024; // 판정 파이프라인 입력 크기(PREP_MAX)
@@ -149,7 +150,7 @@ export function createVideoJudge(host, { getEngine, mock = false, onSaved = () =
 
   function reset() {
     runId++;
-    if (S && S.running) onBusy(false);
+    if (S && S.running) { S.running = false; onBusy(false); }
     S = null;
     try { video.pause(); } catch { /* 무시 */ }
     video.removeAttribute('src'); video.load();
@@ -222,7 +223,8 @@ export function createVideoJudge(host, { getEngine, mock = false, onSaved = () =
     for (const [i, m] of [...mks.children].entries()) m.setAttribute('aria-pressed', String(S.drains[i] === d));
     det.hidden = false;
     dh.textContent = `${clock(d.t)} 장면`;
-    renderResult(dbody, d.rec || recordOf(d.r, d.thumb), { photo: d.thumb, footer: d.id != null, saved: d.saved });
+    // 장면마다 판정 수정 · 신고 문구 (저장된 장면만, correction.js). 수정하면 시간 막대·목록 색도 수정값으로
+    renderResult(dbody, d.rec || recordOf(d.r, d.thumb), { photo: d.thumb, footer: d.id != null, saved: d.saved, onFix: () => { d.key = d.rec.gradeKey; paintList(); if (S && S.sel === d) select(d); onSaved(); } });
     route.select(d);
     if (user && window.matchMedia('(max-width: 1023px)').matches) player.scrollIntoView({ block: 'start', behavior: 'smooth' });
   }
@@ -246,7 +248,7 @@ export function createVideoJudge(host, { getEngine, mock = false, onSaved = () =
     const jobs = (res.ok ? res.placed.map((p) => [p.drain, p.loc]) : S.drains.map((d) => [d, null]))
       .filter(([d]) => d.id != null).map(([d, loc]) => updateItem(d.id, { loc }));
     if (!jobs.length) return 'fail'; // 판정 기록을 저장하지 못한 경우
-    try { await Promise.all(jobs); onSaved(); return (await persistent()) ? 'ok' : 'mem'; } catch { return 'fail'; }
+    try { const oks = await Promise.all(jobs); if (oks.some((x) => !x)) return 'fail'; onSaved(); return (await persistent()) ? 'ok' : 'mem'; } catch { return 'fail'; }
   }
 
   // ── 판정 ──
@@ -327,22 +329,26 @@ export function createVideoJudge(host, { getEngine, mock = false, onSaved = () =
     let failed = null;
     try { await analyse(file, my); } catch (e) { failed = e; }
     if (my !== runId) return true;
-    S.running = false; onBusy(false);
+    const cur = S; // 저장하는 동안 새 영상으로 S 가 바뀌었는지 확인하려고 잡아 둔다
+    const done = () => { if (cur.running) { cur.running = false; onBusy(false); } };
     bar.hidden = true; stopBtn.hidden = true;
     if (failed) {
+      done();
       status.textContent = failed.message === 'open' ? '이 영상을 열 수 없습니다. MP4 영상을 골라 주세요.' : `판정하지 못했습니다. (${failed.message || failed})`;
       status.classList.add('bad');
       return true;
     }
     status.classList.remove('bad');
     status.textContent = S.cancel ? `${clock(S.scanT)}까지 살펴봤습니다` : `${S.frames}장면 살펴봄`;
-    // 빗물받이마다 한 건씩 저장
-    for (const d of S.drains) {
-      const rec = recordOf(d.r, d.thumb, { src: 'video', vt: Math.round(d.t * 10) / 10, vdur: Math.round(S.dur * 10) / 10, vrun: S.runTs, ...(mock ? { mock: true } : {}) });
+    // 빗물받이마다 한 건씩 저장. 저장이 끝날 때까지 판정 중(busy)으로 두어 새 사진·영상을 받지 않는다
+    for (const d of cur.drains) {
+      const rec = recordOf(d.r, d.thumb, { src: 'video', vt: Math.round(d.t * 10) / 10, vdur: Math.round(cur.dur * 10) / 10, vrun: cur.runTs, ...(mock ? { mock: true } : {}) });
       d.rec = rec; d.saved = true;
       try { rec.id = await addItem(rec); d.id = rec.id; } catch { d.saved = false; }
+      if (my !== runId || S !== cur) { done(); return true; } // 그 사이 초기화됨
     }
-    if (my !== runId) return true;
+    done();
+    if (my !== runId || S !== cur) return true;
     if (S.drains.some((d) => d.saved)) onSaved();
     paintList();
     window.__dalbit = Object.assign(window.__dalbit || {}, { video: { frames: S.frames, of: S.total, ms: S.ms, judgeMs: S.judgeMs, drains: S.drains.length, dur: S.dur } });

@@ -3,9 +3,21 @@
 //  - 사진 1장 = 기록 하나(sdRecord). 신고 한 건에 신고 당시·처리 결과 사진이 여러 장 있을 수 있다.
 //  - 장소 = 같은 주소의 신고를 묶은 것. 지도 점·우선 목록·추천 경로는 장소 단위이고, 신고 당시 사진만 쓴다.
 //  - 신고인 이름·연락처·신고 내용은 자료에 없고 보여 주지도 않는다.
-import { NEED } from './ui.js';
+// ui.js 를 import 하지 않는다 (ui.js 가 이 파일의 ACTION 을 쓸 수 있게 순환을 만들지 않는다).
 import { loadIndex } from './map.js';
-import { findHotspots } from './hotspots.js';
+import { findHotspots, addrReports, radiusReports, hotSummary } from './hotspots.js';
+
+const NEED = ['high', 'mid', 'capped']; // 점검 필요 판정 = 상 + 중 + 덮개 (ui.js NEED 와 같은 값)
+
+/** 등급별 표시 이름과 권장 행동 — 시민 앱·관제·작업지시서·리포트가 모두 이 표를 쓴다.
+ *  덮개는 설치 목적을 사진만으로 알 수 없어 '제거'를 권하지 않는다. */
+export const ACTION = Object.freeze({
+  high: Object.freeze({ label: '많이 막힘', action: '우선 현장 확인' }),
+  mid: Object.freeze({ label: '일부 막힘', action: '정기 점검' }),
+  low: Object.freeze({ label: '막힘 적음', action: '상태 관찰' }),
+  capped: Object.freeze({ label: '덮개로 가려짐', action: '설치 목적 확인' }),
+  unknown: Object.freeze({ label: '사진으로 확인 어려움', action: '재촬영·현장 확인' }),
+});
 
 export const SD_SGG = '11200'; // 성동구
 const KO2KEY = { '상': 'high', '중': 'mid', '하': 'low', '마개': 'capped', '판단불가': 'unknown' };
@@ -28,6 +40,7 @@ function normalise(x) {
 /** 같은 신고의 신고 당시 → 처리 결과 비교. 두 쪽 사진이 정확히 한 장씩인 신고만 센다.
  *  막힘 단계: 상 3 · 중·덮개 2 · 하 1. 어느 한쪽이라도 판단 불가면 따로 센다. */
 const LEVEL = { high: 3, mid: 2, capped: 2, low: 1 };
+const DIRECT = { high: 3, mid: 2, low: 1 }; // 상·중·하끼리만 직접 비교 (덮개·판단 불가는 따로)
 function pairsOf(items) {
   const by = new Map();
   for (const it of items) {
@@ -35,7 +48,8 @@ function pairsOf(items) {
     let r = by.get(it.rn); if (!r) by.set(it.rn, (r = { at: [], after: [] }));
     (it.k === '신고당시' ? r.at : r.after).push(it);
   }
-  const out = { both: 0, n: 0, better: 0, same: 0, worse: 0, unknown: 0 };
+  // direct: 신고 당시·처리 결과가 모두 상·중·하인 신고만 비교. other: 덮개 또는 판단 불가가 한쪽이라도 든 신고 수
+  const out = { both: 0, n: 0, better: 0, same: 0, worse: 0, unknown: 0, direct: { n: 0, better: 0, same: 0, worse: 0 }, other: 0 };
   for (const r of by.values()) {
     if (!r.at.length || !r.after.length) continue;
     out.both++;
@@ -44,6 +58,9 @@ function pairsOf(items) {
     const a = LEVEL[r.at[0].key], b = LEVEL[r.after[0].key];
     if (a == null || b == null) out.unknown++;
     else if (b < a) out.better++; else if (b > a) out.worse++; else out.same++;
+    const da = DIRECT[r.at[0].key], db = DIRECT[r.after[0].key];
+    if (da == null || db == null) out.other++;
+    else { out.direct.n++; if (db < da) out.direct.better++; else if (db > da) out.direct.worse++; else out.direct.same++; }
   }
   return out;
 }
@@ -74,7 +91,7 @@ function aggregate(items) {
     }
   }
   return {
-    n, count, need: NEED.reduce((s, k) => s + count[k], 0), kinds, reports: reports.size, pairs: pairsOf(items),
+    n, count, need: NEED.reduce((s, k) => s + count[k], 0), highMid: count.high + count.mid, kinds, reports: reports.size, pairs: pairsOf(items),
     months: [...months.values()].sort((a, b) => a.ym.localeCompare(b.ym)),
     reasons: [...reasons.entries()].sort((a, b) => b[1] - a[1]),
     hg: { n: hgN, same: hgSame, need: hgNeed, needFound: hgNeedFound, pred: hgPred, predOk: hgPredOk },
@@ -114,8 +131,9 @@ const REP = { high: 4, mid: 3, capped: 2, low: 1, unknown: 0 };
 export const RANK = { high: 4, mid: 3, capped: 2, unknown: 1, low: 0 };
 /** 우선순위 산정 예시 (합 100점 이내). 운영 정책으로 검증한 위험 지수가 아니라, 같은 등급 안에서 순서를 가르는 규칙이다.
  *  AI 확신은 소수점 차이로 순서가 흔들리지 않게 세 단계(90% 이상 4점 · 70% 이상 2점 · 그 밖 0점)로만 센다. */
+// 같은 날 한꺼번에 들어온 신고는 1건으로만 센다: 'reports' 는 이 주소의 서로 다른 신고일 수, 'hot' 은 여러 날 신고된 지역일 때만.
 export const SCORE_PARTS = [
-  ['grade', '등급'], ['reports', '이 주소 신고'], ['hot', '주변 반복 신고'], ['photos', '같은 판정 사진'], ['conf', 'AI 확신'],
+  ['grade', '등급'], ['reports', '이 주소 신고(서로 다른 날)'], ['hot', '여러 날 신고된 지역'], ['photos', '같은 판정 사진'], ['conf', 'AI 추정'],
 ];
 const GRADE_PTS = { high: 65, mid: 30, capped: 15, unknown: 10, low: 0 };
 function scoreOf(pl) {
@@ -124,8 +142,8 @@ function scoreOf(pl) {
   const p = r.key === 'unknown' || r.p == null ? 0 : r.p;
   const parts = {
     grade: GRADE_PTS[r.key],
-    reports: Math.min(2, pl.reports - 1) * 6,
-    hot: pl.hot ? 8 : 0,
+    reports: Math.min(2, Math.max(1, pl.days || 1) - 1) * 6,
+    hot: pl.hot && pl.hot.multiDay ? 8 : 0,
     photos: Math.min(2, same - 1) * 3,
     conf: p >= 0.9 ? 4 : (p >= 0.7 ? 2 : 0),
   };
@@ -173,6 +191,9 @@ export function buildPlaces(recs, hot = []) {
     p.reports = cases.size; p.photos = p.at.length;
     const dates = p.cases.map((c) => c.date).filter(Boolean).sort();
     p.first = dates[0] || ''; p.last = dates[dates.length - 1] || '';
+    p.days = new Set(dates).size; // 이 주소의 서로 다른 신고일 수 (같은 날 여러 건은 하루)
+    p.addrReports = addrReports(p); // 이 주소 신고 = p.reports
+    p.near = radiusReports(p, recs); // 반경 50m 신고 (대표 좌표 기준, 신고번호 수)
     p.status = repCase.status; p.rtype = repCase.type; p.date = repCase.date;
     p.hot = p.cases.map((c) => hotOf.get(c.rn)).find(Boolean) || null;
     const s = scoreOf(p); p.score = s.total; p.parts = s.parts;
@@ -203,10 +224,31 @@ export function loadSd() {
       const hot = findHotspots(recs.filter((r) => r.k === '신고당시')); // 반복 신고는 신고 당시 사진만으로 센다
       const places = buildPlaces(recs, hot);
       const counts = { photos: items.length, reports: new Set(items.map((x) => x.rn).filter(Boolean)).size, placeReports: places.reduce((t, p) => t + p.reports, 0), places: places.length, need: places.filter((p) => p.key === 'high' || p.key === 'mid').length };
-      return { meta: raw.meta || {}, items, recs, s: aggregate(items), loc: loc ? (loc.meta || {}) : null, mapIndex, hot, places, counts };
+      const hs = hotSummary(hot);
+      counts.hotSpots = hs.spots; counts.multiDay = hs.multiDay; counts.hotAddrs = hs.addrs;
+      return { meta: raw.meta || {}, items, recs, s: aggregate(items), loc: loc ? (loc.meta || {}) : null, mapIndex, hot, places, counts, pipe: pipeline(recs, places) };
     });
   sdPromise.catch(() => { sdPromise = null; });
   return sdPromise;
+}
+
+/**
+ * 자료 → 지도까지 단계별 수 (홈·지도 ⓘ, 관제가 같은 값을 쓴다). recs: sd.recs, places: sd.places
+ * { photos(전체 사진), reports(서로 다른 신고), onsetPhotos(신고 당시 사진), locatedOnsetPhotos(위치가 확인된 신고 당시 사진),
+ *   mappedReports(지도에 오른 신고), places(주소로 묶은 장소), routeTargets(추천 경로 대상: 성동구 안 상·중 장소) }
+ */
+export function pipeline(recs, places) {
+  const sd = (recs || []).filter((r) => r.src === 'sd');
+  const onset = sd.filter((r) => r.k === '신고당시');
+  return {
+    photos: sd.length,
+    reports: new Set(sd.map((r) => r.rn).filter(Boolean)).size,
+    onsetPhotos: onset.length,
+    locatedOnsetPhotos: onset.filter((r) => r.located).length,
+    mappedReports: (places || []).reduce((t, p) => t + p.reports, 0),
+    places: (places || []).length,
+    routeTargets: routeStops(places || []).length,
+  };
 }
 
 /** 추천 경로에 넣을 장소: 성동구 안 상(·중). grades: ['high'] 또는 ['high', 'mid'] */

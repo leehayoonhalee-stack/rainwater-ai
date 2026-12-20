@@ -1,17 +1,14 @@
 // 관제 대시보드(ops.html) 전용 집계. data.js 를 읽기만 하고 고치지 않는다.
 //  - 기간 거르기: 신고 한 건(신고번호)의 접수일로 신고 당시·처리 결과 사진을 함께 넣고 뺀다 (짝이 갈라지지 않게).
-//  - 장소·자주 막힌 곳은 data.js buildPlaces · hotspots.js findHotspots 를 그대로 다시 부른다 (신고 당시 사진만 센다).
+//  - 장소·신고 집중 지역은 data.js buildPlaces · hotspots.js findHotspots 를 그대로 다시 부른다 (신고 당시 사진만 센다).
+//  - 이 주소 신고 · 반경 50m 신고는 시민 앱과 같은 hotspots.js addrReports · radiusReports 를 쓴다.
 //  - 신고 전후 비교는 같은 신고번호 안에서만 짝짓는다 (data.js 의 pairsOf 와 같은 규칙. 내보내지 않아 여기서 다시 쓴다).
 import { NEED, ORDER } from './ui.js';
 import { buildPlaces } from './data.js';
-import { findHotspots, SAME_SPOT_M } from './hotspots.js';
+import { findHotspots, SAME_SPOT_M, radiusReports } from './hotspots.js';
 
 const zero = () => Object.fromEntries(ORDER.map((k) => [k, 0]));
-const metres = (a, b) => {
-  const k = Math.PI / 180, x = (b.lng - a.lng) * k * Math.cos((a.lat + b.lat) / 2 * k), y = (b.lat - a.lat) * k;
-  return Math.hypot(x, y) * 6371000;
-};
-export const NEAR_M = SAME_SPOT_M; // 주변 신고를 셀 거리 (자주 막힌 곳과 같은 50m)
+export const NEAR_M = SAME_SPOT_M; // 반경 신고를 셀 거리 (신고 집중 지역과 같은 50m)
 
 /** 신고번호 → 접수일(YYYYMMDD). 공개 목록 접수일이 있으면 그것, 없으면 신고 당시 사진 파일 날짜 중 가장 이른 날 */
 const rdCache = new WeakMap();
@@ -59,8 +56,9 @@ export function derive(sd, F) {
   return { recs, items, hot, places, all: false };
 }
 
-/** 같은 신고의 신고 당시 → 처리 결과. 두 쪽 사진이 한 장씩인 신고만 비교한다. 막힘 단계: 상 3 · 중·덮개 2 · 하 1 */
-const LEVEL = { high: 3, mid: 2, capped: 2, low: 1 };
+/** 같은 신고의 신고 당시 → 처리 결과. 두 쪽 사진이 한 장씩인 신고만 비교한다.
+ *  나아짐·같음·나빠짐은 상·중·하끼리만 센다 (상 3 · 중 2 · 하 1). 덮개·판단 불가가 든 신고는 other 로 따로 센다. */
+const LEVEL = { high: 3, mid: 2, low: 1 };
 export function pairStats(items) {
   const by = new Map();
   for (const it of items) {
@@ -68,7 +66,7 @@ export function pairStats(items) {
     let r = by.get(it.rn); if (!r) by.set(it.rn, (r = { at: [], after: [] }));
     (it.k === '신고당시' ? r.at : r.after).push(it);
   }
-  const out = { reports: by.size, both: 0, multi: 0, n: 0, better: 0, same: 0, worse: 0, unknown: 0, m: {}, needAt: 0, needAfter: 0 };
+  const out = { reports: by.size, both: 0, multi: 0, n: 0, direct: 0, better: 0, same: 0, worse: 0, other: 0, unknown: 0, m: {}, needAt: 0, needAfter: 0 };
   for (const k of ORDER) out.m[k] = zero();
   for (const r of by.values()) {
     if (!r.at.length || !r.after.length) continue;
@@ -80,8 +78,9 @@ export function pairStats(items) {
     if (NEED.includes(a)) out.needAt++;
     if (NEED.includes(b)) out.needAfter++;
     const la = LEVEL[a], lb = LEVEL[b];
-    if (la == null || lb == null) out.unknown++;
-    else if (lb < la) out.better++; else if (lb > la) out.worse++; else out.same++;
+    if (la == null || lb == null) { out.other++; out.unknown++; continue; }
+    out.direct++;
+    if (lb < la) out.better++; else if (lb > la) out.worse++; else out.same++;
   }
   return out;
 }
@@ -131,15 +130,8 @@ export function gradeCount(items) {
   return c;
 }
 
-/** 장소 둘레 NEAR_M 안의 신고 당시 신고 수 (신고번호 기준, 그 장소 자신 포함) */
-export function nearCount(place, recs) {
-  const rns = new Set();
-  for (const r of recs) {
-    if (r.src !== 'sd' || !r.located || r.k !== '신고당시' || !r.rn) continue;
-    if (metres(place, r) <= NEAR_M) rns.add(r.rn);
-  }
-  return rns.size;
-}
+/** 반경 50m 신고 (hotspots.js radiusReports 와 같은 함수) */
+export const nearCount = (place, recs) => radiusReports(place, recs, NEAR_M);
 
 /** 동별 집계: [{ code, name, n, high, mid, target, done, assigned }] (target = 상·중) */
 export function dongStats(places, statusOf) {

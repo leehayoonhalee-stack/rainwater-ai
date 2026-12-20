@@ -1,30 +1,24 @@
 // 강수량: Open-Meteo (https://open-meteo.com, 키 없음, 브라우저에서 바로 부를 수 있음).
 // 지금 지도에 그려진 지역(전국이면 시·도, 시·도 안이면 시·군·구, 시·군·구 안이면 동)의 이름 자리 한 점씩 좌표만 보낸다.
 // 값은 기상 모델이 계산한 격자 값이며 관측소 실측이 아니다. 10분 동안은 다시 묻지 않는다.
-// 기준 (기상청 비의 강도 표현 + 호우주의보 기준):
-//   1시간 3mm 미만 약한 비 · 3~15mm 보통 비 · 15~30mm 강한 비(주의) · 30mm 이상 매우 강한 비(위험)
-//   3시간 누적 60mm 이상이면 위험 (호우주의보: 3시간 강우량 60mm 이상 예상)
+// 기준은 rain-policy.js 하나 (관제 ops-rain.js 와 같다): 1시간 3mm 미만 약한 비 · 3~15mm 보통 비 ·
+//   15~30mm 강한 비(점검 주의) · 30mm 이상 매우 강한 비(점검 위험) · 3시간 60mm 이상이면 점검 위험.
+//   달빗의 점검 기준이며 기상청 특보가 아니다. 응답 값이 없으면 0mm 로 바꾸지 않고 '자료 없음'으로 둔다.
+import { RAIN_STAGES, rainCheck, parseMm } from './rain-policy.js';
 const API = 'https://api.open-meteo.com/v1/forecast';
 const TTL = 10 * 60 * 1000;
 const cache = new Map();
 
-export const RAIN_LEVELS = [
-  { id: 'weak', name: '약한 비', range: '1시간 3mm 미만' },
-  { id: 'normal', name: '보통 비', range: '3~15mm' },
-  { id: 'strong', name: '강한 비', range: '15~30mm', tag: '주의' },
-  { id: 'heavy', name: '매우 강한 비', range: '30mm 이상', tag: '위험' },
-];
-/** mm1: 지난 1시간, mm3: 지난 3시간. 비가 거의 없으면(0.1mm 미만) null */
+// 범례용 (rain-policy.js 의 단계에서 '비 없음'만 뺀 것). tag: 점검 주의 · 점검 위험
+export const RAIN_LEVELS = RAIN_STAGES.filter((s) => s.id !== 'none')
+  .map((s) => ({ id: s.id, name: s.name, range: s.range, ...(s.check ? { tag: s.check.replace('점검 ', '') } : {}) }));
+/** mm1: 지난 1시간, mm3: 지난 3시간. 비가 거의 없거나(0.1mm 미만) 값이 없으면 null */
 export function classify(mm1, mm3) {
-  const danger3 = mm3 >= 60;
-  let lv = null;
-  if (mm1 >= 30) lv = 'heavy';
-  else if (mm1 >= 15) lv = 'strong';
-  else if (mm1 >= 3) lv = 'normal';
-  else if (mm1 >= 0.1) lv = 'weak';
-  const danger = lv === 'heavy' || danger3;
-  if (!lv && !danger3) return null;
-  return { lv: lv || 'weak', warn: lv === 'strong' && !danger, danger, danger3 };
+  const c = rainCheck(parseMm(mm1), parseMm(mm3));
+  if (!c) return null;
+  if (c.stage.id === 'none' && !c.danger3) return null;
+  const lv = c.stage.id === 'none' ? 'weak' : c.stage.id;
+  return { lv, warn: c.level === 'warn', danger: c.level === 'danger', danger3: c.danger3 };
 }
 
 /**
@@ -56,9 +50,11 @@ export async function fetchRain(key, pts) {
       const idx = h.time.map((tm, j) => j).filter((j) => h.time[j] <= now);
       const last = idx.slice(-3);
       if (!last.length) return;
-      const v = (j) => Number(h.precipitation[j]) || 0;
+      const v = (j) => parseMm(h.precipitation && h.precipitation[j]); // 없는 값은 null (0mm 아님)
       const mm1 = v(last[last.length - 1]);
-      const mm3 = last.reduce((s, j) => s + v(j), 0);
+      if (mm1 == null) return; // 지금 시각 값이 없으면 이 지역은 '자료 없음'
+      const vals = last.map(v);
+      const mm3 = vals.some((x) => x == null) ? null : vals.reduce((s, x) => s + x, 0);
       if (h.time[last[last.length - 1]] > time) time = h.time[last[last.length - 1]];
       by.set(part[k].code, { mm1, mm3 });
     });
