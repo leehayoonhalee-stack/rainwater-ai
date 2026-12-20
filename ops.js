@@ -3,7 +3,7 @@
 //  - '미배정'은 실제 미처리 민원 수가 아니라, 이 화면에서 아직 점검을 배정하지 않은 예방 점검 후보(주소) 수다.
 //  - 장소·우선순위·추천 경로·신고 집중 지역은 신고 당시 사진만 쓴다. 처리 결과 사진은 같은 신고번호의 비교에만 쓴다.
 //  - 일괄 처리는 지금 보이는 목록에서 고른 곳만, 미리보기로 확인한 뒤 실행하고 10초 동안 되돌릴 수 있다.
-//  - 확정 경로 하나(차량 범위별)를 지도·목록 방문 번호·CSV·작업지시서가 같이 쓴다.
+//  - 추천 경로 하나(차량 범위별)를 지도·목록 방문 번호·CSV·작업지시서가 같이 쓴다.
 //  - 바깥 요청: Open-Meteo 강수(좌표만). 녹화 영상 시연은 실제 차량 영상이 아니다.
 //  - 신고인 이름·연락처·신고 내용은 자료에 없고 보여 주지도 않는다.
 import { $, el, GRADES, ORDER, NEED, chip, num, photoFrame, openPhoto, placeName } from './ui.js';
@@ -22,8 +22,6 @@ import { downloadBackup, restoreBackup } from './ops-backup.js';
 
 const stamp = (iso) => { const d = new Date(iso); if (isNaN(d)) return ''; const z = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())} ${z(d.getHours())}:${z(d.getMinutes())}`; };
 const hm = (ms) => { const d = new Date(ms); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
-const THEME_KEY = 'dalbit.ops.theme';
-const ROOM_KEY = 'dalbit.ops.room';
 const SD_CODES = ['11', SD_SGG];
 const SVGNS = 'http://www.w3.org/2000/svg';
 const svg = (tag, attrs = {}) => { const e = document.createElementNS(SVGNS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
@@ -47,9 +45,12 @@ const MODES = {
 };
 let mode = 'status';
 const L = { ...MODES.status.L };
-const R = { car: '' }; // 확정 경로의 범위: '' = 모든 점검 전 상·중 · '1호차'… = 그 차량에 배정된 점검 전 장소
+const R = { car: '' }; // 추천 경로의 범위: '' = 모든 점검 전 상·중 · '1호차'… = 그 차량에 배정된 점검 전 장소
 const Q = { sort: 'pri', q: '', status: 'all', car: '', cond: null, sel: new Set() };
 let sd = null, D = null, placesG = [], placesF = [], asOf = '', dongs = [];
+let locFail = false; // 위치 자료(seongdong_loc.json)를 못 받음: 0곳이 아니라 '모름' → 숫자 '—', 경로·일괄 처리·내보내기 멈춤
+const LOC_FAIL = '위치 자료를 불러오지 못했습니다';
+const retryBtn = (cls = 'o-btn o-btn-s') => { const b = btn(cls, '다시 시도'); b.addEventListener('click', () => location.reload()); return b; };
 let rmap = null, layers = null, live = null, liveP = null;
 let route = null, routeBusy = false, routeErr = '', routeKey = '', routeSeq = 0, visit = new Map(), routeTargetsAt = [];
 let fc = null, fcErr = '', fcBusy = false;
@@ -68,28 +69,8 @@ let drawer = null; // { key, opener }
 let tab = 'alert', mtab = 'queue';
 let searchFn = null; // search.js searchPlaces (있으면)
 
-// ───────────── 머리: 시각 · 화면 밝기 · 전체 화면 · 상황실 보기 · 저장 상태 ─────────────
+// ───────────── 머리: 시각 · 전체 화면 · 저장 상태 ─────────────
 function tickClock() { const d = new Date(); $('#o-clock').textContent = `${two(d.getHours())}:${two(d.getMinutes())}`; }
-function applyTheme(t) {
-  document.documentElement.dataset.theme = t;
-  const dark = t === 'dark';
-  $('#o-theme').setAttribute('aria-label', dark ? '밝은 화면으로 바꾸기' : '어두운 화면으로 바꾸기');
-  $('#o-theme-t').textContent = dark ? '밝게' : '어둡게';
-  const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = dark ? '#0B1119' : '#F3F5F7';
-}
-$('#o-theme').addEventListener('click', () => {
-  const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
-  applyTheme(t);
-  try { localStorage.setItem(THEME_KEY, t); } catch { /* 저장 못 해도 이번에는 바뀐다 */ }
-});
-function applyRoom(on) {
-  document.body.classList.toggle('room', on);
-  $('#o-room').setAttribute('aria-pressed', String(on));
-  if (on) Q.sel.clear();
-  try { localStorage.setItem(ROOM_KEY, on ? '1' : '0'); } catch { /* 무시 */ }
-  if (sd) renderQueue();
-}
-$('#o-room').addEventListener('click', () => applyRoom(!document.body.classList.contains('room')));
 const fsOk = !!(document.documentElement.requestFullscreen && document.fullscreenEnabled);
 if (!fsOk) $('#o-full').hidden = true;
 $('#o-full').addEventListener('click', () => {
@@ -167,19 +148,15 @@ const chromeRO = new ResizeObserver(() => {
 });
 for (const s of CHROME) chromeRO.observe($(s));
 
-// ───────────── 화면: 점검 업무 · 분석 ─────────────
-function setView(v) {
-  const work1 = v === 'work';
-  $('#v-work').setAttribute('aria-selected', String(work1)); $('#v-work').tabIndex = work1 ? 0 : -1;
-  $('#v-ana').setAttribute('aria-selected', String(!work1)); $('#v-ana').tabIndex = work1 ? -1 : 0;
-  $('#o-work').hidden = !work1; $('#o-ana').hidden = work1;
-  if (!work1) renderAnalysis();
-}
-$('#v-work').addEventListener('click', () => setView('work'));
-$('#v-ana').addEventListener('click', () => setView('ana'));
-$('.o-views').addEventListener('keydown', (e) => {
-  if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
-  e.preventDefault(); const to = $('#v-work').getAttribute('aria-selected') === 'true' ? 'ana' : 'work'; setView(to); $('#v-' + to).focus();
+// ───────────── 분석: 점검 업무 아래 칸 (머리 줄 ‘분석 ↓’로 바로 간다) ─────────────
+$('#o-anago').addEventListener('click', () => {
+  const sec = $('#o-ana');
+  // 위에 붙어 있는 머리 줄·거르기 줄 높이만큼 띄워서 쪽 전체를 옮긴다 (scrollIntoView 의 부드러운 이동은 일부 화면에서 멈춘다)
+  let off = 8;
+  for (const q of ['.o-top', '.o-bar']) { const n = $(q); const pos = n && getComputedStyle(n).position; if (pos === 'sticky' || pos === 'fixed') off += n.offsetHeight; }
+  const top = Math.max(0, sec.getBoundingClientRect().top + window.scrollY - off);
+  sec.focus({ preventScroll: true });
+  window.scrollTo({ top, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 });
 // 폰: 점검 목록 · 지도 · 알림 중 하나만
 const MT = ['queue', 'map', 'side'];
@@ -195,6 +172,18 @@ $('#o-mtabs').addEventListener('keydown', (e) => {
   if (n < 0) return; e.preventDefault(); setMTab(MT[n]); $('#mt-' + MT[n]).focus();
 });
 const phoneMQ = window.matchMedia('(max-width: 767px)');
+// 폰에서만 세 칸이 탭 내용이다: role="tabpanel" + 그 탭 이름. 데스크톱은 원래 제목(aria-labelledby)으로 되돌린다
+const MT_PANEL = { queue: '#o-queue', map: '#o-mapp', side: '#o-side' };
+const mtOrig = Object.fromEntries(MT.map((t) => [t, $(MT_PANEL[t]).getAttribute('aria-labelledby')]));
+function paintMTabRoles() {
+  for (const t of MT) {
+    const p = $(MT_PANEL[t]);
+    if (phoneMQ.matches) { p.setAttribute('role', 'tabpanel'); p.setAttribute('aria-labelledby', 'mt-' + t); }
+    else { p.removeAttribute('role'); if (mtOrig[t]) p.setAttribute('aria-labelledby', mtOrig[t]); else p.removeAttribute('aria-labelledby'); }
+  }
+}
+paintMTabRoles();
+phoneMQ.addEventListener('change', paintMTabRoles);
 /** 상황 칸의 탭 열기 (폰이면 '알림' 칸으로 옮긴다) */
 function showSide(t) { setTab(t); if (phoneMQ.matches) setMTab('side'); }
 function showQueue() { if (phoneMQ.matches) setMTab('queue'); }
@@ -261,7 +250,7 @@ function buildFilters() {
   tg.addEventListener('click', () => openSheet(tg.getAttribute('aria-expanded') !== 'true'));
   $('#f-close').addEventListener('click', () => openSheet(false));
   $('#f-body').addEventListener('keydown', (e) => { if (e.key === 'Escape' && $('.o-bar').classList.contains('sheet')) { e.stopPropagation(); openSheet(false); } });
-  $('#f-search').addEventListener('click', () => { setView('work'); setMTab('queue'); $('#q-search').focus(); });
+  $('#f-search').addEventListener('click', () => { setMTab('queue'); $('#q-search').focus(); });
 }
 function setPreset(id) {
   F.preset = id;
@@ -297,14 +286,14 @@ function recompute() {
   if (F.dong) parts.push(dongName(F.dong));
   if (F.grades.size < ORDER.length) parts.push(ORDER.filter((k) => F.grades.has(k)).map((k) => GRADES[k].name).join('·'));
   if (F.from || F.to) parts.push(`${dateText(F.from) || '처음'} ~ ${dateText(F.to) || '끝'}`);
-  $('#f-sum').textContent = `점검 후보 ${num(placesF.length)}곳` + (parts.length ? ` · ${parts.join(' · ')}` : '');
+  $('#f-sum').textContent = locFail ? '점검 후보 —' : `점검 후보 ${num(placesF.length)}곳` + (parts.length ? ` · ${parts.join(' · ')}` : '');
   scheduleRoute();
   if (CMP.on) setCmp(true); // 3대 비교도 지금 거르기로 다시 계산
   renderAll();
 }
 function renderAll() {
   renderKpis(); renderQueue(); refreshMap(); renderAlerts(); renderRain(); renderDong();
-  if (!$('#o-ana').hidden) renderAnalysis();
+  renderAnalysis();
   if (drawer) renderDrawer();
   paintSave();
 }
@@ -317,7 +306,7 @@ function onWork() {
 }
 work.onChange(onWork);
 
-// ───────────── 확정 경로 (범위: 모든 점검 전 상·중 또는 한 차량) ─────────────
+// ───────────── 추천 경로 (범위: 모든 점검 전 상·중 또는 한 차량) ─────────────
 /** 경로에 넣을 곳: 지금 거르기 안의 상·중, 점검 완료 제외.
  *  차량을 고르면 그 차량에 배정된 곳 전부 (덮개·하·판단 불가도 배정했으면 들어간다: 차량·주기 표의 배정 수와 같게) */
 const routeScope = () => placesF.filter((p) => (R.car ? work.of(p).car === R.car : isTarget(p)));
@@ -334,6 +323,7 @@ function setRouteCar(car, { list = true } = {}) {
   scheduleRoute(); paintMapNote();
 }
 async function scheduleRoute() {
+  if (locFail) { route = null; routeErr = LOC_FAIL; routeBusy = false; routeKey = ''; paintExport(); paintMapNote(); return; }
   const targets = routeTargets(), start = startPt();
   const key = targets.map(work.key).join('|') + '@' + start.lat + ',' + start.lng + '#' + R.car;
   if (key === routeKey) return;
@@ -356,7 +346,7 @@ function afterRoute() {
   if (layers) layers.refresh();
   if (drawer) renderDrawer();
 }
-/** 지금 확정 경로의 장소(방문 순서대로) */
+/** 지금 추천 경로의 장소(방문 순서대로) */
 function routePlaces() {
   if (!route || !route.order) return [];
   const byKey = new Map(D.places.map((p) => [work.key(p), p]));
@@ -409,6 +399,11 @@ function counts() {
 }
 function renderKpis() {
   const box = $('#o-kpis'); box.replaceChildren();
+  if (locFail) {
+    for (const [id, k] of [['pri', '우선 미배정'], ['prog', '이번 점검 진행률'], ['route', '남은 점검 경로']]) box.appendChild(kpi(id, 'none', k, '—', '', LOC_FAIL));
+    rainKpi(box);
+    return;
+  }
   const c = counts();
   const saved = saveState().s === 'saved';
   box.appendChild(kpi('pri', c.hiWait ? 'hi' : 'none', '우선 미배정', num(c.hiWait), '곳', `상 등급 · 전체 미배정 점검 후보 ${c.wait}곳`, null,
@@ -432,23 +427,32 @@ function renderKpis() {
     if (R.car) rs = `${R.car} · ` + rs;
   }
   box.appendChild(kpi('route', 'none', '남은 점검 경로', rv, ru, rs, null, `남은 점검 경로 ${rv}${ru}, ${rs}. 누르면 지도에서 경로를 봅니다`));
-
+  rainKpi(box);
+  for (const b of box.children) b.addEventListener('click', () => kpiAct(b.dataset.id));
+}
+function rainKpi(box) {
   let wv = '—', ws = '', tone = 'none';
   const rs2 = rainState(fc, { err: fcErr, busy: fcBusy, online: navigator.onLine });
   if (!fc) { wv = fcBusy ? '…' : '자료 없음'; ws = rs2.text; }
   else {
-    const ck = fcCheck();
-    wv = ck ? (ck.level === 'warn' || ck.level === 'danger' ? ck.name : ck.stage.name) : '자료 없음';
-    tone = ck ? ck.level : 'none';
-    ws = `향후 24시간 최대 ${mmText(fc.max)} · 받은 시각 ${hm(fc.at)}` + (rs2.id !== 'ok' && rs2.id !== 'none' ? ` · ${rs2.text}` : '');
+    const hd = rainHeadText(rs2);
+    wv = hd.text; tone = hd.lv;
+    ws = wv === '갱신 지연' ? `마지막 수신 ${hm(fc.at)} · 최대 ${mmText(fc.max)}`
+      : `향후 24시간 최대 ${mmText(fc.max)} · 받은 시각 ${hm(fc.at)}` + (rs2.id !== 'ok' && rs2.id !== 'none' ? ` · ${rs2.text}` : '');
     if (fc.mock) { wv = `모의 · ${wv}`; ws = `${MOCK_NOTE} · 최대 ${mmText(fc.max)}`; }
   }
   box.appendChild(kpi('rain', 'rain-' + tone, '강수 전망', wv, '', ws));
-  for (const b of box.children) b.addEventListener('click', () => kpiAct(b.dataset.id));
 }
 const maxOf = (a, b) => (a == null ? b : b == null ? a : Math.max(a, b));
 /** KPI·배지·알림·강수 칸이 같이 쓰는 점검 단계. 예보 값이 전부 비면 null (자료 없음) */
 const fcCheck = () => (!fc || fc.noData ? null : rainCheck(maxOf(fc.now.mm, fc.max), fc.max3));
+/** 강수 대표 문구. 갱신이 늦은(저장본·오프라인) 실제 자료는 점검 주의·위험이 아니면 ‘갱신 지연’ (오래된 ‘비 없음’을 단정하지 않는다) */
+function rainHeadText(rs) {
+  const ck = fcCheck();
+  const lvl = ck && (ck.level === 'warn' || ck.level === 'danger');
+  if (fc && !fc.mock && !lvl && (rs.id === 'stale' || rs.id === 'offline')) return { text: '갱신 지연', lv: 'none' };
+  return { text: ck ? (lvl ? ck.name : ck.stage.name) : '자료 없음', lv: ck ? ck.level : 'none' };
+}
 function kpiAct(id) {
   if (id === 'pri') applyCond(COND.hiWait());
   else if (id === 'route') { setMode('route'); showMap(); }
@@ -473,7 +477,7 @@ function applyCond(c) {
   Q.cond = c; Q.q = ''; Q.status = 'all';
   $('#q-search').value = '';
   setRouteCar('');
-  setView('work'); showQueue();
+  showQueue();
   renderQueue();
   const first = $('#q-list .o-qmain'); if (first) first.focus({ preventScroll: true });
 }
@@ -543,7 +547,8 @@ function renderQueue() {
   for (const k of [...Q.sel]) if (!visKeys.has(k)) { Q.sel.delete(k); pruned++; }
   if (pruned) toast(`목록 밖으로 나간 선택 ${pruned}곳을 해제했습니다 (숨은 장소는 일괄 처리하지 않습니다)`);
 
-  $('#q-sub').textContent = `${num(placesF.length)}곳`;
+  $('#q-sub').textContent = locFail ? '—' : `${num(placesF.length)}곳`;
+  if (locFail) for (const b of sb.querySelectorAll('b')) b.textContent = '—';
   const qc = $('#q-count');
   qc.textContent = list.length !== placesF.length ? `${list.length}곳 표시` : '';
   const ol = $('#q-list');
@@ -551,7 +556,8 @@ function renderQueue() {
   const focusKey = ae && ol.contains(ae) ? ae.closest('[data-key]')?.dataset.key : null;
   const focusSel = ae && ae.matches && ae.matches('input[type="checkbox"]') ? 'input[type="checkbox"]' : '.o-qmain';
   ol.replaceChildren();
-  if (!list.length) ol.appendChild(el('li', 'o-empty', '해당 장소 없음'));
+  if (locFail) { const li = el('li', 'o-empty o-fail', LOC_FAIL + ' '); li.appendChild(retryBtn()); ol.appendChild(li); }
+  else if (!list.length) ol.appendChild(el('li', 'o-empty', '조건에 맞는 장소가 없습니다'));
   const rv = routeView();
   ol.classList.toggle('rv', rv);
   list.forEach((p) => ol.appendChild(queueRow(p, rv)));
@@ -605,7 +611,7 @@ for (const c of CARS) { const o = el('option', '', c); o.value = c; $('#q-car').
 { const f = $('#q-carf'); for (const c of CARS) { const o = el('option', '', c); o.value = c; f.appendChild(o); } const o = el('option', '', '담당 없음'); o.value = '-'; f.appendChild(o); }
 $('#q-carf').addEventListener('change', (e) => {
   Q.car = e.target.value;
-  // 차량을 고르면 확정 경로도 그 차량으로. '담당 없음'·'모든 차량'은 전체 경로
+  // 차량을 고르면 추천 경로도 그 차량으로. '담당 없음'·'모든 차량'은 전체 경로
   setRouteCar(CARS.includes(Q.car) ? Q.car : '', { list: false });
   renderQueue();
 });
@@ -614,6 +620,7 @@ const selVisible = () => sorted(queueList()).filter((p) => Q.sel.has(work.key(p)
 function paintBulk(list) {
   const sel = (list || sorted(queueList())).filter((p) => Q.sel.has(work.key(p)));
   const n = sel.length;
+  for (const id of ['#q-assign', '#q-done', '#q-unassign', '#q-undone']) $(id).disabled = locFail;
   $('#q-bulk').hidden = !n;
   $('.o-queue').classList.toggle('has-sel', !!n);
   if (!n) return;
@@ -621,12 +628,13 @@ function paintBulk(list) {
   $('#q-bsel').textContent = `${n}곳 선택 (보이는 목록)`;
   $('#q-unassign').hidden = !by.assigned;
   $('#q-undone').hidden = !by.done;
-  $('#q-done').disabled = by.done === n;
+  $('#q-done').disabled = locFail || by.done === n;
 }
 $('#q-clear').addEventListener('click', () => { Q.sel.clear(); renderQueue(); });
 
 /** 일괄 처리: 미리보기(주소·차량·변경 전 → 후) → 확인 → 실행 → 10초 실행 취소 */
 async function bulk(kind) {
+  if (locFail) return;
   const sel = selVisible(); if (!sel.length) return;
   const car = $('#q-car').value;
   const plan = sel.map((p) => {
@@ -678,13 +686,14 @@ $('#q-done').addEventListener('click', () => bulk('done'));
 $('#q-unassign').addEventListener('click', () => bulk('unassign'));
 $('#q-undone').addEventListener('click', () => bulk('undone'));
 
-// ───────────── 내보내기: 확정 경로 하나를 CSV·작업지시서가 같이 쓴다 ─────────────
+// ───────────── 내보내기: 추천 경로 하나를 CSV·작업지시서가 같이 쓴다 ─────────────
 function paintExport() {
   const n = route && route.order ? route.order.length : 0;
-  $('#q-export-n').textContent = CMP.on ? '차량 3대 비교 중 · 경로 내보내기는 차량 하나를 고른 뒤' : routeBusy ? '경로 계산 중' : `확정 경로: ${scopeName()} · 방문 ${n}곳${route && route.km ? ` · ${route.km.toFixed(1)}km` : ''}`;
-  $('#q-route-csv').disabled = !n || routeBusy || CMP.on; $('#q-route-print').disabled = !n || routeBusy || CMP.on;
+  $('#q-export-n').textContent = locFail ? '위치 자료 없음 · 내보낼 수 없음' : CMP.on ? '차량 3대 비교 중 · 경로 내보내기는 차량 하나를 고른 뒤' : routeBusy ? '경로 계산 중' : `추천 방문 순서: ${scopeName()} · 방문 ${n}곳${route && route.km ? ` · ${route.km.toFixed(1)}km` : ''}`;
+  $('#q-route-csv').disabled = locFail || !n || routeBusy || CMP.on; $('#q-route-print').disabled = locFail || !n || routeBusy || CMP.on;
+  $('#q-list-csv').disabled = locFail; $('#q-report-print').disabled = locFail; $('#q-report-copy').disabled = locFail;
 }
-/** export.js 의 CSV 에 점검 상태·담당 칸을 붙인다 (방문 순서는 확정 경로) */
+/** export.js 의 CSV 에 점검 상태·담당 칸을 붙인다 (방문 순서는 추천 경로) */
 export function queueCSV(list) {
   const base = toCSV(list, { route: routeFor(list) });
   const lines = base.replace(/\r\n$/, '').split('\r\n');
@@ -720,10 +729,11 @@ $('#q-export').addEventListener('toggle', () => {
   b.style.maxHeight = Math.max(140, Math.floor(bottom - top)) + 'px';
 });
 $('#q-route-csv').addEventListener('click', () => { closeMenu(); download(`달빗_점검경로_${R.car || '전체'}_${ymd(new Date())}.csv`, queueCSV(routePlaces())); toast(`경로 CSV · 방문 ${routePlaces().length}곳`); });
-$('#q-list-csv').addEventListener('click', () => { closeMenu(); const l = sorted(queueList()); download(`달빗_점검목록_${ymd(new Date())}.csv`, queueCSV(l)); toast(`목록 CSV · ${l.length}곳 (방문 순서는 확정 경로 기준)`); });
+$('#q-list-csv').addEventListener('click', () => { closeMenu(); const l = sorted(queueList()); download(`달빗_점검목록_${ymd(new Date())}.csv`, queueCSV(l)); toast(`목록 CSV · ${l.length}곳 (방문 순서는 추천 경로 기준)`); });
 $('#q-route-print').addEventListener('click', () => { closeMenu(); printRoute(); });
-/** 작업지시서: 확정 경로 그대로 (다시 계산하지 않는다) */
+/** 작업지시서: 추천 경로 그대로 (다시 계산하지 않는다) */
 function printRoute() {
+  if (locFail) return null;
   const list = routePlaces();
   if (!list.length) return null;
   const s = work.start();
@@ -738,19 +748,20 @@ function printRoute() {
 
 // ───────────── 지도 ─────────────
 const LAYERS = [
-  ['dots', '장소 점'], ['heat', '상·중 분포 지수'], ['route', '확정 경로'], ['sweep', '가상 주행'], ['hot', HOT_LABEL], ['rain', '강수량'],
+  ['dots', '장소 점'], ['heat', '상·중 분포 지수'], ['route', '추천 경로'], ['sweep', '가상 주행'], ['hot', HOT_LABEL], ['rain', '강수량'],
 ];
 const NOTES = {
-  status: '장소별 점검 상태 · 배정은 차량 번호, 완료는 흐린 체크',
+  status: '',
   route: '',
-  rain: '강수량(모델 예보 격자) · 점검 전 상·중·덮개와 신고 집중 지역만',
-  region: '동별 상·중 등급 분포 지수와 신고 집중 지역 · 표본이 적은 동은 "자료 적음"',
+  rain: '강수량 (모델 예보)',
+  region: '동별 상·중 분포 지수 · 표본 적은 동은 "자료 적음"',
 };
 function buildMapControls() {
   const mb = $('#m-mode');
   for (const id of Object.keys(MODES)) {
     const b = btn('', MODES[id].name, { 'aria-pressed': String(id === mode), 'data-id': id });
     b.addEventListener('click', () => setMode(id));
+    if (locFail && id === 'route') b.disabled = true; // 위치 자료 없이 경로를 보이지 않는다
     mb.appendChild(b);
   }
   const box = $('#m-layers');
@@ -759,6 +770,7 @@ function buildMapControls() {
     b.appendChild(el('i')); b.append(name);
     if (id === 'sweep') b.appendChild(el('small', '', '예시'));
     b.addEventListener('click', () => setLayer(id, !L[id]));
+    if (locFail && id === 'route') b.disabled = true;
     box.appendChild(b);
   }
   const mc = $('#m-car');
@@ -772,6 +784,7 @@ function buildMapControls() {
   });
 }
 function setMode(id) {
+  if (locFail && id === 'route') { toast(LOC_FAIL, { tone: 'dz' }); return; }
   if (id !== 'route' && CMP.on) setCmp(false);
   mode = id;
   for (const b of $('#m-mode').children) b.setAttribute('aria-pressed', String(b.dataset.id === id));
@@ -783,10 +796,13 @@ function setMode(id) {
 }
 function paintMapNote() {
   let t = NOTES[mode];
-  if (mode === 'route' && CMP.on) t = '배정 차량 3대 경로 비교 · 차량별 색 · 지도에만 표시 (내보내기는 차량 하나를 고른 뒤)';
+  if (mode === 'route' && CMP.on) t = '배정 차량 3대 경로 비교';
   else if (mode === 'route') {
     const n = route && route.order ? route.order.length : 0;
-    t = `확정 경로 · ${scopeName()} · 방문 ${n}곳${route && route.km ? ` · ${route.km.toFixed(1)}km` : ''} · 지도·목록 번호·CSV·작업지시서가 같은 순서`;
+    t = `추천 방문 순서 · ${scopeName()} · 방문 ${n}곳${route && route.km ? ` · ${route.km.toFixed(1)}km` : ''}`;
+    // 경로는 도로를 양방향으로 보고 계산한다 (routes.js): 짧은 꼬리표 하나로만 알린다
+    $('#m-note').replaceChildren(t, el('span', 'o-mtag', '일방통행·교통 미반영'));
+    return;
   }
   $('#m-note').textContent = t;
 }
@@ -851,11 +867,25 @@ function renderLegend() {
     if (mode !== 'route') { li('', el('i', 'o-wm s-assigned', '1'), '배정(차량)'); li('', el('i', 'o-wm s-done', '✓'), '완료'); }
   }
   if (CMP.on) for (const c of CARS) li('', el('i', `ln o-csw ${CAR_TONE[c]}`), c);
-  else if (L.route) li('', el('i', 'ln r'), '확정 경로');
+  else if (L.route) li('', el('i', 'ln r'), '추천 경로');
   if (L.hot) li('', el('i', 'tri'), HOT_LABEL);
   if (L.heat) li('', el('i', 'heat'), '상·중 분포 지수');
   ul.hidden = !ul.children.length;
 }
+// 지도 단계(성동구 → 동)를 브라우저 기록에 남긴다: 뒤로 가기 = 한 단계 위로 (페이지를 떠나지 않는다).
+// 주소(?place= · ?dong=)는 그대로 두고 history.state 만 쓴다. 뒤로 가기로 온 단계는 새 기록을 쌓지 않는다.
+let navReplace = false; // ?dong= 로 처음 들어간 동은 새 기록이 아니라 지금 기록을 바꾼다
+function navRecord(st) {
+  const key = st.codes.join('/');
+  const hs = history.state && typeof history.state === 'object' ? history.state : {};
+  if (hs.om === undefined || navReplace) { navReplace = false; history.replaceState({ ...hs, om: key }, ''); }
+  else if (hs.om !== key) history.pushState({ om: key }, '');
+}
+window.addEventListener('popstate', (e) => {
+  const key = e.state && e.state.om;
+  if (!rmap || typeof key !== 'string') return;
+  if (rmap.state().codes.join('/') !== key) rmap.go(key.split('/'));
+});
 async function initMap() {
   rmap = new RegionMap($('#o-map'), {
     mode: 'browse', base: { codes: SD_CODES, sidoName: '서울특별시' },
@@ -866,6 +896,7 @@ async function initMap() {
       const code = st.level === 3 && st.d ? st.d.code : '';
       if (code !== F.dong) setDong(code, false);
       if (layers) layers.onNavigate();
+      navRecord(st);
     },
     onPoint: (p, how) => { if (p && how === 'click') openPlace(p); },
     onOverlays: () => { if (layers) layers.place(); if (live) live.place(); placeMarks(); },
@@ -875,6 +906,11 @@ async function initMap() {
     onStop: (p) => openPlace(p), onRoute: () => {}, onPick: () => { scheduleRoute(); if (CMP.on) setCmp(true); }, startMin: true,
   });
   rmap.setPoints(mapPoints());
+  // 새로고침·뒤로 가기로 다시 온 경우: 남아 있는 지도 단계(history.state.om)로 시작하고, 첫 이동은 기록을 바꾸기만 한다
+  const om = history.state && typeof history.state.om === 'string' ? history.state.om.split('/') : null;
+  const okOm = om && om.length <= 3 && om.slice(0, 2).join('/') === SD_CODES.join('/') && (om.length < 3 || dongs.some((d) => d.code === om[2]));
+  if (okOm && om.length === 3 && !F.dong) setDong(om[2], false);
+  navReplace = true;
   await rmap.go(F.dong ? [...SD_CODES, F.dong] : SD_CODES, { instant: true });
   for (const id of ['route', 'sweep', 'hot', 'rain']) if (L[id]) layers.set(id, true);
   renderLegend();
@@ -909,6 +945,7 @@ $('.o-tabs').addEventListener('keydown', (e) => {
 // ───────────── 알림 ─────────────
 function alertsNow() {
   const A = [];
+  if (locFail) A.push({ lv: 'danger', t: LOC_FAIL, d: '장소 수·경로를 셀 수 없습니다', act: ['다시 시도', () => location.reload()] });
   const hit = (c) => placesF.filter(c.test);
   const listText = (l) => l.slice(0, 3).map(short).join(' · ') + (l.length > 3 ? ` 외 ${l.length - 3}곳` : '');
   const condAct = (c, label = '목록') => [label, () => applyCond(c)];
@@ -1003,10 +1040,9 @@ function paintRainPill() {
   const pill = $('#o-rainpill');
   const rs = rainState(fc, { err: fcErr, busy: fcBusy, online: navigator.onLine });
   if (!fc) { pill.dataset.lv = 'none'; $('#o-rainpill-t').textContent = rs.text; return; }
-  const ck = fcCheck();
-  pill.dataset.lv = ck ? ck.level : 'none';
-  const head = ck ? (ck.level === 'warn' || ck.level === 'danger' ? ck.name : ck.stage.name) : '자료 없음';
-  $('#o-rainpill-t').textContent = (fc.mock ? '모의 · ' : '') + `${head} · 24시간 최대 ${mmText(fc.max)}` + (rs.id !== 'ok' && rs.id !== 'none' ? ` · ${rs.text}` : '');
+  const hd = rainHeadText(rs);
+  pill.dataset.lv = hd.lv;
+  $('#o-rainpill-t').textContent = (fc.mock ? '모의 · ' : '') + (hd.text === '갱신 지연' ? rs.text : `${hd.text} · 24시간 최대 ${mmText(fc.max)}` + (rs.id !== 'ok' && rs.id !== 'none' ? ` · ${rs.text}` : ''));
   pill.classList.toggle('mock', !!fc.mock);
 }
 function rainTop(n = 5) {
@@ -1068,11 +1104,11 @@ function drawRain(box) {
   if (fc && fc.mock) box.appendChild(drillBox(fc.mock));
   const head = el('div', 'o-rhead');
   if (fc) {
-    const ck = fcCheck();
-    const big = el('div', `o-rbig lv-${ck ? ck.level : 'none'}`);
+    const hd = rainHeadText(rs);
+    const big = el('div', `o-rbig lv-${hd.lv}`);
     big.appendChild(el('span', 'k', '지난 1시간'));
     big.appendChild(el('b', '', mmText(fc.now.mm)));
-    big.appendChild(el('span', 'o-rst', ck ? (ck.level === 'warn' || ck.level === 'danger' ? ck.name : ck.stage.name) : '자료 없음'));
+    big.appendChild(el('span', 'o-rst', hd.text));
     head.appendChild(big);
     const dl = el('dl', 'o-kv');
     const kv = (k, v) => { const d = el('div'); d.appendChild(el('dt', '', k)); d.appendChild(el('dd', '', v)); dl.appendChild(d); };
@@ -1086,7 +1122,7 @@ function drawRain(box) {
   head.appendChild(rb);
   box.appendChild(head);
   if (fc && rs.id !== 'ok' && rs.id !== 'none') box.appendChild(el('p', `o-rstate s-${rs.id}`, rs.text));
-  if (fc && fc.allZero) {
+  if (fc && fc.allZero && (fc.mock || rs.id === 'none')) {
     box.appendChild(el('p', 'o-rzero', `향후 24시간 비 없음 · 최대 ${mmText(fc.max)} · 그래프 생략`));
   } else if (fc) {
     const ch = el('figure', 'o-rfig');
@@ -1178,6 +1214,10 @@ function drillBox(level) {
 const DS = { col: 'target', dir: -1 };
 function renderDong() {
   const box = $('#p-dong'); box.replaceChildren();
+  if (locFail) { // 진행률·차량별 수치를 0% 로 보이지 않는다
+    const p = el('p', 'o-empty o-fail', LOC_FAIL + ' '); p.appendChild(retryBtn()); box.appendChild(p);
+    return;
+  }
   const rows = dongStats(placesG, (p) => work.of(p));
   const tot = rows.reduce((a, r) => ({ n: a.n + r.n, target: a.target + r.target, done: a.done + r.done, assigned: a.assigned + r.assigned }), { n: 0, target: 0, done: 0, assigned: 0 });
   // 주기
@@ -1354,9 +1394,10 @@ function reportData() {
     note: '과거 신고 기반 시연 · 로컬 기록 (이 기기 작업 기록 기준, 실제 민원 처리 결과 아님)',
   };
 }
-function printReport() { closeMenu(); return printHTML(reportHTML(reportData())); }
+function printReport() { closeMenu(); if (locFail) return null; return printHTML(reportHTML(reportData())); }
 async function copyReport() {
   closeMenu();
+  if (locFail) return;
   const text = reportText(reportData());
   let ok = false;
   try { if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(text); ok = true; } } catch { /* 아래 방법으로 */ }
@@ -1375,6 +1416,7 @@ $('#q-report-copy').addEventListener('click', copyReport);
 // ───────────── 차량 3대 경로 동시 비교 (지도에만 · 내보내기는 차량 하나를 고른 뒤) ─────────────
 let gCmp = null;
 async function setCmp(on) {
+  if (locFail && on) return;
   CMP.on = !!on;
   $('#m-car').value = CMP.on ? 'cmp' : R.car;
   $('#m-cmp').hidden = !CMP.on;
@@ -1483,7 +1525,6 @@ async function setCam(on) {
     camBody.replaceChildren(el('p', 'o-none', '준비 중'));
     liveP = import('./livefeed.js').then(({ createLiveFeed }) => {
       camBody.replaceChildren();
-      camBody.appendChild(el('p', 'o-fine o-camnote', '미리 녹화한 영상과 과거 신고 사진으로 만든 시연 · 실제 차량 위치·실시간 영상 아님'));
       const root = el('div', 'o-live'); camBody.appendChild(root);
       live = createLiveFeed(root, {
         getMap: () => rmap, recs: sd.recs.filter((r) => r.k === '신고당시'), feedRows: 3,
@@ -1521,7 +1562,7 @@ function renderAnalysis() {
     b.setAttribute('aria-label', `${dateText(r.rdate || r.d)} ${r.located ? placeName(r, true) : '위치 미상'}, ${GRADES[r.key].name} ${ACTION[r.key].label}`);
     b.addEventListener('click', () => {
       const p = r.located ? D.places.find((x) => x.addr === r.addr) : null;
-      if (p) { setView('work'); openPlace(p, b); } else openPhoto(r.thumb, { box: r.box, key: r.key, alt: `신고 당시 사진, ${GRADES[r.key].name}`, opener: b });
+      if (p) { const y = window.scrollY; window.scrollTo({ top: 0 }); openPlace(p, b, { restoreY: y }); } else openPhoto(r.thumb, { box: r.box, key: r.key, alt: `신고 당시 사진, ${GRADES[r.key].name}`, opener: b });
     });
     li.appendChild(b); fl.appendChild(li);
   }
@@ -1647,9 +1688,9 @@ function syncModal() {
   }
 }
 phoneMQ.addEventListener('change', syncModal);
-function openPlace(p, opener) {
-  drawer = { key: work.key(p), opener: opener || document.activeElement };
-  setView('work');
+/** o.restoreY: 아래쪽(분석 칸)에서 열며 맨 위로 올렸으면, 닫을 때 그 스크롤 자리로 돌아간다 */
+function openPlace(p, opener, o = {}) {
+  drawer = { key: work.key(p), opener: opener || document.activeElement, restoreY: o.restoreY };
   renderDrawer();
   drawerEl.hidden = false;
   document.body.classList.add('drawer-open');
@@ -1666,7 +1707,7 @@ function openPlace(p, opener) {
 }
 function closeDrawer() {
   if (!drawer) return;
-  const op = drawer.opener, key = drawer.key; drawer = null;
+  const op = drawer.opener, key = drawer.key, restoreY = drawer.restoreY; drawer = null;
   drawerEl.hidden = true;
   document.body.classList.remove('drawer-open');
   syncModal();
@@ -1677,8 +1718,11 @@ function closeDrawer() {
   const shown = (x) => x && x.isConnected && !drawerEl.contains(x) && x.getClientRects().length > 0;
   const row = $('#q-list').querySelector(`[data-key="${CSS.escape(key)}"] .o-qmain`);
   const back = shown(op) ? op : shown(row) ? row : null;
-  if (back) back.focus({ preventScroll: true });
-  else { const h = $('#q-h'); if (shown(h)) { h.tabIndex = -1; h.focus({ preventScroll: true }); } else $('#o-main').focus({ preventScroll: true }); }
+  if (back) {
+    if (back === op && restoreY != null) window.scrollTo({ top: restoreY });
+    back.focus({ preventScroll: true });
+    back.scrollIntoView({ block: 'nearest' }); // 초점이 화면 밖에 남지 않게
+  } else { const h = $('#q-h'); if (shown(h)) { h.tabIndex = -1; h.focus({ preventScroll: true }); } else $('#o-main').focus({ preventScroll: true }); }
 }
 /** 지금 점검 목록 순서에서 앞·뒤 장소 */
 function stepPlace(d) {
@@ -1686,7 +1730,7 @@ function stepPlace(d) {
   const list = sorted(queueList());
   const i = list.findIndex((p) => work.key(p) === drawer.key);
   const n = list[i < 0 ? 0 : i + d];
-  if (n) { const op = drawer.opener; openPlace(n, op); const row = $('#q-list').querySelector(`[data-key="${CSS.escape(work.key(n))}"]`); if (row) row.scrollIntoView({ block: 'nearest' }); }
+  if (n) { const op = drawer.opener; openPlace(n, op, { restoreY: drawer.restoreY }); const row = $('#q-list').querySelector(`[data-key="${CSS.escape(work.key(n))}"]`); if (row) row.scrollIntoView({ block: 'nearest' }); }
 }
 $('#d-x').addEventListener('click', closeDrawer);
 $('#d-prev').addEventListener('click', () => stepPlace(-1));
@@ -1792,7 +1836,7 @@ function drawBody(p) {
   const head = $('#d-head'); head.replaceChildren();
   const title = el('h2', '', short(p)); title.id = 'd-title'; title.tabIndex = -1;
   head.appendChild(title);
-  head.appendChild(el('span', 'o-dsub', `${p.dong}${v ? ` · 확정 경로 방문 ${v}번째` : ''}`));
+  head.appendChild(el('span', 'o-dsub', `${p.dong}${v ? ` · 추천 순서 ${v}번째` : ''}`));
 
   const body = $('#d-body'); const sc = body.scrollTop; body.replaceChildren();
   // 두 줄: 과거 신고 당시 상태 / 지금 점검 상태 (다른 뜻이라 나눠 보인다)
@@ -1906,7 +1950,7 @@ function applyUrl() {
   const miss = [];
   if (dq) {
     const d = dongs.find((x) => x.code === dq || nfc(x.name) === dq || normQ(x.name) === normQ(dq));
-    if (d) setDong(d.code, true); else miss.push(`동 '${dq.slice(0, 20)}'`);
+    if (d) { if (d.code !== F.dong) navReplace = true; setDong(d.code, true); } else miss.push(`동 '${dq.slice(0, 20)}'`);
   }
   if (pq) {
     const want = [pq, '성동구 ' + pq].map(normQ);
@@ -1918,8 +1962,6 @@ function applyUrl() {
 }
 async function start() {
   tickClock(); setInterval(tickClock, 15000);
-  applyTheme(document.documentElement.dataset.theme === 'light' ? 'light' : 'dark');
-  try { if (localStorage.getItem(ROOM_KEY) === '1') document.body.classList.add('room'), $('#o-room').setAttribute('aria-pressed', 'true'); } catch { /* 무시 */ }
   paintSave();
   import('./search.js').then((m) => { if (typeof m.searchPlaces === 'function') { searchFn = m.searchPlaces; if (Q.q) renderQueue(); } }).catch(() => { /* 없으면 기본 검색 */ });
   try {
@@ -1928,6 +1970,8 @@ async function start() {
     const m = $('#o-msg'); m.hidden = false; m.textContent = `자료를 불러오지 못했습니다. (${String((e && e.message) || e)})`;
     return;
   }
+  locFail = !!sd.locFailed;
+  if (locFail) { const m = $('#o-msg'); m.hidden = false; m.replaceChildren(LOC_FAIL + ' '); m.appendChild(retryBtn()); }
   asOf = asOfDate(sd.recs);
   $('#o-asof').textContent = `자료 기준 ${dateText(asOf)}`;
   try {

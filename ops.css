@@ -130,7 +130,6 @@ body.drawer-open { overflow-x: hidden; }
 .o-ctx > span { white-space: nowrap; }
 .o-demo-b { padding: 1px 8px; border-radius: 6px; background: var(--warn-soft); color: var(--warn-tx); font-weight: 700; }
 .o-asof { padding: 1px 8px; border: 1px solid var(--ln2); border-radius: 6px; }
-.o-local { color: var(--tx3); }
 .o-flex { flex: 1; }
 .o-pill, .o-save {
   display: inline-flex; align-items: center; gap: 7px; min-height: 36px; max-width: 26em; padding: 0 12px; border: 1px solid var(--ln); border-radius: 999px;
@@ -164,9 +163,6 @@ body.drawer-open { overflow-x: hidden; }
   position: sticky; top: var(--top-real, var(--top-h)); z-index: 29; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; min-height: var(--bar-h);
   padding: 6px var(--out); background: var(--pn); border-bottom: 1px solid var(--ln);
 }
-.o-views { display: inline-flex; gap: 2px; padding: 3px; background: var(--well); border: 1px solid var(--ln); border-radius: var(--r); }
-.o-views [role="tab"] { min-height: 32px; padding: 0 14px; border: 0; border-radius: 7px; background: none; color: var(--tx2); font-size: var(--fs-sm); font-weight: 700; cursor: pointer; white-space: nowrap; }
-.o-views [role="tab"][aria-selected="true"] { background: var(--pn2); color: var(--tx); box-shadow: inset 0 0 0 1px var(--ln2); }
 .o-fbody { display: contents; }
 .o-fsheet-h, .o-ftg, .o-fsrch { display: none; }
 .o-sheetbg { position: fixed; inset: 0; z-index: 69; background: rgba(0, 0, 0, .45); }
@@ -278,6 +274,9 @@ main { padding: var(--gap) var(--out) var(--out); }
 .o-mset .o-menu-b { min-width: 0; width: max-content; max-width: 22em; display: flex; flex-wrap: wrap; gap: 4px; }
 .o-mnote { padding: 0 14px 8px; color: var(--tx3); font-size: var(--fs-xs); font-weight: 450; }
 .o-mnote:empty { display: none; }
+.o-mtag { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 4px; background: var(--warn-soft); color: var(--warn-tx); font-weight: 600; white-space: nowrap; }
+.o-empty.o-fail { color: var(--dz-tx); font-weight: 700; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.o-msg .o-btn { margin-left: 8px; }
 .o-lchip {
   display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 10px; border: 1px solid var(--ln); border-radius: 999px;
   background: var(--pn); color: var(--tx3); font-size: var(--fs-xs); font-weight: 600; cursor: pointer; white-space: nowrap;
@@ -678,6 +677,9 @@ main { padding: var(--gap) var(--out) var(--out); }
 
 /* ───────────── 분석 ───────────── */
 .o-ana { display: grid; gap: var(--s3); margin-top: var(--s3); }
+.o-ana:focus { outline: none; }
+.o-anah { font-size: var(--fs-title); font-weight: 700; letter-spacing: -.01em; padding: 4px 2px 0; }
+.o-anago { margin-left: auto; }
 .o-strip { display: grid; grid-auto-flow: column; grid-auto-columns: 152px; gap: 10px; overflow-x: auto; padding: 2px 14px 14px; scroll-snap-type: x proximity; }
 .o-strip > li { scroll-snap-align: start; }
 .o-fitem { width: 100%; display: grid; gap: 4px; padding: 0; border: 0; background: none; text-align: left; cursor: pointer; }
@@ -895,12 +897,12 @@ body.room .o-qrow { grid-template-columns: 12px minmax(0, 1fr); }
 @media (max-width: 767px) {
   :root { --out: 10px; --gap: 8px; --fs-kpi: 22px; --fs-xl: 17px; --row-h: 64px; --kpi-h: 64px; --fs-addr: 16px; --fs-sub: 13px; }
   .o-top { padding: 6px 10px; gap: 4px 8px; }
-  .o-gu, .o-clock, .o-pill, #o-room, #o-full, .o-tools a.o-ibtn:not(.o-dash) { display: none; }
+  .o-gu, .o-clock, .o-pill, #o-full { display: none; }
+  .o-anago { flex: none; min-height: 44px; padding: 0 10px; }
   .o-ctx { order: 10; flex: 1 1 100%; font-size: 12px; }
   .o-save { order: 2; max-width: 10.5em; min-height: 36px; padding: 0 10px; }
   .o-tools { order: 3; }
   .o-bar { gap: 6px; padding: 6px 10px; flex-wrap: nowrap; }
-  .o-views [role="tab"] { padding: 0 10px; min-height: 36px; }
   .o-fdong { flex: 1 1 auto; min-width: 0; }
   .o-fdong .o-sel { width: 100%; min-height: 44px; }
   .o-ftg, .o-fsrch { display: inline-flex; min-height: 44px; min-width: 44px; padding: 0 10px; }

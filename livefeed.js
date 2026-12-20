@@ -15,6 +15,7 @@ const SVGNS = 'http://www.w3.org/2000/svg';
 const svg = (tag, attrs = {}) => { const e = document.createElementNS(SVGNS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
 const r3 = (v) => Math.round(v * 1000) / 1000;
 const CAR = '청소차 1호';
+const PHOTO_LABEL = '성동구 신고 사진 · 저장된 판정'; // 사진을 보일 때: 강서구 영상·청소차·속도 표시를 쓰지 않는다
 // 카메라 영상: 강서구 노면청소차 블랙박스 4채널 화면(강서구청 제공)을 휴대폰으로 찍은 것과, 그중 연석 쪽 채널만 잘라 낸 것
 const VIEWS = {
   quad: { name: '4채널', cam: '4채널 · 연석 쪽 판독', src: 'media/fourch.mp4', poster: 'media/fourch.jpg' },
@@ -46,6 +47,7 @@ const OTHER = { high: '상', mid: '중', low: '하' };
  *  opts.feedRows: ‘방금 들어온 판정’ 줄 수 · opts.onPick(rec): 그 줄을 눌렀을 때
  *  opts.onExpand(), opts.onCollapse(): 작은 창의 ‘크게’ · ‘접기’
  *  opts.compact: 카메라 화면만 보인다 (단계·기록·조작부는 숨김) · opts.onDeliver(rec): 한 장면의 판정이 끝날 때마다
+ *  opts.onMedia('video' | 'photo'): 화면이 강서구 녹화 영상 ↔ 성동구 신고 사진으로 바뀔 때 (출처 표시를 바꾸라고)
  * 반환: { place(), setActive(bool), dock('home' | 'pip' | 'none'), inspect(rec), ready: Promise }
  */
 export function createLiveFeed(root, opts = {}) {
@@ -326,8 +328,15 @@ export function createLiveFeed(root, opts = {}) {
   }
 
   // ───────────── 그리기 ─────────────
+  let mediaKind = '';
   function paintCam() {
     const r = S.cur, driving = S.phase === 'drive' || !r;
+    // 출처 표시: 영상(강서구청 제공 녹화 · 가상 주행)과 사진(성동구 신고 · 저장된 판정)을 섞지 않는다
+    hTlTx.textContent = driving ? VIEWS[S.view].cam : PHOTO_LABEL;
+    rec.hidden = !driving; hTr.hidden = !driving; hBl.hidden = !driving;
+    cam.classList.toggle('photo', !driving);
+    const kind = driving ? 'video' : 'photo';
+    if (kind !== mediaKind) { mediaKind = kind; if (opts.onMedia) opts.onMedia(kind); }
     cam.classList.toggle('drive', driving);
     cam.classList.toggle('quad', S.view === 'quad');
     ff.hidden = driving; back.hidden = driving;
@@ -362,7 +371,7 @@ export function createLiveFeed(root, opts = {}) {
       verdict.replaceChildren(el('b', '', GRADES[r.key].name), el('span', '', `${GRADES[r.key].plain} · ${GRADES[r.key].action}`));
       verdict.className = `lf-vd c-${r.key}`; verdict.hidden = false;
     } else verdict.hidden = true;
-    cam.setAttribute('aria-label', `${CAR} 카메라에서 꺼낸 장면 (${placeName(r)}): ${st >= 2 ? `판정 ${GRADES[r.key].name} ${GRADES[r.key].plain}` : '판독 중'}`);
+    cam.setAttribute('aria-label', `성동구 신고 사진 (${placeName(r)}): ${st >= 2 ? `저장된 판정 ${GRADES[r.key].name} ${GRADES[r.key].plain}` : '저장된 판정 보여 주는 중'}`);
     syncVideo();
   }
   // ───────────── 영상: 주행 중에만 재생. 화면 밖·탭 뒤·멈춤이면 멈춘다. 움직임 줄이기 설정이면 포스터만 두고 누르면 재생 ─────────────
@@ -390,7 +399,6 @@ export function createLiveFeed(root, opts = {}) {
     if (!VIEWS[id] || S.view === id) return;
     S.view = id;
     for (const k in vBtns) vBtns[k].setAttribute('aria-pressed', String(k === id));
-    hTlTx.textContent = VIEWS[id].cam;
     const was = vidLoaded;
     vid.pause(); vid.poster = media(VIEWS[id].poster);
     if (was) { vidLoaded = ''; vid.removeAttribute('src'); vid.load(); }
@@ -402,7 +410,9 @@ export function createLiveFeed(root, opts = {}) {
     let lat, lng;
     if (S.phase !== 'drive' && S.cur && S.cur.located) { lat = S.cur.lat; lng = S.cur.lng; }
     else if (S.car) { const ll = unproject(S.car[0], S.car[1]); lat = ll.lat; lng = ll.lng; }
-    hBr.textContent = lat != null ? `${S.phase !== 'drive' && S.cur && S.cur.located ? '신고 위치' : '가상 위치'} ${gps(lat, lng)}` : '위치 –';
+    const photo = S.phase !== 'drive' && S.cur;
+    hBr.hidden = !!photo && !S.cur.located; // 사진에는 청소차의 가상 위치를 붙이지 않는다
+    hBr.textContent = lat != null ? `${photo ? '신고 위치' : '가상 위치'} ${gps(lat, lng)}` : '위치 –';
   }
   function paintSteps() {
     stepBtns.forEach((b, i) => {

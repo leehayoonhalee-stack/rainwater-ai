@@ -63,3 +63,6 @@ export const OFFICIAL_REFS = Object.freeze([
 ]);
 
 export const mmText = (v) => (v == null || !Number.isFinite(v) ? '자료 없음' : `${v >= 10 ? Math.round(v) : (Math.round(v * 10) / 10).toFixed(1)}mm`);
+
+/** sw.js 가 네트워크 실패 때 돌려준 강수 저장본이면 그 저장 시각(ms), 아니면 0. 받은 시각을 지금으로 고쳐 쓰지 않는다 */
+export const swCachedAt = (res) => { const v = Number(res && res.headers && res.headers.get('x-sw-cached-at')); return Number.isFinite(v) && v > 0 ? v : 0; };

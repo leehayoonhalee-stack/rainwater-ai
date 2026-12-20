@@ -75,7 +75,7 @@ export function initLayers(o) {
     else if (id === 'route') await drawRoute();
     else if (id === 'hot') drawHot();
     else if (id === 'rain') await drawRain();
-    renderInfo(); place();
+    renderInfo(); place(); rmap.queueLabels();
   }
   function updateAll() { for (const id of IDS) update(id); }
 
@@ -302,7 +302,9 @@ export function initLayers(o) {
       const L = S.rain.list || [];
       const bad = L.filter((x) => x.danger || x.warn);
       const p = el('p', 'lysum');
-      if (!L.length) p.append('비 없음');
+      if (S.rain.stale) p.append('갱신 지연'); // 저장본: ‘비 없음’을 단정하지 않는다
+      else if (!S.rain.by || !S.rain.by.size) p.append('자료 없음');
+      else if (!L.length) p.append('비 없음');
       else {
         p.append(`비 오는 곳 ${L.length}곳`);
         if (bad.length) { p.append(' · '); p.appendChild(el('b', 'rd', bad.map((x) => `${x.name} ${x.danger ? '위험' : '주의'}`).join(', '))); }
@@ -481,7 +483,7 @@ export function initLayers(o) {
     setPicking, picking: () => S.picking, resetStart, start: startPt, ownStart: () => !!S.start,
     routeState: () => ({ busy: S.routeBusy, err: S.routeErr, route: S.route, start: startPt(), own: !!S.start }),
     /** 순번 표식 강조 (고른 장소) */
-    markStop(id) { for (const m of marks) if (m.layer === 'route') m.el.classList.toggle('on', m.el.dataset.id === id); if (o.declutter) place(); },
+    markStop(id) { for (const m of marks) if (m.layer === 'route') m.el.classList.toggle('on', m.el.dataset.id === id); if (o.declutter) place(); rmap.queueLabels(); },
     /** 지도를 옮긴 뒤: 강수량은 새 지역으로 다시 묻고, 성동구 밖이면 성동구 전용 그림을 숨긴다 */
     onNavigate() { updateAll(); },
     /** 경로에 넣을 지점이 바뀌었을 때 */

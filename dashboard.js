@@ -3,14 +3,16 @@
 //    판정 모델을 받지 않는다. 실제 출동 정보가 아니다.
 //  · 지도: 서울특별시(25개 구) → 구 → 동. ‘위로’·이동 경로(서울특별시 › 성동구 › 동)·브라우저 뒤로 가기로 한 단계씩 올라간다.
 //    판정 자료는 성동구(와 내 사진의 위치)에만 있다. 다른 구는 ‘자료 없음’으로 회색이다 (값을 만들어 넣지 않는다).
-//  · 내 사진: 앱(./#judge)에서 판정해 저장하면 같은 기기의 저장소(IndexedDB)에서 읽어 맨 위와 지도에 올린다
+//  · 내 사진: 앱(./#judge)에서 판정해 저장하면 같은 기기의 저장소(IndexedDB)에서 읽어 목록 맨 위와 지도 점(흰 가운데 점)에 올린다
 //    (BroadcastChannel 알림 + 화면이 보일 때 4초마다 확인). 바깥 서버로 보내지 않는다.
+//    공개 자료 집계(판정 수·등급·동 순위·지도 색·요약)는 재생 기록(S.judged)만 센다. 내 사진은 S.mineList 에 따로 두고 ‘내 판정 N장’으로만 센다.
+//    개발용 가짜 판정(it.mock)은 이 화면 주소에도 ?mock 이 있을 때만 내 사진으로 보인다.
 //  · 화면이 가려지면(다른 탭) 멈추고, 동작 줄이기 설정이면 자동으로 넘기지 않는다(‘다음’으로 한 장씩).
 import { $, el, GRADES, ORDER, NEED, num, chip, photoFrame, placeName, infoDialog } from './ui.js';
 import { loadSd, pipeline, heatOf, dateText, myRecord, SD_SGG } from './data.js';
 import { project } from './map.js';
 import { DashboardMap } from './dashboard-map.js';
-import { gradeCounts, unknownReasons, replayPairs, opsHref } from './dashboard-insights.js';
+import { gradeCounts, unknownReasons, replayPairs } from './dashboard-insights.js';
 import { findHotspots } from './hotspots.js';
 import { allItems } from './db.js';
 
@@ -22,7 +24,7 @@ const SEOUL = ['11'];
 const MOCK = new URLSearchParams(location.search).get('mock');
 
 const S = {
-  sd: null, order: [], idx: 0, judged: [], mine: new Map(), baseline: null,
+  sd: null, order: [], idx: 0, judged: [], feed: [], mineList: [], mine: new Map(), baseline: null,
   playing: !reduceMotion.matches, speed: 1, timer: 0, show: new Set(ORDER), sel: null, pulses: [],
   effects: new Set(), epoch: 0,
 };
@@ -35,7 +37,6 @@ function buildOrder(sd) {
   return list.sort((a, b) => (a.rdate || '').localeCompare(b.rdate || '') || String(a.rn).localeCompare(String(b.rn), 'ko', { numeric: true }));
 }
 const shortAddr = (r) => (r.mine && !r.addr ? '위치 확인 전' : placeName(r, true) || r.addr || '위치 미상');
-const placeOf = (r) => (S.sd && r.addr ? S.sd.places.find((p) => p.addr === r.addr) : null);
 const afterOf = (r) => (S.sd && r.rn ? S.sd.recs.find((x) => x.rn === r.rn && x.k === '처리결과' && x.thumb) : null);
 
 // ───────────── 숫자 · 막대 ─────────────
@@ -49,6 +50,7 @@ function paintCounts() {
     const s = el('span', 'dh-n c-' + k); s.appendChild(el('i', 'dh-dot')); s.append(GRADES[k].name + ' '); s.appendChild(el('b', '', num(c[k])));
     box.appendChild(s);
   }
+  if (S.mineList.length) box.appendChild(el('span', 'dh-n dh-n-mine', `내 판정 ${num(S.mineList.length)}장 · 집계 제외`));
   const bar = $('#dh-stack');
   if (!bar.firstChild) for (const k of ORDER) { const i = el('i', 'c-' + k); i.dataset.k = k; bar.appendChild(i); }
   for (const i of bar.children) i.style.flexGrow = String(n ? c[i.dataset.k] : 0);
@@ -132,8 +134,8 @@ function streamItem(r, fresh) {
 }
 function renderStream() {
   const ol = $('#dh-stream'); ol.replaceChildren();
-  for (let i = S.judged.length - 1; i >= 0; i--) ol.appendChild(streamItem(S.judged[i], false));
-  if (!S.judged.length) ol.appendChild(el('li', 'dh-empty', S.playing ? '곧 첫 사진이 들어옵니다…' : '‘재생’ 또는 ‘다음’을 누르면 신고일 순서대로 판정 결과가 들어옵니다.'));
+  for (let i = S.feed.length - 1; i >= 0; i--) ol.appendChild(streamItem(S.feed[i], false));
+  if (!S.feed.length) ol.appendChild(el('li', 'dh-empty', S.playing ? '곧 첫 사진이 들어옵니다…' : '‘재생’을 누르면 시작합니다'));
 }
 function pushStream(r) {
   const ol = $('#dh-stream');
@@ -183,7 +185,7 @@ function repaintMap() {
   rmap.paint(); markNoData();
   const lvl = rmap.st.level;
   // 구 단위(서울특별시)에서는 점 대신 구 위에 판정 수를 단다. 구 안으로 들어가면 점(가까우면 묶음)
-  const pts = lvl >= 2 ? contextRecords().filter((r) => r.lat != null && S.show.has(r.key)).map(pointOf) : [];
+  const pts = lvl >= 2 ? contextRecords().concat(contextMine()).filter((r) => r.lat != null && S.show.has(r.key)).map(pointOf) : [];
   const selId = S.sel && S.sel.id;
   rmap.setPoints(pts);
   if (selId) { const p = pts.find((x) => x.id === selId); if (p) rmap.selectPoint(p, false); }
@@ -253,27 +255,21 @@ window.addEventListener('popstate', (e) => {
 });
 
 // ───────────── 먼저 확인할 곳 · 동별 순위 ─────────────
-function contextRecords() {
+function inContext(list) {
   const st = rmap?.st;
-  if (!st || st.level === 1) return S.judged.filter((r) => String(r.codes?.sgg) === SD_SGG);
-  return S.judged.filter((r) => String(r.codes?.sgg) === String(st.g?.code) && (st.level < 3 || String(r.codes?.dong) === String(st.d?.code)));
+  if (!st || st.level === 1) return list.filter((r) => String(r.codes?.sgg) === SD_SGG);
+  return list.filter((r) => String(r.codes?.sgg) === String(st.g?.code) && (st.level < 3 || String(r.codes?.dong) === String(st.d?.code)));
 }
-function opsLink(kind, value) {
-  const a = el('a', 'btn btn-secondary dh-ops', '관제에서 배정·경로 짜기 ↗');
-  a.href = opsHref(kind, value); a.target = '_blank'; a.rel = 'noopener';
-  a.setAttribute('aria-label', `${a.textContent} (새 창)`);
-  return a;
-}
+/** 지도 범위 안의 재생 기록 (공개 자료 집계는 이것만) */
+const contextRecords = () => inContext(S.judged);
+/** 지도 범위 안의 내 사진 (점으로만 보이고 집계에는 넣지 않는다) */
+const contextMine = () => inContext(S.mineList);
 function paintTop() {
   const st = rmap?.st, records = contextRecords(), c = gradeCounts(records);
   const dong = st?.level === 3, city = !st || st.level === 1;
   const name = dong ? st.d.name : city ? '성동구' : st.g.name;
   $('#dh-top-t').textContent = dong ? `${name} 현황` : `${name} 누적 요약`;
   $('#dh-context-tag').textContent = city ? '서울특별시에서 보기' : '지도 범위의 누적 판정';
-  const header = $('#dh-top-t').closest('header');
-  header.classList.add('dh-context-head');
-  header.querySelector('.dh-ops')?.remove();
-  if (dong) header.appendChild(opsLink('dong', name));
   const context = $('#dh-context'); context.replaceChildren();
   context.appendChild(el('p', 'dh-summary', `판정 ${num(records.length)}장 · 점검 필요 ${num(c.high + c.mid + c.capped)}장`));
   const split = el('div', 'dh-local-split');
@@ -288,9 +284,9 @@ function paintTop() {
     ratio.setAttribute('aria-label', `${name} 등급 비율: ${ORDER.map((k) => `${GRADES[k].name} ${records.length ? Math.round(100 * c[k] / records.length) : 0}%`).join(', ')}`);
     for (const k of ORDER) { const segment = el('i', 'c-' + k); segment.style.flexGrow = String(c[k]); ratio.appendChild(segment); }
     context.appendChild(ratio);
-    const hot = findHotspots(S.judged.filter((r) => !r.mine));
+    const hot = findHotspots(S.judged);
     const n = hot.filter((h) => h.reports.some((r) => r.recs.some((rec) => String(rec.codes?.dong) === String(st.d.code)))).length;
-    context.appendChild(el('p', 'dh-hot-count', `신고 집중 지역 ${num(n)}곳 · 같은 주소 또는 50m 안에 막힘 관련 신고 2건 이상`));
+    context.appendChild(el('p', 'dh-hot-count', `신고 집중 지역 ${num(n)}곳 (50m 안 2건 이상)`));
   } else if (city) {
     const go = el('button', 'dh-context-go', '성동구 동별로 보기 →'); go.type = 'button';
     go.addEventListener('click', () => rmap?.go([SEOUL[0], SD_SGG])); context.appendChild(go);
@@ -380,12 +376,7 @@ function select(r, opener) {
   const af = r.mine ? null : afterOf(r);
   if (af) pair.appendChild(fig(af, '처리 결과 (같은 신고)'));
   box.appendChild(pair);
-  box.appendChild(el('p', 'dh-note', r.mine ? '사진 상태에 따라 실제 막힘 정도와 다를 수 있습니다. 이 기기에만 저장된 판정입니다.' : '사진 상태에 따라 실제 막힘 정도와 다를 수 있습니다. 지난 신고 기준이라 지금 상태와 다를 수 있습니다.'));
-  const p = placeOf(r);
-  // 관제 자료에는 공개 신고 장소만 있다: 내 사진은 장소 대신 그 동으로 넘긴다
-  if (r.mine) { if (r.dong) box.appendChild(opsLink('dong', r.dong)); }
-  else if (r.addr || p) box.appendChild(opsLink('place', r.addr || p.addr || p.id));
-  if (p) { const a = el('a', 'btn btn-secondary dh-go', '청소 지도에서 보기 (새 창)'); a.href = `./#map-place-${p.id}`; a.target = '_blank'; a.rel = 'noopener'; box.appendChild(a); }
+  if (!r.mine) box.appendChild(el('p', 'dh-note', '지난 신고 기준 · 지금 상태와 다를 수 있음'));
   // 지도: 그 동으로 옮겨 그 점을 고른다
   if (rmap && r.lat != null && r.codes && r.codes.dong) {
     const want = [SEOUL[0], String(r.codes.sgg || SD_SGG), String(r.codes.dong)];
@@ -438,7 +429,8 @@ function flyPhoto(r, li, done) {
 }
 function add(r, fresh = true) {
   cancelEffects();
-  S.judged.push(r);
+  S.feed.push(r);
+  if (r.mine) S.mineList.push(r); else S.judged.push(r);
   const li = fresh ? pushStream(r) : null;
   flyPhoto(r, li, () => {
     paintResults();
@@ -455,15 +447,16 @@ function step() {
 function restart() {
   cancelEffects();
   S.idx = 0;
-  S.judged = S.judged.filter((r) => r.mine);
+  S.judged = [];
+  S.feed = S.feed.filter((r) => r.mine);
   closeDetail(); renderStream(); paintResults();
 }
 /** 신고일 막대: 그 지점까지 판정한 상태로 바로 맞춘다 */
 function seek(v) {
   cancelEffects(); closeDetail();
   v = Math.max(0, Math.min(S.order.length, v | 0));
-  const mine = S.judged.filter((r) => r.mine);
-  S.idx = v; S.judged = S.order.slice(0, v).concat(mine);
+  S.idx = v; S.judged = S.order.slice(0, v);
+  S.feed = S.judged.concat(S.mineList);
   renderStream(); paintResults();
 }
 function jumpEnd() { setPlaying(false); seek(S.order.length); }
@@ -496,16 +489,26 @@ function setPlaying(v) {
   if (v && S.order.length && S.idx >= S.order.length) restart();
   S.playing = !!v; paintPlay(); schedule();
   if (live) live.setPlaying(S.playing);
-  if (!S.judged.length) renderStream();
+  if (!S.feed.length) renderStream();
 }
 
 // ───────────── 내 사진 (다른 창에서 저장 → 여기 반영) ─────────────
 async function checkMine() {
+  if (!S.sd) return; // 재생 자료가 준비된 뒤에만 (위치 자료 실패 화면을 덮지 않게)
   let items;
   try { items = await allItems(); } catch { return; }
   if (!S.baseline) { S.baseline = new Set(items.map((i) => i.id)); return; } // 이 쪽을 열기 전 기록은 올리지 않는다
+  // 앱에서 지운 내 사진은 여기서도 뺀다
+  const alive = new Set(items.map((i) => i.id));
+  const gone = [...S.mine.keys()].filter((id) => !alive.has(id));
+  if (gone.length) {
+    cancelEffects();
+    for (const id of gone) { const r = S.mine.get(id); S.mine.delete(id); S.mineList = S.mineList.filter((x) => x !== r); S.feed = S.feed.filter((x) => x !== r); if (S.sel === r) closeDetail(); }
+    renderStream(); paintResults();
+  }
   for (const it of items) {
     if (S.baseline.has(it.id)) continue;
+    if (it.mock && !MOCK) continue; // 개발용 가짜 판정은 ?mock 으로 연 화면에서만
     const r = myRecord(it);
     r.mine = true;
     const was = S.mine.get(it.id);
@@ -525,7 +528,7 @@ let pollT = 0;
 function poll() { clearInterval(pollT); pollT = 0; if (visible()) pollT = setInterval(checkMine, 4000); }
 if (typeof BroadcastChannel === 'function') { const bc = new BroadcastChannel('dalbit-judge'); bc.onmessage = () => checkMine(); }
 
-// ───────────── 자료 기준 ⓘ · 전체 화면 · 단축키 ─────────────
+// ───────────── 자료 기준 ⓘ · 전체 화면 · 단축키(Space 재생·멈춤 등) ─────────────
 async function showBasis(opener) {
   const P = S.sd.pipe || pipeline(S.sd.recs, S.sd.places);
   const ol = el('ol', 'bs-steps');
@@ -552,26 +555,16 @@ document.addEventListener('fullscreenchange', () => {
   const on = !!document.fullscreenElement;
   fsBtn.setAttribute('aria-pressed', String(on)); fsBtn.querySelector('span').textContent = on ? '전체 화면 끝' : '전체 화면';
 });
-function shortcutHelp(opener) {
-  const list = el('dl', 'dh-shortcuts');
-  for (const [key, text] of [['Space', '재생·멈춤'], ['→', '다음 사진'], ['N', '다음 상 등급 사진'], ['1 / 2 / 3', '서울 / 성동구 / 대표 동'], ['E', '전체 결과 바로 보기'], ['F', '전체 화면 전환'], ['Esc', '상세·도움말 닫기'], ['?', '단축키 안내']]) list.append(el('dt', '', key), el('dd', '', text));
-  infoDialog({ title: '발표 단축키', opener, body: [list, el('p', '', '입력 중에는 단축키가 동작하지 않습니다. 지도에 초점이 있을 때 Space는 지역 선택으로 동작합니다.')] });
-}
-$('#dh-help').addEventListener('click', (e) => shortcutHelp(e.currentTarget));
-$('#dh-present').addEventListener('click', (e) => {
-  const on = document.body.classList.toggle('dh-present');
-  e.currentTarget.setAttribute('aria-pressed', String(on));
-});
 document.addEventListener('keydown', (e) => {
   if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
   const t = e.target, tag = t && t.tagName;
   const typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (t && t.isContentEditable);
   if (document.querySelector('.idlg-back, .lbox:not([hidden])')) return; // 대화 상자·사진 크게 보기가 열려 있으면 그쪽이 받는다
   if (typing || e.repeat) return;
+  if (!S.sd) return; // 자료(또는 위치 자료) 준비 전에는 재생 단축키를 받지 않는다
   if (e.key === 'Escape') { closeDetail(); rmap?.hideNoData?.(true); return; }
   const key = e.key.toLowerCase();
-  if (key === '?' ) { e.preventDefault(); shortcutHelp(t); }
-  else if (key === ' ' && !t.closest?.('.rmap')) { e.preventDefault(); setPlaying(!S.playing); }
+  if (key === ' ' && !t.closest?.('.rmap')) { e.preventDefault(); setPlaying(!S.playing); }
   else if (key === 'arrowright') { e.preventDefault(); step(); schedule(); }
   else if (key === 'n') { e.preventDefault(); nextHigh(); }
   else if (key === 'e') { e.preventDefault(); jumpEnd(); }
@@ -603,7 +596,6 @@ $('#dh-range').addEventListener('input', (e) => { seek(+e.target.value); schedul
     box.appendChild(b);
   }
 })();
-if (MOCK) $('#dh-mine').href = `./?mock=${encodeURIComponent(MOCK)}#judge`; // 개발용 가짜 판정을 앱 쪽에도 넘긴다
 
 document.addEventListener('visibilitychange', () => { schedule(); poll(); if (visible()) checkMine(); });
 reduceMotion.addEventListener('change', () => { if (reduceMotion.matches) { cancelEffects(); paintResults(); setPlaying(false); } });
@@ -616,9 +608,18 @@ async function start() {
     $('#dh-stream').replaceChildren(el('li', 'dh-empty', `자료를 불러오지 못했습니다. (${String((e && e.message) || e)})`));
     return;
   }
+  if (sd.locFailed) { // 위치 자료를 못 받으면 재생할 사진이 0장처럼 보인다 → 0이 아니라 ‘모름’
+    const li = el('li', 'dh-empty', '위치 자료를 불러오지 못했습니다 ');
+    const rb = el('button', 'dh-b', '다시 시도'); rb.type = 'button'; rb.addEventListener('click', () => location.reload()); li.appendChild(rb);
+    $('#dh-stream').replaceChildren(li);
+    const n = el('span', 'dh-n'); n.append('판정 '); n.appendChild(el('b', '', '—')); n.append('장');
+    $('#dh-count').replaceChildren(n);
+    $('#dh-range-o').textContent = '—';
+    for (const id of ['#dh-pp', '#dh-next', '#dh-reset', '#dh-end', '#dh-range']) $(id).disabled = true;
+    S.playing = false; paintPlay();
+    return;
+  }
   S.sd = sd; S.order = buildOrder(sd);
-  const P = pipeline(sd.recs, sd.places);
-  $('#dh-pipeline').textContent = `사진 ${num(P.photos)}장 중 위치 공개 ${num(P.locatedOnsetPhotos)}장을 지도에 표시`;
   paintMonths(); renderStream(); paintResults();
   await checkMine(); poll();
   rmap = new DashboardMap($('#dh-map'), {
@@ -633,7 +634,12 @@ async function start() {
   // 별도 출처의 녹화 영상 4채널과 가상 주행. 사진의 위치·집계와 섞지 않는다.
   import('./livefeed.js').then(({ createLiveFeed }) => {
     // 영상의 가상 주행은 사진 재생과 독립된 출처다. 지도·누적 수는 사진 재생만 반영한다.
-    live = createLiveFeed($('#dh-cam'), { recs: sd.recs, compact: true, feedRows: 0 });
+    const camT = $('#dh-cam-t'), camTag = camT.parentElement.querySelector('.dh-tag');
+    const onMedia = (kind) => { // 출처 표시: 영상(강서구청) ↔ 사진(성동구 신고)
+      camT.textContent = kind === 'photo' ? '신고 사진 판정' : '청소차 녹화 영상';
+      if (camTag) camTag.textContent = kind === 'photo' ? '사진: 성동구 공개 신고' : '영상: 강서구청 제공';
+    };
+    live = createLiveFeed($('#dh-cam'), { recs: sd.recs, compact: true, feedRows: 0, onMedia });
     live.setActive(true);
     live.setSpeed(S.speed);
     if (!S.playing) live.setPlaying(false);

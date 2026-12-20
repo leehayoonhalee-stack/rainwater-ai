@@ -4,7 +4,7 @@
 // 기준은 rain-policy.js 하나 (관제 ops-rain.js 와 같다): 1시간 3mm 미만 약한 비 · 3~15mm 보통 비 ·
 //   15~30mm 강한 비(점검 주의) · 30mm 이상 매우 강한 비(점검 위험) · 3시간 60mm 이상이면 점검 위험.
 //   달빗의 점검 기준이며 기상청 특보가 아니다. 응답 값이 없으면 0mm 로 바꾸지 않고 '자료 없음'으로 둔다.
-import { RAIN_STAGES, rainCheck, parseMm } from './rain-policy.js';
+import { RAIN_STAGES, rainCheck, parseMm, swCachedAt } from './rain-policy.js';
 const API = 'https://api.open-meteo.com/v1/forecast';
 const TTL = 10 * 60 * 1000;
 const cache = new Map();
@@ -28,7 +28,8 @@ export function classify(mm1, mm3) {
 export async function fetchRain(key, pts) {
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < TTL) return hit.data;
-  const by = new Map(); let time = '';
+  const by = new Map(); let time = '', cachedAt = 0;
+  const hourNow = seoulNow().slice(0, 13) + ':00';
   for (let i = 0; i < pts.length; i += 60) {
     const part = pts.slice(i, i + 60);
     const q = new URLSearchParams({
@@ -41,6 +42,7 @@ export async function fetchRain(key, pts) {
     try { res = await fetch(`${API}?${q}`, { signal: ctl.signal, credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store' }); }
     finally { clearTimeout(t); }
     if (!res.ok) throw new Error(`강수량 응답 오류 (${res.status})`);
+    const ca = swCachedAt(res); if (ca && (!cachedAt || ca < cachedAt)) cachedAt = ca;
     let js = await res.json();
     if (!Array.isArray(js)) js = [js];
     js.forEach((r, k) => {
@@ -50,6 +52,8 @@ export async function fetchRain(key, pts) {
       const idx = h.time.map((tm, j) => j).filter((j) => h.time[j] <= now);
       const last = idx.slice(-3);
       if (!last.length) return;
+      // 저장본(sw.js)이라 지금 시각 칸이 없으면 ‘지난 1시간’이 아니다 → 이 지역은 자료 없음
+      if (h.time[last[last.length - 1]] < hourNow) return;
       const v = (j) => parseMm(h.precipitation && h.precipitation[j]); // 없는 값은 null (0mm 아님)
       const mm1 = v(last[last.length - 1]);
       if (mm1 == null) return; // 지금 시각 값이 없으면 이 지역은 '자료 없음'
@@ -59,8 +63,8 @@ export async function fetchRain(key, pts) {
       by.set(part[k].code, { mm1, mm3 });
     });
   }
-  const data = { time, by };
-  cache.set(key, { at: Date.now(), data });
+  const data = { time, by, at: cachedAt || Date.now(), stale: !!cachedAt };
+  cache.set(key, { at: cachedAt || Date.now(), data }); // 저장본은 다음에 바로 다시 묻는다
   return data;
 }
 /** 서울 시각 'YYYY-MM-DDTHH:MM' */

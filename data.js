@@ -118,7 +118,7 @@ export function myRecord(it) {
   const L = it.loc || null;
   const located = !!(L && L.lat != null && L.lng != null);
   return {
-    id: 'm' + it.id, myId: it.id, src: 'my', mine: true, key: it.gradeKey || 'unknown', p: it.prob, ts: it.ts, box: it.bbox, thumb: it.thumb,
+    id: 'm' + it.id, myId: it.id, src: 'my', mine: true, mock: !!it.mock, key: it.gradeKey || 'unknown', p: it.prob, ts: it.ts, box: it.bbox, thumb: it.thumb,
     codes: (L && L.codes) || {}, located, lat: located ? L.lat : null, lng: located ? L.lng : null,
     addr: L ? [L.sido, L.sgg, L.dong].filter(Boolean).join(' ') : '', dong: L ? L.dong || '' : '', loc: L, item: it,
   };
@@ -204,7 +204,7 @@ export function buildPlaces(recs, hot = []) {
 
 // ───────────── 읽기 ─────────────
 let sdPromise = null;
-/** sd = { meta, items, recs, s(전체 집계), loc, mapIndex, hot, places } */
+/** sd = { meta, items, recs, s(전체 집계), loc, locFailed(위치 자료를 받지 못함 → 장소 0곳은 '없음'이 아니라 '모름'), mapIndex, hot, places } */
 export function loadSd() {
   if (sdPromise) return sdPromise;
   const get = async (path) => {
@@ -226,9 +226,11 @@ export function loadSd() {
       const counts = { photos: items.length, reports: new Set(items.map((x) => x.rn).filter(Boolean)).size, placeReports: places.reduce((t, p) => t + p.reports, 0), places: places.length, need: places.filter((p) => p.key === 'high' || p.key === 'mid').length };
       const hs = hotSummary(hot);
       counts.hotSpots = hs.spots; counts.multiDay = hs.multiDay; counts.hotAddrs = hs.addrs;
-      return { meta: raw.meta || {}, items, recs, s: aggregate(items), loc: loc ? (loc.meta || {}) : null, mapIndex, hot, places, counts, pipe: pipeline(recs, places) };
+      return { meta: raw.meta || {}, items, recs, s: aggregate(items), loc: loc ? (loc.meta || {}) : null, locFailed: !loc, mapIndex, hot, places, counts, pipe: pipeline(recs, places) };
     });
   sdPromise.catch(() => { sdPromise = null; });
+  // 위치 자료만 못 받았으면 다음 loadSd() 는 처음부터 다시 받는다 (‘다시 시도’)
+  sdPromise.then((sd) => { if (sd.locFailed) sdPromise = null; }, () => {});
   return sdPromise;
 }
 

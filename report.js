@@ -223,7 +223,7 @@ function confusing(sd, h) {
   };
   const box = el('div', 'ai-conf');
   box.appendChild(el('h3', 'sub-h', 'AI가 헷갈리기 쉬운 경우'));
-  box.appendChild(el('p', 'rp-fine', `시험 사진 ${num(h.n || 0)}장 중 팀 판정과 AI 등급이 다른 사진은 ${num((h.n || 0) - (h.same || 0))}장입니다. 그중 공개 사진이 있는 실제 예시입니다. 상자는 AI가 찾은 빗물받이 위치입니다.`));
+  box.appendChild(el('p', 'rp-fine', `팀 판정과 AI 등급이 다른 사진 ${num((h.n || 0) - (h.same || 0))}장 중 예시`));
   const ul = el('ul', 'acf-list');
   for (const { it, r, type } of pick) {
     const li = el('li', 'acf');
@@ -234,7 +234,6 @@ function confusing(sd, h) {
     li.appendChild(t); ul.appendChild(li);
   }
   box.appendChild(ul);
-  box.appendChild(el('p', 'rp-fine', '판정이 이상하면 결과 화면의 ‘판정 수정’으로 고칠 수 있습니다. 고친 판정은 이 기기에만 저장되고 모델을 다시 학습시키지 않습니다.'));
   return box;
 }
 
@@ -268,7 +267,7 @@ function renderDong(sd) {
   c.appendChild(ul);
   const lg = el('p', 'db-lg'); lg.innerHTML = '<i class="db-k need"></i>점검 필요(상·중·덮개) 판정이 있는 신고 <i class="db-k all"></i>그 밖의 신고';
   c.appendChild(lg);
-  c.appendChild(el('p', 'rp-fine', '공개 화면에서 주소를 확인할 수 있는 신고만 셌습니다. 주소가 가려진 신고는 빠져 있어 동별 실제 막힘 정도를 대표하지 않습니다.'));
+  c.appendChild(el('p', 'rp-fine', '주소가 공개된 신고만 셈'));
   return c;
 }
 
@@ -293,7 +292,7 @@ function renderScope(sd) {
   if (pipe && pipe.mappedReports != null) row('지도에 표시', `주소 공개 신고 ${num(pipe.mappedReports)}건 · ${num(pipe.places)}곳`);
   row('출처', '성동구 간편신고 공개 사진');
   c.appendChild(dl);
-  c.appendChild(el('p', 'rp-fine', '공개 화면에서 주소가 가려진 신고가 많아 지도에는 일부만 표시됩니다. 등급은 모두 AI 판정입니다.'));
+  c.appendChild(el('p', 'rp-fine', '주소가 공개된 신고만 표시'));
   return c;
 }
 function renderBasis(P) {

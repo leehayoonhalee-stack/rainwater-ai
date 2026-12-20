@@ -1,0 +1,88 @@
+/* 행정구역 대비는 페이지별 지도색과 분리한다. 데이터가 있는 면의 색상 혼합은 그대로 둔다. */
+.rmap .rm-stage {
+  --rm-sea: #e9f0f6;
+  --rm-fill: #dfe6ed;
+  --rm-hover: #cddff5;
+  --rm-border: #546b81;
+  --rm-edge: #205591;
+  --rm-near: #eef2f6;
+  --rm-near-line: #8193a6;
+  --rm-far: #f6f8fa;
+  --rm-ink: #1e344a;
+  --rm-muted: #536a80;
+  --rm-glow: #fff;
+  --rm-selected: #0c407f;
+  container-type: inline-size;
+}
+[data-theme="dark"] .rmap .rm-stage, .rmap[data-theme="dark"] .rm-stage {
+  --rm-sea: #0b121c;
+  --rm-fill: #263649;
+  --rm-hover: #354e69;
+  --rm-border: #b1c6db;
+  --rm-edge: #82c6ff;
+  --rm-near: #192535;
+  --rm-near-line: #829ab1;
+  --rm-far: #121c28;
+  --rm-ink: #f1f7ff;
+  --rm-muted: #c1d1e2;
+  --rm-glow: #000;
+  --rm-selected: #fff;
+}
+
+.rmap .rm-svg .rm-reg path,
+.rmap .rm-svg .rm-ctx path,
+.rmap .rm-svg .rm-out path {
+  vector-effect: non-scaling-stroke;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.rmap .rm-svg .rm-reg path,
+.rmap .rm-reg path.nodata,
+.rmap .rm-svg .rm-roads .rm-divisions {
+  stroke: var(--rm-border);
+  stroke-width: 1.4px;
+}
+.rmap .rm-reg path.nodata { fill: var(--rm-fill); }
+.rmap .rm-svg.has-sel .rm-reg path:not(.on) { opacity: 1; }
+.rmap .rm-svg .rm-reg path.on:not(.heat) { fill: color-mix(in srgb, var(--rm-edge) 23%, var(--rm-fill)); }
+.rmap .rm-svg .rm-reg path:focus-visible { stroke: var(--rm-edge); stroke-width: 3px; }
+.rmap .rm-svg .rm-ctx path { fill: var(--rm-near); stroke: var(--rm-near-line); stroke-width: 1.25px; }
+.rmap .rm-svg .rm-ctx path.far { fill: var(--rm-far); }
+.rmap .rm-svg .rm-ctx.locked path, .rmap .rm-svg .rm-ctx.local .far { pointer-events: none; }
+.rmap .rm-svg .rm-line.big { stroke: var(--rm-edge); stroke-width: 3px; }
+.rmap .rm-svg .rm-line.mid { stroke: var(--rm-border); stroke-width: 2px; stroke-opacity: 1; }
+.rmap .rm-svg .rm-hov { stroke: var(--rm-ink); stroke-width: 2px; stroke-opacity: .85; }
+
+/* HTML 라벨은 확대와 무관하게 화면 픽셀 크기를 유지한다. 클릭은 아래 표식과 지도로 통과한다. */
+.rmap .rm-labels { z-index: 1; pointer-events: none; font-size: clamp(11px, 2.25cqw, 13px); }
+.rmap .rm-lab { color: var(--rm-ink); font-weight: 650; text-shadow: none; }
+.rmap .rm-lab.near { color: var(--rm-muted); font-weight: 600; }
+.rmap .rm-lab.on { color: var(--rm-selected); font-size: 1.18em; font-weight: 850; }
+.rmap .rm-lab .nm, .rmap .rm-rlab {
+  paint-order: stroke fill;
+  -webkit-text-stroke: 3px var(--rm-glow);
+  text-shadow: 0 0 2px var(--rm-glow);
+}
+.rmap .rm-lab .ct { font-size: max(11px, .92em); }
+.rmap .rm-rlab { font-size: max(11px, .84em); -webkit-text-stroke-width: 2px; }
+
+/* 성동구 집계 단추가 서울 중심부의 여러 구를 가리지 않게 한다. */
+.dh-map .rm-marks > .dh-gu {
+  transform: none !important;
+  translate: none;
+  top: 8px;
+  left: 8px;
+  min-height: 38px;
+  padding: 4px 8px;
+  font-size: 11px;
+}
+.dh-map .dh-gu b { font-size: 13px; }
+.dh-map.in-nodata .rm-stage::after { content: none; }
+.dh-map.in-nodata .rm-bar::after {
+  content: "표시할 마커 없음";
+  flex: none;
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--text-2);
+}
+.dh-map.in-nodata .dh-pulse, .dsh-body:has(.dh-map.in-nodata) .dh-fly { visibility: hidden; }

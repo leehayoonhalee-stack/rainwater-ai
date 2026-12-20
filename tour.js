@@ -81,8 +81,6 @@ function steps(sd, p) {
     w.appendChild(row);
     w.appendChild(el('p', 'tr-meta', `${p.dong || ''} · 이 주소 신고 ${p.addrReports || p.reports || 1}건 · 반경 50m 신고 ${p.near || 0}건`));
     w.appendChild(el('p', 'tr-body', '관제 대시보드에서 이 주소를 점검 후보로 봅니다. 담당자가 점검 주기와 결과를 기록합니다.'));
-    const lk = el('a', 'tr-link', '관제 대시보드 새 창으로 보기'); lk.href = './ops.html'; lk.target = '_blank'; lk.rel = 'noopener';
-    w.appendChild(lk);
     return w;
   };
   const s6 = (close) => {

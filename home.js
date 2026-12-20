@@ -1,12 +1,13 @@
-// 홈 (#home, #qr): 제목 · 자료 기준 ⓘ · 30초 둘러보기 → 판정 사례 사진 한 장(누르면 지도에서 그 장소) → 추천 경로 예시 미리 보기와 숫자 세 칸 → 단추 두 개 → 카드
-// 휴대폰 375×812 에서 단추 두 개가 첫 화면에 보이도록 사진은 16:10, 높이 700px 이하에서는 104px 정사각 사진 + 오른쪽 글로 줄인다.
+// 홈 (#home, #qr): 제목 · 자료 기준 ⓘ → 화면 고르기 카드 다섯 장(청소 지도 · AI 판정 · 리포트 · 예상 대시보드 · 관제 대시보드)
+//  → 짧은 요약(판정 사례 사진 한 장 + 추천 경로 예시 숫자 세 칸) → 맨 아래 ‘30초 둘러보기’ 글 단추.
+// 두 대시보드는 따로 된 창(window.open popup)으로 연다. 막히면 <a target="_blank"> 그대로 새 탭, 휴대폰(767px 이하)은 새 탭.
+// 휴대폰(1023px 이하)의 사례는 104px 정사각 사진 + 오른쪽 글로 짧게, 데스크톱은 16:10.
 // 사진 칸 비율은 CSS 로 덮어쓰지 않고 여기서 photoFrame 에 넘긴다 (빗물받이 상자 좌표가 같은 잘라내기로 계산되게).
 // 판정 모델은 받지 않는다. 지도는 성동구에서 바로 시작하고(전국 지도 파일을 받지 않음), 손으로 움직이지 않는다.
 // 숫자는 모두 지난 신고(신고 당시 사진) 기준이다. 지금 출동할 일처럼 쓰지 않는다.
 import { $, el, GRADES, num, chip, placeName, photoFrame, openPhoto, infoDialog, cropRect, rainSafety } from './ui.js';
 import { rainCheck, RAIN_POLICY_NOTE } from './rain-policy.js';
 import { loadSd, routeStops, pipeline, SD_SGG } from './data.js';
-import { MULTI_LABEL, hotSummary } from './hotspots.js';
 import { RegionMap } from './map.js';
 import { initLayers } from './layers.js';
 import { SPEED_KMH, DEPOT } from './routes.js';
@@ -14,9 +15,9 @@ import { SPEED_KMH, DEPOT } from './routes.js';
 const SD_CODES = ['11', SD_SGG];
 let started = false, sd = null, layers = null, caseIdx = -1;
 const desktopMq = window.matchMedia('(min-width: 1024px)');
-const shortMq = window.matchMedia('(max-height: 700px) and (max-width: 1023px)');
-/** 사례 사진 칸 비율: 휴대폰 짧은 화면은 정사각(104×104), 그 밖은 16:10. 상자는 글자가 얹히는 휴대폰 일반 화면에서만 위쪽(33%)에 둔다 */
-const caseFrame = () => (shortMq.matches ? { frameAr: 1, fy: 0.5 } : (desktopMq.matches ? { frameAr: 16 / 10, fy: 0.5 } : { frameAr: 16 / 10, fy: 0.33 }));
+const shortMq = window.matchMedia('(max-width: 1023px)');
+/** 사례 사진 칸 비율: 휴대폰·태블릿은 정사각(104×104), 데스크톱은 16:10 */
+const caseFrame = () => (shortMq.matches ? { frameAr: 1, fy: 0.5 } : { frameAr: 16 / 10, fy: 0.5 });
 
 /** 이동 시간: 분 단위 정수 (예: 92분). 60분이 넘어도 분으로 적어 숫자 하나로 읽히게 한다 */
 export const minutes = (km) => Math.round(km / SPEED_KMH * 60);
@@ -83,14 +84,12 @@ function routeWait(text, retry) {
   if (retry) { const b = el('button', 'kbtn', '다시 시도'); b.type = 'button'; b.addEventListener('click', retry); w.append(' ', b); }
 }
 function paintRoute(st) {
-  const nums = $('#home-route'), note = $('#home-route-note');
+  const nums = $('#home-route');
   if (st.busy) { routeWait('경로 계산 중…'); return; }
   if (st.err || !st.route || !st.route.order || !st.route.order.length) { routeWait('경로를 계산하지 못했습니다'); return; }
   const R = st.route;
   $('#home-route-wait').hidden = true; nums.hidden = false;
   numBlocks(nums, R);
-  const nh = R.order.filter((x) => !x.stop.rank).length;
-  note.textContent = `상 ${nh} · 중 ${R.order.length - nh} · 시속 ${SPEED_KMH}km 가정, 작업·복귀 제외`;
   const p = caseP;
   caseIdx = p ? R.order.findIndex((o) => o.stop.items[0].rec === p) : -1;
   const meta = $('#home-case-meta');
@@ -120,30 +119,15 @@ function bboxOf(pts) {
   return b;
 }
 
-// ── 네 칸 카드: 실제 값 ──
-function fillCards() {
-  const h = sd.s.hg;
-  const hs = hotSummary(sd.hot);
-  $('#hc-hot').textContent = `${num(hs.spots)}곳`;
-  $('#hc-hot-sub').textContent = `그중 ${MULTI_LABEL} ${num(hs.multiDay)}곳`;
-  if (h.n) {
-    $('#hc-ai').textContent = `${num(h.needFound)}/${num(h.need)}장`;
-    $('#hc-ai-sub').textContent = '점검 필요 사진을 찾음';
-    $('#hc-ai-bar').style.width = (100 * h.needFound / h.need).toFixed(1) + '%';
-  }
-}
-let rainDone = false;
+// 10분이 지나면 홈에 다시 올 때 새로 묻는다 (오래 열어 둔 화면이 옛 비 안내를 붙들지 않게)
+let rainAt = 0;
 function fillRain() {
-  if (rainDone) return;
-  rainDone = true;
-  const v = $('#hc-rain'), sub = $('#hc-rain-sub');
+  if (Date.now() - rainAt < 10 * 60 * 1000) return;
+  rainAt = Date.now();
   import('./rain.js').then(({ fetchRain }) => fetchRain('home', [{ code: 'gu', lat: DEPOT.lat, lng: DEPOT.lng }])) // 바깥 요청: Open-Meteo 에 좌표만
     .then((r) => {
       const x = r.by.get('gu');
-      if (!x || !Number.isFinite(x.mm1)) throw new Error('no data');
-      v.textContent = `${x.mm1 >= 10 ? Math.round(x.mm1) : x.mm1.toFixed(1)}mm`;
-      const m3 = Number.isFinite(x.mm3) ? `${x.mm3.toFixed(1)}mm` : '자료 없음'; // 3시간 값이 비면 0mm 가 아니라 '자료 없음'
-      sub.textContent = x.mm1 < 0.1 ? '지난 1시간 · 비 없음' : `지난 1시간 · 3시간 ${m3}`;
+      if (r.stale || !x || !Number.isFinite(x.mm1)) { $('#home-safety').hidden = true; throw new Error('no data'); } // 저장본으로 ‘지금’ 비를 말하지 않는다
       // 점검 주의(15mm/h) 이상이면 비 올 때 안전 수칙 카드를 띄운다 (달빗 점검 기준 · 공식 특보 아님)
       const c = rainCheck(x.mm1, Number.isFinite(x.mm3) ? x.mm3 : null);
       const box = $('#home-safety');
@@ -152,7 +136,7 @@ function fillRain() {
         box.hidden = false;
       } else { box.hidden = true; box.replaceChildren(); }
     })
-    .catch(() => { rainDone = false; v.textContent = '–'; sub.textContent = '지난 1시간 · 불러오지 못함'; });
+    .catch(() => { rainAt = 0; const box = $('#home-safety'); box.hidden = true; box.replaceChildren(); }); // 실패하면 옛 ‘지금’ 경고를 남기지 않는다
 }
 
 async function start() {
@@ -165,9 +149,13 @@ async function start() {
     const b = el('button', 'kbtn', '다시 시도'); b.type = 'button'; b.addEventListener('click', () => { msg.hidden = true; start(); }); msg.appendChild(b);
     return;
   }
+  if (sd.locFailed) { // 위치 자료가 없으면 장소·경로가 0곳처럼 보인다 → ‘모름’으로 알리고 다시 받게
+    msg.hidden = false; msg.replaceChildren(el('span', '', '위치 자료를 불러오지 못했습니다 '));
+    const b = el('button', 'kbtn', '다시 시도'); b.type = 'button'; b.addEventListener('click', () => location.reload()); msg.appendChild(b);
+  }
   $('#home-sub').textContent = `성동구 지난 신고 사진 ${num(sd.s.n)}장 분석`;
   $('#home-basis').onclick = (e) => showBasis(e.currentTarget);
-  fillCase(); fillCards();
+  fillCase();
   startMini();
 }
 // 미리 보기 지도: 실패하면 ‘다시 시도’로 다시 만든다 (start() 는 한 번만 돌므로 따로 둔다)
@@ -195,6 +183,21 @@ export async function showBasis(opener) {
   let body;
   try { body = await basisNodes(); } catch (e) { body = [el('p', '', `자료를 불러오지 못했습니다. (${String((e && e.message) || e)})`)]; }
   return infoDialog({ title: '어떤 자료를 사용했나요?', body, opener, cls: 'basis' });
+}
+
+// ── 두 대시보드: 따로 된 창으로 연다 (막히면 링크 그대로 새 탭 · 휴대폰은 새 탭) ──
+const phoneMq = window.matchMedia('(max-width: 767px)');
+for (const a of document.querySelectorAll('#view-home a[data-win]')) {
+  a.addEventListener('click', (e) => {
+    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || phoneMq.matches) return;
+    // 빈 창을 먼저 열고 opener 를 끊은 뒤 주소로 보낸다 (features 에 noopener 를 넣으면 null 이 와서 두 번 열린다)
+    const w = window.open('', a.dataset.win, 'popup,width=1440,height=900');
+    if (!w) return; // 팝업이 막히면 target="_blank" 로 연다
+    e.preventDefault();
+    try { w.opener = null; } catch { /* 무시 */ }
+    w.location = a.href;
+    try { w.focus(); } catch { /* 무시 */ }
+  });
 }
 
 // ── 30초 둘러보기 (tour.js 를 누를 때 받는다) ──

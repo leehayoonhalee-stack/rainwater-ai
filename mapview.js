@@ -171,9 +171,18 @@ function basisBtn() {
   b.addEventListener('click', () => showBasis(b));
   return b;
 }
+const LOC_FAIL = '위치 자료를 불러오지 못했습니다';
+const locFail = () => !!(sd && sd.locFailed); // 0곳이 아니라 ‘모름’: 숫자는 —, 경로·내보내기 멈춤
+function retryBtn() { const b = el('button', 'kbtn', '다시 시도'); b.type = 'button'; b.addEventListener('click', () => location.reload()); return b; }
 function headList() {
   head.replaceChildren();
   const t = el('div', 'sh-t');
+  if (locFail()) {
+    t.appendChild(el('b', '', '우선 확인 —곳'));
+    t.appendChild(el('span', 'sh-sub', '지난 신고 —건 · —곳'));
+    head.appendChild(t);
+    return;
+  }
   if (M.mode === 'status') {
     const n = shown().filter((p) => p.key === 'high' || p.key === 'mid').length;
     t.appendChild(el('b', '', `우선 확인 ${n}곳`));
@@ -253,6 +262,7 @@ function exportRow(withPrint) {
 }
 function bodyList() {
   body.replaceChildren();
+  if (locFail()) { const p = el('p', 'empty-l', LOC_FAIL + ' '); p.appendChild(retryBtn()); body.appendChild(p); return; }
   if (M.mode === 'route') {
     const st = layers ? layers.routeState() : null;
     const row = el('div', 'start-row');
@@ -279,7 +289,7 @@ function bodyList() {
     return;
   }
   const list = shown();
-  if (!list.length) { body.appendChild(el('p', 'empty-l', '고른 등급의 장소가 없습니다')); return; }
+  if (!list.length) { body.appendChild(el('p', 'empty-l', '조건에 맞는 장소가 없습니다')); return; }
   const pri = list.filter((p) => p.key === 'high' || p.key === 'mid'), rest = list.filter((p) => !pri.includes(p));
   if (pri.length) {
     const ol = el('ol', 'plist');
@@ -367,7 +377,7 @@ function renderDetail() {
     pgAt.set(c.at); pgAf.set(c.after);
     const cap = (f, list, label) => { f.replaceChildren(el('span', '', list.length > 1 ? `${label} ${list.length}장` : label)); capChip(f, list[0]); };
     cap(capAt, c.at, '신고 당시'); cap(capAf, c.after, '처리 결과');
-    rnEl.textContent = c.after.length ? `두 사진 모두 신고 ${c.rn}번 · 사진을 누르면 크게 봅니다` : `신고 ${c.rn}번 · 같은 신고의 처리 결과 사진은 없습니다`;
+    rnEl.textContent = c.after.length ? `신고 ${c.rn}번` : `신고 ${c.rn}번 · 처리 결과 사진 없음`;
   }
   paintCase();
   const a = el('a', 'btn btn-primary pd-kakao', '카카오맵 길찾기');
@@ -467,6 +477,7 @@ const modeBtns = [...document.querySelectorAll('.mv-mode button')];
 for (const b of modeBtns) b.addEventListener('click', () => { if (ready()) setMode(b.dataset.mode); });
 function setControlsReady(v) {
   for (const b of [...modeBtns, $('#mv-lybtn'), $('#mv-cam'), $('#mv-near'), $('#mv-up'), $('#mv-find')]) { b.disabled = !v; b.setAttribute('aria-busy', String(!v)); }
+  if (locFail()) for (const b of modeBtns) if (b.dataset.mode === 'route') b.disabled = true; // 위치 자료 없이 경로를 계산하지 않는다
 }
 setControlsReady(false); // 지도가 준비되기 전에는 모드·레이어를 못 누른다
 /** keepView: 지도 범위를 그대로 둔다 (상세를 닫으며 이전 범위로 되돌릴 때) */

@@ -10,38 +10,30 @@
 <link rel="preload" href="./fonts/PretendardVariable.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="./styles.css">
 <link rel="stylesheet" href="./dashboard.css">
+<link rel="stylesheet" href="./map-theme.css">
 </head>
 <body class="dsh-body">
 <a class="skip" href="#dh-main">본문으로 건너뛰기</a>
 
 <header class="dh-top">
-  <a class="brand" href="./#home" aria-label="달빗 앱으로 돌아가기">
+  <span class="brand">
     <img src="./icon.svg" alt="" width="28" height="28">
     <strong>달빗</strong>
-  </a>
+  </span>
   <h1 class="dh-title">예상 대시보드</h1>
   <span class="dh-demo">DEMO · 지난 자료 재생</span>
   <div class="dh-top-r">
-    <button type="button" class="dh-ib" id="dh-present" aria-pressed="false" title="발표 모드">발표 모드</button>
-    <button type="button" class="dh-ib" id="dh-help" aria-label="단축키 안내" title="단축키 안내 (?)">?</button>
     <button type="button" class="dh-ib" id="dh-basis" aria-label="자료 기준: 어떤 자료를 사용했나요?" title="자료 기준">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.2M12 7.8v.2"/></svg>
-      <span>자료 기준</span>
     </button>
     <button type="button" class="dh-ib" id="dh-full" aria-label="전체 화면" title="전체 화면" aria-pressed="false">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
       <span>전체 화면</span>
     </button>
-    <a class="ops-link" href="./ops.html" target="_blank" rel="noopener" aria-label="관제 대시보드 (새 창)">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="12" rx="1.5"/><path d="M8.5 20h7M12 16.5V20M7 12.5l3-3 2.5 2 4-4"/></svg>
-      <span>관제 대시보드</span>
-    </a>
   </div>
 </header>
 
 <main id="dh-main" class="dsh" tabindex="-1">
-  <p class="dh-sub">저장된 AI 판정을 신고일 순서로 재생하는 DEMO · 실시간 분석·실제 출동 정보 아님 <span id="dh-pipeline"></span></p>
-
   <!-- 조작부 · 집계 -->
   <section class="dh-ctl" aria-label="재생과 집계">
     <div class="dh-play">
@@ -59,7 +51,6 @@
     <div class="dh-distribution">
       <div class="dh-stack" id="dh-stack" role="img" aria-label="판정 등급 구성"></div>
       <div id="dh-reasons" class="dh-reasons" aria-label="판단 불가 사유 누적 상위 3개"></div>
-      <p class="dh-hold">애매한 사진은 판정을 미루고 재촬영·현장 확인을 안내합니다</p>
     </div>
     <div class="dh-time">
       <label for="dh-range" class="dh-tl">신고일 순서</label>
@@ -67,19 +58,17 @@
       <output id="dh-range-o" for="dh-range" class="dh-to">시작 전</output>
     </div>
     <div class="dh-filter" role="group" aria-label="지도·사진 목록에 보일 등급" id="dh-filter"></div>
-    <a class="btn btn-primary dh-mine" id="dh-mine" href="./#judge" target="_blank" rel="noopener" title="새 창에서 내 사진을 판정해 저장하면(위치 포함) 이 화면의 사진 줄 맨 위와 지도에 바로 나타납니다. 이 기기 안에서만 주고받습니다.">내 사진 판정하기</a>
   </section>
 
   <div class="dh-grid">
     <!-- 왼쪽: 카메라 · 방금 판정된 사진 -->
     <section class="dh-col dh-left">
       <article class="dh-card dh-camcard" aria-labelledby="dh-cam-t">
-        <header class="dh-ch"><h2 id="dh-cam-t">청소차 녹화 영상 (강서구청 제공) · 가상 주행</h2></header>
+        <header class="dh-ch"><h2 id="dh-cam-t">청소차 녹화 영상</h2><span class="dh-tag">영상: 강서구청 제공</span></header>
         <div class="dh-camwrap" id="dh-cam"><p class="lf-load">불러오는 중…</p></div>
       </article>
       <article class="dh-card dh-streamcard" aria-labelledby="dh-st-t">
         <header class="dh-ch"><h2 id="dh-st-t">신고 사진 판정 재생</h2><span class="dh-tag" id="dh-st-n"></span></header>
-        <p class="dh-note" id="dh-mine-note">다른 창에서 내 사진을 판정해 저장하면(위치 포함) 여기 맨 위와 지도에 바로 나타납니다. 이 기기 안에서만 주고받습니다.</p>
         <ol class="dh-stream" id="dh-stream" aria-label="방금 판정된 사진 (최근 것이 위)"></ol>
       </article>
     </section>
@@ -87,7 +76,7 @@
     <!-- 오른쪽: 지도 · 먼저 확인할 곳 · 동별 순위 · 고른 곳 -->
     <section class="dh-col dh-right">
       <article class="dh-card dh-mapcard" aria-labelledby="dh-map-t">
-        <header class="dh-ch"><h2 id="dh-map-t">판정 지도</h2><span class="dh-tag">서울특별시 › 구 › 동 · 성동구만 자료 있음</span></header>
+        <header class="dh-ch"><h2 id="dh-map-t">판정 지도</h2><span class="dh-tag">성동구만 자료 있음</span></header>
         <div class="dh-map" id="dh-map"></div>
       </article>
       <aside class="dh-side" aria-label="목록">
@@ -108,9 +97,7 @@
           <header class="dh-ch"><h2 id="dh-pair-t">신고 당시 → 처리 결과</h2><span class="dh-tag" id="dh-pair-n">같은 신고 1:1 비교</span></header>
           <div id="dh-pair-stats" class="dh-pair-stats"></div>
           <div id="dh-pair-latest" class="dh-pair-latest"></div>
-          <p class="dh-note">해당 신고 재생 시 저장된 전후 판정도 함께 비교 · 지도·상단 집계는 신고 당시만</p>
         </article>
-        <p class="dh-keys">Space 재생·멈춤 · → 다음 · N 다음 상 · 1/2/3 지도 · E 전체 · F 전체 화면 · ? 도움말</p>
       </aside>
     </section>
   </div>

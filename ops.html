@@ -4,16 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0B1119">
-<meta name="color-scheme" content="dark light">
-<meta name="description" content="달빗 관제 대시보드 (시연): 성동구 과거 신고 사진의 AI 판정을 바탕으로 예방 점검 후보, 점검 목록, 차량별 경로, 강수 대응을 한 화면에서 봅니다. 작업 기록은 이 기기에만 저장됩니다.">
+<meta name="color-scheme" content="dark">
+<meta name="description" content="달빗 관제 대시보드 (시연): 성동구 과거 신고 사진의 AI 판정을 바탕으로 예방 점검 후보, 점검 목록, 차량별 경로, 강수 대응을 한 화면에서 봅니다.">
 <title>달빗 관제 · 성동구 (점검 시연)</title>
 <link rel="icon" href="./icon.svg" type="image/svg+xml">
-<script>
-  // 저장한 화면 밝기를 그리기 전에 맞춘다 (깜빡임 방지)
-  try { var t = localStorage.getItem('dalbit.ops.theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch (e) {}
-</script>
 <link rel="preload" href="./fonts/PretendardVariable.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="./ops.css">
+<link rel="stylesheet" href="./map-theme.css">
 </head>
 <body>
 <a class="skip" href="#o-main">본문으로 건너뛰기</a>
@@ -26,7 +23,6 @@
   <p class="o-ctx" id="o-ctx">
     <span class="o-demo-b">과거 신고 기반 점검 시연</span>
     <span class="o-asof" id="o-asof">자료 기준 —</span>
-    <span class="o-local">이 기기에만 저장</span>
   </p>
   <span class="o-flex"></span>
   <button type="button" class="o-pill" id="o-rainpill" data-lv="none" aria-label="강수 대응 보기">
@@ -37,22 +33,6 @@
   </button>
   <time class="o-clock" id="o-clock" aria-label="현재 시각">--:--</time>
   <nav class="o-tools" aria-label="도구">
-    <a class="o-ibtn" href="./#home" aria-label="시민 앱으로 돌아가기">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10.5 12 4l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z"/></svg>
-      <span>앱으로</span>
-    </a>
-    <a class="o-ibtn o-dash" href="./dashboard.html" target="_blank" rel="noopener" aria-label="예상 대시보드 (새 창)">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7v9H4zM13 4h7v5h-7zM13 11h7v9h-7zM4 15h7v5H4z"/></svg>
-      <span>예상 대시보드</span>
-    </a>
-    <button type="button" class="o-ibtn" id="o-room" aria-pressed="false" aria-label="상황실 보기 (큰 글자, 편집 숨김)">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v11H3zM8 20h8M12 16v4"/></svg>
-      <span>상황실 보기</span>
-    </button>
-    <button type="button" class="o-ibtn" id="o-theme" aria-label="밝은 화면으로 바꾸기">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg>
-      <span id="o-theme-t">밝게</span>
-    </button>
     <button type="button" class="o-ibtn" id="o-full" aria-pressed="false" aria-label="전체 화면">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
       <span id="o-full-t">전체 화면</span>
@@ -61,10 +41,6 @@
 </header>
 
 <div class="o-bar">
-  <div class="o-views" role="tablist" aria-label="화면">
-    <button type="button" role="tab" id="v-work" aria-controls="o-work" aria-selected="true">점검 업무</button>
-    <button type="button" role="tab" id="v-ana" aria-controls="o-ana" aria-selected="false" tabindex="-1">분석</button>
-  </div>
   <label class="o-f o-fdong">
     <span class="visually-hidden">동</span>
     <select id="f-dong" class="o-sel"><option value="">성동구 전체</option></select>
@@ -91,6 +67,7 @@
     <button type="button" class="o-btn o-btn-q" id="f-reset">필터 초기화</button>
   </div>
   <span class="o-fsum" id="f-sum" aria-live="polite"></span>
+  <button type="button" class="o-btn o-btn-q o-anago" id="o-anago" aria-controls="o-ana">분석 <span aria-hidden="true">↓</span></button>
 </div>
 
 <main id="o-main" tabindex="-1">
@@ -101,7 +78,7 @@
     <button type="button" class="o-btn o-btn-s" id="o-mockbar-x">실제 예보로 돌아가기</button>
   </div>
 
-  <div id="o-work" role="tabpanel" aria-labelledby="v-work">
+  <div id="o-work">
     <section class="o-kpis" id="o-kpis" aria-label="핵심 지표"></section>
 
     <div class="o-mtabs" role="tablist" aria-label="점검 화면" id="o-mtabs">
@@ -202,7 +179,7 @@
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
               녹화 영상 시연
             </button></h2>
-            <span class="o-phs">실제 차량 영상 아님</span>
+            <span class="o-phs">영상: 강서구청 제공</span>
           </div>
           <div class="o-cbody" id="c-body" hidden></div>
         </section>
@@ -222,7 +199,8 @@
     </div>
   </div>
 
-  <section class="o-ana" id="o-ana" role="tabpanel" aria-labelledby="v-ana" hidden>
+  <section class="o-ana" id="o-ana" aria-labelledby="ana-h" tabindex="-1">
+    <h2 class="o-anah" id="ana-h">분석</h2>
     <section class="o-pn o-feed" aria-labelledby="fd-h">
       <div class="o-ph"><h2 id="fd-h">최근 신고 사진 판정</h2><span class="o-phs" id="fd-sub"></span></div>
       <ol class="o-strip" id="fd-list"></ol>
@@ -248,8 +226,7 @@
   </section>
 
   <footer class="o-foot">
-    <span>자료: 성동구 간편신고 지도 공개 신고 사진(과거 신고) · 좌표 OpenStreetMap Nominatim · 강수 Open-Meteo 성동구청 인근 모델 예보</span>
-    <span>과거 신고 기반 점검 시연 · 실제 출동·민원 접수·차량 위치 아님 · 작업 기록은 이 기기에만 저장 (다른 기기와 동기화 안 됨)</span>
+    <span>자료: 성동구 간편신고 공개 사진 · 좌표 OpenStreetMap Nominatim · 강수 Open-Meteo · 영상 강서구청</span>
   </footer>
 </main>
 

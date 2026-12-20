@@ -2,7 +2,7 @@
 // 값은 그 한 점의 기상 모델 격자 예보다. 성동구 전체의 실측값이 아니다. 10분 동안은 다시 묻지 않는다.
 // 단계·점검 기준은 rain-policy.js (시민 앱 rain.js 와 같은 기준). 공식 특보를 받아 오지 않으므로 발령처럼 표시하지 않는다.
 // 응답에 값이 없는 시간은 0mm 로 바꾸지 않고 null 로 둔다 (missing 으로 센다).
-import { parseMm, rainStage, rainCheck, mmText, OFFICIAL_REFS, RAIN_TH, RAIN_POLICY_NOTE } from './rain-policy.js';
+import { parseMm, swCachedAt, rainStage, rainCheck, mmText, OFFICIAL_REFS, RAIN_TH, RAIN_POLICY_NOTE } from './rain-policy.js';
 
 export { rainStage, rainCheck, mmText, OFFICIAL_REFS, RAIN_TH, RAIN_POLICY_NOTE };
 const API = 'https://api.open-meteo.com/v1/forecast';
@@ -18,7 +18,7 @@ export function seoulHour(t = Date.now()) {
 }
 
 /**
- * → { at(받은 시각 ms), now: { t, mm|null, prob }, hours: [{ t, mm|null, prob }] (다음 24시간),
+ * → { at(받은 시각 ms · 저장본이면 저장한 시각), cached(네트워크 실패로 저장본을 씀), now: { t, mm|null, prob }, hours: [{ t, mm|null, prob }] (다음 24시간),
  *     missing(값 없는 시간 수), max, maxAt, sum24(값 있는 시간만), max3, max3At, firstAt(처음 0.1mm 이상인 시각), allZero }
  * hourly 값은 '그 시각까지 1시간' 합계다. 지금 시각 칸 = 지난 1시간.
  * 실패하면 throw. 마지막으로 받은 자료는 lastForecast() 로 본다.
@@ -37,7 +37,8 @@ export async function fetchForecast(force = false) {
   const js = await res.json();
   const h = js && js.hourly;
   if (!h || !Array.isArray(h.time) || !Array.isArray(h.precipitation)) throw new Error('강수 예보 형식이 다릅니다');
-  memo = { ...summarize(h, seoulHour()), at: Date.now() };
+  const cachedAt = swCachedAt(res); // 저장본: 받은 시각을 지금으로 고쳐 쓰지 않는다 → rainState 가 ‘갱신 지연’
+  memo = { ...summarize(h, seoulHour()), at: cachedAt || Date.now(), cached: !!cachedAt };
   return memo;
 }
 export const lastForecast = () => memo;
@@ -78,7 +79,7 @@ export function rainState(fc, { err = '', busy = false, online = true } = {}) {
     return { id: 'fail', text: '강수 자료를 받을 수 없음' + (err ? ` (${err})` : '') };
   }
   if (!online) return { id: 'offline', text: `오프라인 · 마지막 자료 ${hh(fc.at)} 표시` };
-  if (Date.now() - fc.at > STALE_MS || err) return { id: 'stale', text: `마지막 수신 ${hh(fc.at)} · 갱신 지연` };
+  if (Date.now() - fc.at > STALE_MS || err || fc.cached) return { id: 'stale', text: `마지막 수신 ${hh(fc.at)} · 갱신 지연` };
   if (fc.noData) return { id: 'nodata', text: '강수 예보 값이 비어 있음 · 자료 없음' };
   if (fc.missing) return { id: 'partial', text: `일부 예보 누락 (${fc.missing}시간)` + (fc.now && fc.now.mm == null ? ' · 지난 1시간 값 없음' : '') };
   if (fc.now && fc.now.mm == null) return { id: 'partial', text: '지난 1시간 값 없음' };

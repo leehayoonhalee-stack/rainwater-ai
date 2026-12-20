@@ -75,24 +75,33 @@ function ringCentroid(pts) {
   }
   return a ? [cx / (3 * a), cy / (3 * a)] : pts[0];
 }
-/** 이름을 놓을 자리: 가장 큰 조각의 무게중심, 그게 바깥이면 가운데 가로줄에서 가장 넓은 구간의 가운데 */
+// 가로선이 구역 내부를 지나는 구간 중 화면에 남은 가장 긴 부분을 찾는다.
+function widestSpan(rings, y, left = -Infinity, right = Infinity) {
+  const xs = [];
+  for (const ring of rings) for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i], [xj, yj] = ring[j];
+    if ((yi > y) !== (yj > y)) xs.push(xi + (y - yi) * (xj - xi) / (yj - yi));
+  }
+  xs.sort((a, b) => a - b);
+  let best = null;
+  for (let i = 0; i + 1 < xs.length; i += 2) {
+    const l = Math.max(left, xs[i]), r = Math.min(right, xs[i + 1]);
+    if (r > l && (!best || r - l > best.w)) best = { x: (l + r) / 2, y, w: r - l };
+  }
+  return best;
+}
+
 function labelPoint(f, ring) {
   if (!ring) return [(f.bbox[0] + f.bbox[2]) / 2, (f.bbox[1] + f.bbox[3]) / 2];
   const c = ringCentroid(ring);
   if (inFeature(f, c[0], c[1])) return c;
-  let best = null;
+  let y0 = Infinity, y1 = -Infinity, best = null;
+  for (const [, y] of ring) { y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
   for (const t of [0.5, 0.35, 0.65]) {
-    let y0 = Infinity, y1 = -Infinity;
-    for (const p of ring) { if (p[1] < y0) y0 = p[1]; if (p[1] > y1) y1 = p[1]; }
-    const y = y0 + (y1 - y0) * t, xs = [];
-    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-      const [xi, yi] = ring[i], [xj, yj] = ring[j];
-      if ((yi > y) !== (yj > y)) xs.push(xi + (y - yi) * (xj - xi) / (yj - yi));
-    }
-    xs.sort((a, b) => a - b);
-    for (let k = 0; k + 1 < xs.length; k += 2) if (!best || xs[k + 1] - xs[k] > best.w) best = { w: xs[k + 1] - xs[k], p: [(xs[k] + xs[k + 1]) / 2, y] };
+    const span = widestSpan([ring], y0 + (y1 - y0) * t);
+    if (span && (!best || span.w > best.w)) best = span;
   }
-  return best ? best.p : c;
+  return best ? [best.x, best.y] : c;
 }
 
 function prepare(fc) {
@@ -158,6 +167,25 @@ export function findFeature(layer, x, y, tol = 0) {
   }
   return best;
 }
+// 상위 경계 파일은 단순화 정도가 다르다. 실제 그린 하위 구역에서 공유 변을 빼 외곽선만 남긴다.
+function outerPath(layer) {
+  if (layer.outline !== undefined) return layer.outline;
+  const edges = new Set();
+  for (const f of layer.features) for (const ring of f.rings) {
+    let a;
+    for (const [x, y] of ring) {
+      const b = r3(x) + ' ' + r3(y);
+      if (a && a !== b) {
+        const edge = a < b ? a + 'L' + b : b + 'L' + a;
+        if (!edges.delete(edge)) edges.add(edge);
+      }
+      a = b;
+    }
+  }
+  layer.outline = [...edges].map((e) => 'M' + e).join('');
+  return layer.outline;
+}
+
 const brief = (f) => (f ? { code: f.code, name: f.name } : null);
 /** 위도·경도 → { sido, sgg, dong } (각 {code, name}). 지도 범위 밖이면 null */
 export async function locate(lat, lng) {
@@ -181,11 +209,6 @@ const svg = (tag, attrs = {}) => { const e = document.createElementNS(SVGNS, tag
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
 const LEVEL_KEY = ['sido', 'sgg', 'dong', 'dong'];
 const DOT_ORDER = ['unknown', 'low', 'capped', 'mid', 'high']; // 뒤에 그린 점이 위로 온다: 상이 맨 위
-const HINT = {
-  browse: ['시·도를 누르면 확대합니다', '시·군·구를 누르면 확대합니다', '동을 누르면 확대합니다', '다른 동을 누르면 옮겨 갑니다'],
-  pick: ['시·도를 눌러 주세요', '시·군·구를 눌러 주세요', '동을 눌러 주세요', '동 안을 누르면 그 자리에 핀을 꽂습니다'],
-};
-
 /**
  * new RegionMap(root, opts)
  *  opts.mode: 'browse' | 'pick'
@@ -195,7 +218,7 @@ const HINT = {
  *  opts.heatLabel: 지역 색 범례 이름 (예: '상·중 사진 수'). 없으면 범례를 안 그린다
  *  opts.onNavigate(state), opts.onPick({ lat, lng }), opts.onPoint(point | null, how) — how = 'click' 이면 지도에서 직접 누른 것
  *  opts.pointTip(point) → 말풍선 글 (문자열 배열)
- *  opts.base = { codes: ['11', '11200'], sidoName } : 이 지역에서 시작하고 그 위로는 가지 않는다. 전국 시·도 파일을 받지 않는다 (홈 · 청소 지도)
+ *  opts.base = { codes: ['11', '11200'], sidoName } : 이 지역에서 시작하고 그 위로는 가지 않는다. 구에서 시작하면 전국 시·도 파일을 받지 않는다
  *  opts.prefetchRoads = false : 시·군·구 화면에서 도로 파일을 미리 받지 않는다 (동을 눌러야 받는다)
  *  opts.inset() → { top, bottom } : 지도 위에 겹친 칸의 높이(px). 지역을 맞출 때 그 칸을 피해 가운데에 놓는다
  */
@@ -242,12 +265,12 @@ export class RegionMap {
     this.pinEl = el('div', 'rm-pin'); this.pinEl.hidden = true;
     this.pinEl.innerHTML = '<svg viewBox="0 0 24 32" aria-hidden="true"><path d="M12 31s10-11.2 10-18.6A10 10 0 0 0 2 12.4C2 19.8 12 31 12 31z"/><circle cx="12" cy="12" r="3.6"/></svg>';
     this.tip = el('div', 'rm-tip'); this.tip.hidden = true; this.tip.setAttribute('role', 'status');
-    this.hint = el('div', 'rm-hint');
+    this.hint = el('div', 'rm-hint'); this.hint.hidden = true; // 위치 확인 지도와의 호환용
     this.msg = el('div', 'rm-msg'); this.msg.hidden = true;
     this.legend = el('div', 'rm-legend'); this.legend.hidden = true; this.legend.setAttribute('aria-hidden', 'true');
     // 묶음 점(opts.cluster)의 개수 글자: 점 그림 위, 표식 아래. 누르기는 지도(svg)가 받는다
     this.cluLayer = el('div', 'rm-clu'); this.cluLayer.setAttribute('aria-hidden', 'true'); this.clusters = [];
-    this.stage.append(this.svg, this.labels, this.cluLayer, this.marks, this.pinEl, this.tip, this.hint, this.legend, this.msg);
+    this.stage.append(this.svg, this.cluLayer, this.marks, this.labels, this.pinEl, this.tip, this.hint, this.legend, this.msg);
     root.append(bar, this.stage);
 
     // 끌어서 옮기기(마우스·한 손가락), 두 손가락 벌리기·휠로 확대. 6px 넘게 움직이면 누르기로 치지 않는다
@@ -343,7 +366,29 @@ export class RegionMap {
   draw() {
     const { level, sido, sgg, dong, s, g } = this.st;
     this.gCtx.replaceChildren(); this.gReg.replaceChildren();
-    if (level >= 1) for (const f of sido.features) if (f !== s) this.gCtx.appendChild(this.regionPath(f, 'up0', 'far'));
+    // 구 화면은 이미 받은 시·군·구에서 이웃을 그린다. 시·도 화면에서만 바깥 배경을 추가로 받는다.
+    const drawFar = (layer) => {
+      // 범위가 고정된 지도는 주변 시·도만 SVG에 넣는다.
+      const [x0, y0, x1, y1] = sgg.bbox;
+      const pad = Math.max(x1 - x0, y1 - y0);
+      const paths = layer.features.filter((f) => {
+        if (f.code === s.code) return false;
+        const [l, t, r, b] = f.bbox;
+        return !this.o.base || (l <= x1 + pad && r >= x0 - pad && t <= y1 + pad && b >= y0 - pad);
+      }).map((f) => this.regionPath(f, 'up0', 'far'));
+      this.gCtx.prepend(...paths);
+    };
+    if (level && sido.features.length) drawFar(sido);
+    else if (level && this.farLayer) drawFar(this.farLayer);
+    else if (level === 1) {
+      const current = this.st;
+      loadSido().then((layer) => {
+        this.farLayer = layer;
+        if (current === this.st) drawFar(layer);
+      }).catch(() => {});
+    }
+    this.gCtx.classList.toggle('locked', this.o.base?.codes.length >= 2);
+    this.gCtx.classList.toggle('local', !!this.o.base);
     if (level >= 2) for (const f of sgg.features) if (f !== g) this.gCtx.appendChild(this.regionPath(f, 'up1', 'near'));
     const list = level === 0 ? sido.features : (level === 1 ? sgg.features : dong.features);
     for (const f of list) {
@@ -354,17 +399,16 @@ export class RegionMap {
     this.markSel();
   }
   markSel() {
-    const { level, s, g, d } = this.st;
+    const { level, d } = this.st;
     for (const p of this.gReg.children) p.classList.toggle('on', !!d && p.dataset.code === d.code);
     this.svg.classList.toggle('has-sel', level === 3);
     this.svg.dataset.level = String(level);
     for (const o of [...this.gOut.querySelectorAll('.rm-line')]) o.remove();
-    const line = (f, cls) => { if (f) this.gOut.insertBefore(svg('path', { d: f.d, class: 'rm-line ' + cls }), this.hov); };
-    if (level === 1) line(s, 'big');
-    if (level >= 2) line(g, level === 3 ? 'mid' : 'big');
-    if (level === 3) line(d, 'big');
+    const line = (path, cls) => this.gOut.insertBefore(svg('path', { d: path, class: 'rm-line ' + cls }), this.hov);
+    if (level) line(outerPath(this.listAt()), level === 3 ? 'mid' : 'big');
+    if (d) line(d.d, 'big');
     this.clipShape.setAttribute('d', level === 3 && d ? d.d : '');
-    this.hint.textContent = HINT[this.o.mode][level];
+    this.hov.removeAttribute('d');
   }
   /** 동을 눌렀을 때만 그 시·군·구의 도로를 그린다 (파일이 없는 곳은 조용히 건너뛴다) */
   syncRoads() {
@@ -385,8 +429,10 @@ export class RegionMap {
         const path = svg('path', { class: 'rd rd-' + r.cls[c], d: r.d[c] }); // 작은 길부터 깔고 큰 길을 위에
         if (BIG_ROADS.has(r.cls[c])) outer.appendChild(path); else inner.appendChild(path);
       }
-      this.gRoads.replaceChildren(inner, outer);
-      if (!this.moving) this.renderLabels();
+      // 큰길이 동 경계를 따라가는 곳에서도 경계선은 도로 위에 보인다.
+      const borders = svg('path', { class: 'rm-divisions', d: this.st.dong.features.map((f) => f.d).join('') });
+      this.gRoads.replaceChildren(inner, outer, borders);
+      this.queueLabels();
     }).catch(() => {});
   }
   /** 지역 색·숫자를 다시 칠한다 (거름 조건이 바뀌었을 때도 부른다) */
@@ -396,6 +442,7 @@ export class RegionMap {
     const list = this.listAt();
     const infos = new Map();
     for (const f of list.features) infos.set(f.code, (this.o.regionInfo && this.o.regionInfo(lk, f.code)) || {});
+    this.regionInfos = infos;
     // 지역 색: heat 는 0~1 진하기(data.js heatOf 가 상·중 비율과 개수로 계산). 그 값 그대로 칠해 1장뿐인 곳은 아주 옅다
     let max = 0;
     for (const i of infos.values()) if (i.heat > max) max = i.heat;
@@ -413,7 +460,7 @@ export class RegionMap {
       const bar = el('i', 'rl-bar');
       this.legend.replaceChildren(el('span', 'rl-t', this.o.heatLabel), el('span', 'rl-n', '적음'), bar, el('span', 'rl-n', '많음'));
     }
-    if (!this.moving) this.renderLabels();
+    this.queueLabels();
   }
   listAt() { const { level, sido, sgg, dong } = this.st; return level === 0 ? sido : (level === 1 ? sgg : dong); }
   drawCrumbs() {
@@ -437,13 +484,13 @@ export class RegionMap {
     if (level === 2 && this.focusBox) return this.fit(this.focusBox, 0.1); // 미리 보기: 시·군·구 전체 대신 이 범위(예: 경로)에 맞춘다
     if (level === 0) return this.fit(sido.bbox, 0.03);
     if (level === 1) return this.fit(this.st.sgg && this.st.sgg.bbox && this.o.base ? this.st.sgg.bbox : s.bbox, 0.06); // base 모드: 시·도 모양을 받지 않으므로 그 안 시·군·구 전체 범위
-    if (level === 2) return this.fit(g.bbox, 0.06);
-    // 동: 고른 동이 지도 칸을 거의 채우게 확대한다 (가장자리에 이웃 동이 조금 보이게 여백 9%).
+    if (level === 2) return this.fit(g.bbox, this.size[0] < 460 ? 0.11 : 0.16);
+    // 동: 같은 구의 이웃 동 경계와 이름이 들어갈 여백을 둔다.
     // 아주 작은 동은 너무 크게 확대되지 않게 한 변을 최소 약 600m 로 둔다 (투영 1단위 ≈ 1.11km)
     const b = d.bbox, MIN = 0.54;
     const w = Math.max(b[2] - b[0], MIN), h = Math.max(b[3] - b[1], MIN);
     const cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2;
-    return this.fit([cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2], 0.09);
+    return this.fit([cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2], 0.24);
   }
   /** 지도 위에 겹친 칸(위쪽 단추 줄·아래 목록·옆의 카메라 창)을 뺀, 실제로 보이는 범위 (px): 세로 t·hv, 가로 l·wv */
   inset() {
@@ -504,7 +551,12 @@ export class RegionMap {
     };
     this.raf = requestAnimationFrame(step);
   }
-  settle() { this.moving = false; this.labels.classList.remove('moving'); this.svg.classList.remove('moving'); this.renderLabels(); if (this.points.length) this.renderDots(); }
+  settle() {
+    this.moving = false;
+    this.labels.classList.remove('moving'); this.svg.classList.remove('moving');
+    if (this.points.length) this.renderDots();
+    this.renderLabels();
+  }
   setVb(vb) {
     this.vb = vb;
     this.svg.setAttribute('viewBox', vb.map((v) => Math.round(v * 10000) / 10000).join(' '));
@@ -531,50 +583,121 @@ export class RegionMap {
     this.goal = this.target(); this.setVb(this.goal); this.settle();
   }
 
-  renderLabels() {
-    this.labels.replaceChildren();
-    if (!this.st || !this.vb || !this.size[0]) return;
-    const [W, H] = this.size, lk = LEVEL_KEY[this.st.level];
-    const infoOf = new Map(this.listAt().features.map((f) => [f, (this.o.regionInfo && this.o.regionInfo(lk, f.code)) || {}]));
-    // 숫자가 있는 지역을 먼저 놓는다 (작은 서울이 큰 경기 이름에 가려지지 않게), 그다음 넓은 지역 순
-    const list = this.listAt().features.slice().sort((a, b) => ((infoOf.get(b).count || 0) > 0) - ((infoOf.get(a).count || 0) > 0) || b.area - a.area);
-    const placed = [];
-    const fs = parseFloat(getComputedStyle(this.labels).fontSize) || 12;
-    const sel = this.st.d;
-    if (sel) { const i = list.indexOf(sel); if (i > 0) { list.splice(i, 1); list.unshift(sel); } }
-    for (const f of list) {
-      const [px, py, k] = this.toPx(f.lp[0], f.lp[1]);
-      if (px < 0 || py < 0 || px > W || py > H) continue;
-      const info = infoOf.get(f);
-      const name = this.st.level === 0 ? shortSido(f.name) : f.name;
-      const bw = (f.bbox[2] - f.bbox[0]) * k, bh = (f.bbox[3] - f.bbox[1]) * k;
-      const fits = bw >= name.length * fs * 0.98 + 8 && bh >= fs * 1.6;
-      const count = info.count > 0;
-      if (!fits && !count && f !== sel) continue;
-      const lab = el('span', 'rm-lab' + (f === sel ? ' on' : ''));
-      const nm = el('span', 'nm', name);
-      if (fits || f === sel) lab.appendChild(nm);
-      if (count) lab.appendChild(el('b', 'ct', (fits || f === sel ? '' : name + ' ') + numKo(info.count))); // 이름이 안 들어가는 작은 지역은 숫자 칸에 이름을 붙인다
-      lab.style.left = px + 'px'; lab.style.top = py + 'px';
-      this.labels.appendChild(lab);
-      let w = lab.offsetWidth, h = lab.offsetHeight;
-      const hit = (bx) => placed.some((q) => bx[0] < q[2] && bx[2] > q[0] && bx[1] < q[3] && bx[3] > q[1]);
-      let bx = [px - w / 2 - 2, py - h / 2 - 1, px + w / 2 + 2, py + h / 2 + 1];
-      if (hit(bx) && nm.isConnected && count && f !== sel) {
-        nm.remove(); w = lab.offsetWidth; h = lab.offsetHeight;
-        bx = [px - w / 2 - 2, py - h / 2 - 1, px + w / 2 + 2, py + h / 2 + 1];
-      }
-      if (hit(bx) && f !== sel) { lab.remove(); continue; }
-      placed.push(bx);
+  // 한 번의 필터·경로 갱신에서 면, 점, 표식이 바뀌어도 마지막 배치만 측정한다.
+  queueLabels() {
+    if (!this.st || this.moving || this.labelFrame) return;
+    this.labelFrame = requestAnimationFrame(() => {
+      this.labelFrame = 0;
+      if (!this.moving) this.renderLabels();
+    });
+  }
+
+  markerBoxes() {
+    const boxes = [];
+    const dot = parseFloat(getComputedStyle(this.svg).getPropertyValue('--dot')) || 12;
+    const add = (x, y, r) => {
+      const [px, py] = this.toPx(x, y);
+      boxes.push([px - r, py - r, px + r, py + r]);
+    };
+    for (const p of this.points) if (!p.clu) add(p.dx, p.dy, p === this.sel ? 16 : dot / 2 + 2);
+    for (const c of this.clusters) add(c.cx, c.cy, 18);
+    const origin = this.stage.getBoundingClientRect();
+    const controls = this.root.parentElement?.querySelectorAll(':scope > .o-mleg, :scope > .mv-top .mv-side button') || [];
+    for (const node of [...this.marks.children, this.legend, this.pinEl, ...this.stage.querySelectorAll('.lyinfo'), ...controls]) {
+      if (node.hidden) continue;
+      const r = node.getBoundingClientRect();
+      if (r.width && r.height) boxes.push([r.left - origin.left, r.top - origin.top, r.right - origin.left, r.bottom - origin.top]);
     }
-    this.roadNames(placed);
+    return boxes;
+  }
+
+  renderLabels() {
+    if (this.labelFrame) { cancelAnimationFrame(this.labelFrame); this.labelFrame = 0; }
+    this.labels.replaceChildren();
+    if (!this.st || !this.vb || !this.size[0] || !this.size[1]) return;
+    const { level, g, d, sgg } = this.st;
+    const { l, t, wv, hv } = this.inset();
+    const [ox, oy, k] = this.toPx(0, 0);
+    const left = (l - ox) / k, top = (t - oy) / k, right = left + wv / k, bottom = top + hv / k;
+    const placed = [], markers = this.markerBoxes();
+    const items = [];
+    const add = (features, near) => {
+      // 고른 동, 면적이 큰 구역, 주변 구 순서. 보이는 조각이 없는 구역은 측정하지 않는다.
+      for (const f of features.slice().sort((a, b) => (b === d) - (a === d) || b.area - a.area)) {
+        const [x0, y0, x1, y1] = f.bbox;
+        if (f === g || x1 <= left || x0 >= right || y1 <= top || y0 >= bottom) continue;
+        const lab = el('span', 'rm-lab' + (near ? ' near' : f === d ? ' on' : ''));
+        const name = level === 0 ? shortSido(f.name) : f.name;
+        const nm = el('span', 'nm', name);
+        lab.appendChild(nm);
+        const count = !near && this.regionInfos?.get(f.code)?.count;
+        if (count > 0) lab.appendChild(el('b', 'ct', numKo(count)));
+        this.labels.appendChild(lab);
+        items.push({ f, near, lab, nm });
+      }
+    };
+    add(this.listAt().features, false);
+    if (g) add(sgg.features, true);
+    // 읽기와 쓰기를 분리해 라벨마다 레이아웃을 다시 계산하지 않는다.
+    for (const item of items) {
+      item.w = item.lab.offsetWidth; item.h = item.lab.offsetHeight;
+      item.nameW = item.nm.offsetWidth; item.nameH = item.nm.offsetHeight;
+    }
+    for (const { f, near, lab, nm, w, h, nameW, nameH } of items) {
+      const [cx, cy] = this.toPx(...f.lp);
+      const y0 = Math.max(top, f.bbox[1]), y1 = Math.min(bottom, f.bbox[3]);
+      const inside = cx >= l && cx <= l + wv && cy >= t && cy <= t + hv;
+      const spots = [];
+      if (inside && !near) spots.push([cx, cy]);
+      // 중심이 화면 밖인 이웃도 지도 안에 남은 부분에 이름을 놓는다.
+      const scan = () => {
+        const spans = [];
+        for (const v of [0.5, 0.35, 0.65, 0.2, 0.8, 0.1, 0.9]) {
+          const span = widestSpan(f.rings, y0 + (y1 - y0) * v, left, right);
+          // 이웃 구는 가장자리의 긴 가로선보다 화면에 남은 면의 중앙을 우선한다.
+          if (span) spans.push({ ...span, score: span.w * (1 - Math.abs(v - 0.5) * 1.6) });
+        }
+        spans.sort((a, b) => b.score - a.score);
+        for (const span of spans) {
+          if ((near || !inside) && f !== d && (span.w * k < nameW * 0.7 || (y1 - y0) * k < nameH)) continue;
+          const [x, y] = this.toPx(span.x, span.y);
+          spots.push([x, y], [x - span.w * k * 0.24, y], [x + span.w * k * 0.24, y]);
+        }
+      };
+      let best = null;
+      const trySpot = ([x, y], width, height, compact) => {
+        const bx = [x - width / 2 - 2, y - height / 2 - 2, x + width / 2 + 2, y + height / 2 + 2];
+        if (bx[0] < l || bx[1] < t || bx[2] > l + wv || bx[3] > t + hv) return;
+        const hit = (q) => bx[0] < q[2] && bx[2] > q[0] && bx[1] < q[3] && bx[3] > q[1];
+        if (placed.some(hit)) return;
+        // 좁은 동에서는 완전히 피할 수 없어도 묶음 숫자가 있는 중심부를 최대한 비운다.
+        let overlap = 0;
+        for (const q of markers) if (hit(q)) {
+          overlap += (Math.min(q[2], bx[2]) - Math.max(q[0], bx[0])) * (Math.min(q[3], bx[3]) - Math.max(q[1], bx[1]));
+        }
+        if (!best || overlap < best.overlap) best = { x, y, bx, overlap, compact };
+      };
+      if (spots.length) trySpot(spots[0], w, h, false);
+      if (best?.overlap !== 0) {
+        scan();
+        for (const spot of spots) { trySpot(spot, w, h, false); if (best?.overlap === 0) break; }
+        if (lab.lastChild !== nm && best?.overlap !== 0) {
+          for (const spot of spots) { trySpot(spot, nameW, nameH, true); if (best?.overlap === 0) break; }
+        }
+      }
+      if (!best || (near && best.overlap)) { lab.remove(); continue; }
+      if (best.compact) lab.lastChild.remove();
+      lab.style.left = best.x + 'px'; lab.style.top = best.y + 'px';
+      placed.push(best.bx);
+    }
+    this.roadNames(placed.concat(markers));
   }
   /** 동까지 확대했을 때 큰길(+ 자리가 남으면 이름 있는 작은 길) 이름을 길 방향으로 눕혀 적는다. 지역 이름과 겹치면 뺀다 */
   roadNames(placed) {
     const r = this.roads;
     if (!r || this.st.level < 3) return;
     const [W, H] = this.size, M = 6;
-    const fs = (parseFloat(getComputedStyle(this.labels).fontSize) || 12.5) * 0.84;
+    const fs = Math.max(11, (parseFloat(getComputedStyle(this.labels).fontSize) || 12.5) * 0.84);
     const best = new Map();
     const dSel = this.st.d;
     for (const ln of r.named) {
@@ -647,7 +770,7 @@ export class RegionMap {
       const near = 26 / k;
       for (const p of list) {
         p.clu = null;
-        if (p === this.sel) { p.dx = p.x; p.dy = p.y; continue; }
+        if (p === this.sel || p.mine) { p.dx = p.x; p.dy = p.y; continue; } // 내 사진은 묶음 개수·색에 넣지 않고 따로 점으로
         let g = null;
         for (const q of this.clusters) { if (Math.hypot(q.ax - p.x, q.ay - p.y) < near) { g = q; break; } }
         if (!g) this.clusters.push((g = { ax: p.x, ay: p.y, m: [] }));
@@ -740,6 +863,7 @@ export class RegionMap {
     }
     this.placeClusters();
     this.drawSel();
+    this.queueLabels();
   }
   nearestPoint(cx, cy, radiusPx) {
     if (!this.vb || !this.points.length) return null;
@@ -759,6 +883,7 @@ export class RegionMap {
     this.sel = p || null;
     if (this.o.cluster && was !== this.sel && this.points.length) this.renderDots(); else this.drawSel(); // 고른 점은 묶음에서 뺀다
     this.placeOverlays();
+    if (was !== this.sel) this.queueLabels();
     if (emit && this.o.onPoint) this.o.onPoint(this.sel, how);
   }
   drawSel() {
@@ -808,7 +933,7 @@ export class RegionMap {
   // ── 핀 (판정 화면에서 고른 위치) ──
   setPin(ll) {
     this.pin = ll ? project(ll.lng, ll.lat) : null;
-    this.placeOverlays();
+    this.placeOverlays(); this.queueLabels();
   }
 
   // ── 끌기·확대 ──
@@ -944,7 +1069,7 @@ export class RegionMap {
   activate(layer, code, e) {
     const { level, s, g, d } = this.st;
     if (this.sel) this.selectPoint(null);
-    if (this.o.base && (layer === 'up0' || layer === 'up1')) return; // 바닥 지역 밖(이웃 구)으로는 옮겨 가지 않는다
+    if (this.o.base && (layer === 'up0' || (layer === 'up1' && this.o.base.codes.length >= 2))) return; // 바닥 지역 밖(이웃 구)으로는 옮겨 가지 않는다
     if (layer === 'up0') { this.go([code]); return; }
     if (layer === 'up1') { this.go([s.code, code]); return; }
     if (level === 0) this.go([code]);
