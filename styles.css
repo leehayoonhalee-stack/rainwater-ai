@@ -910,3 +910,177 @@ main { padding-bottom: calc(var(--nav-h) + env(safe-area-inset-bottom)); }
   .qr-hero h1 { font-size: 1.9em; }
   .qr .lyinfo { max-height: 34%; overflow-y: auto; }
 }
+
+/* ───────────── 실시간 판독 (livefeed.js): 청소차 카메라 장면 → 5단계 → 기록 → 관제 화면 (재생 예시) ───────────── */
+.lf-host { min-width: 0; }
+.lf { display: flex; flex-direction: column; gap: 8px; padding: .6em .8em .8em; min-width: 0; color: var(--tx); }
+.lf-load { color: var(--tx3); font-size: .9em; padding: 1em .8em; }
+.lf-tag { font-size: .8em; color: var(--tx2); line-height: 1.45; }
+.lf-tag b { display: inline-block; font-weight: 700; font-size: .95em; line-height: 1.6; color: #FFC233; border: 1px solid color-mix(in srgb, #FFC233 45%, transparent); border-radius: 2px; padding: 0 .45em; margin-right: .3em; }
+
+/* 카메라 화면: 사진은 잘리지 않게 가운데 두고, 남는 자리는 같은 사진을 흐리게 깐다 */
+.lf-cam { position: relative; aspect-ratio: 16 / 10; width: 100%; background: #000; border: 1px solid var(--ln); overflow: hidden; container-type: size; display: flex; align-items: center; justify-content: center; }
+.lf-back { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; filter: blur(14px) brightness(.35) saturate(.7); transform: scale(1.15); }
+.lf-back[hidden], .lf-ff[hidden], .lf-road[hidden], .lf-vd[hidden], .lf-bx[hidden] { display: none; }
+.lf-ff { position: relative; --ar: 1.3333; aspect-ratio: var(--ar); height: 100%; max-width: 100%; }
+@supports (width: 1cqw) { .lf-ff { width: min(100cqw, calc(100cqh * var(--ar))); height: auto; max-width: none; } }
+.lf-img { display: block; width: 100%; height: 100%; object-fit: contain; filter: contrast(1.05) saturate(.88); }
+.lf-bx { position: absolute; border: 2px dashed var(--k-acc); }
+.lf-bx span { position: absolute; left: -2px; bottom: 100%; font-size: .74em; line-height: 1.6; font-weight: 700; padding: 0 .45em; background: var(--k-acc); color: var(--on-grade); white-space: nowrap; }
+.lf-bx.flip span { bottom: auto; top: 100%; }
+.lf-ff.on .lf-bx { border-style: solid; border-color: var(--c); }
+.lf-ff.on .lf-bx span { background: var(--c); }
+.lf-lines { position: absolute; inset: 0; pointer-events: none; background: repeating-linear-gradient(0deg, rgba(255, 255, 255, .04) 0 1px, transparent 1px 3px); }
+.lf-scan { position: absolute; left: 0; right: 0; top: 0; height: 18%; pointer-events: none; opacity: 0; background: linear-gradient(180deg, transparent, rgba(59, 164, 245, .22) 70%, rgba(59, 164, 245, .9)); }
+.lf-scan.go { animation: lfscan 1.1s linear infinite; }
+@keyframes lfscan { from { transform: translateY(-100%); opacity: 1; } to { transform: translateY(560%); opacity: 1; } }
+.lf-hud { position: absolute; inset: 0; pointer-events: none; font-size: .72em; font-variant-numeric: tabular-nums; color: #E6EAEE; }
+.lf-h { position: absolute; display: flex; align-items: center; gap: .45em; padding: 0 .45em; background: rgba(7, 9, 12, .66); line-height: 1.7; white-space: nowrap; max-width: 58%; overflow: hidden; text-overflow: ellipsis; }
+.lf-h.tl { left: .35em; top: .35em; } .lf-h.tr { right: .35em; top: .35em; } .lf-h.bl { left: .35em; bottom: .35em; } .lf-h.br { right: .35em; bottom: .35em; }
+.lf-rec { display: inline-flex; align-items: center; gap: .3em; font-weight: 800; color: #FF6B67; }
+.lf-rec i { width: .6em; height: .6em; border-radius: 50%; background: #FF3B30; animation: lfblink 1.2s steps(2, jump-none) infinite; }
+@keyframes lfblink { 50% { opacity: .15; } }
+.lf-vd { position: absolute; left: .35em; top: 2.15em; max-width: calc(100% - .7em); display: flex; align-items: center; gap: .55em; font-size: .86em; line-height: 1.9; padding: 0 .65em 0 0; background: rgba(7, 9, 12, .88); border: 1px solid var(--k-ln2); color: var(--k-tx); white-space: nowrap; overflow: hidden; }
+.lf-vd b { flex: none; font-weight: 800; color: var(--on-grade); background: var(--c); padding: 0 .6em; }
+.lf-vd span { overflow: hidden; text-overflow: ellipsis; }
+/* 주행 중: 빗물받이가 없는 장면 (보내지 않음) */
+.lf-road { position: absolute; inset: 0; overflow: hidden; background: linear-gradient(180deg, #0B0F14 0 34%, #161B21 34% 100%); }
+.lf-curb { position: absolute; left: -20%; right: -20%; top: 56%; height: 14%; opacity: .5; transform: perspective(260px) rotateX(58deg); background: repeating-linear-gradient(90deg, #C9D0D8 0 40px, #39424C 40px 80px); animation: lfroad .45s linear infinite; }
+@keyframes lfroad { to { background-position: -80px 0; } }
+.lf-roadtx { position: absolute; left: 50%; top: 32%; transform: translate(-50%, -50%); font-size: .84em; color: var(--k-sub); background: rgba(7, 9, 12, .75); border: 1px solid var(--k-ln2); padding: .1em .7em; white-space: nowrap; }
+
+/* 5단계 */
+.lf-steps { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; list-style: none; margin: 0; padding: 0; }
+.lf-st { width: 100%; height: 100%; min-height: 44px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .2em; padding: .3em .15em; background: var(--ph); border: 1px solid var(--ln); border-radius: 2px; color: var(--tx3); font: inherit; font-size: .74em; line-height: 1.2; text-align: center; cursor: pointer; }
+.lf-st b { display: inline-flex; align-items: center; justify-content: center; width: 1.65em; height: 1.65em; border-radius: 50%; border: 1px solid var(--ln2); font-weight: 700; }
+.lf-st span { word-break: keep-all; }
+.lf-st:hover { border-color: var(--ln2); color: var(--tx2); }
+.lf-st.done { color: var(--tx2); }
+.lf-st.done b { background: var(--ln2); color: var(--tx); }
+.lf-st.now { color: var(--tx); border-color: var(--acc); background: var(--acc-soft); }
+.lf-st.now b { background: var(--acc); border-color: var(--acc); color: var(--on-acc); }
+.lf-st[aria-pressed="true"] { box-shadow: inset 0 -3px 0 #FFC233; }
+.lf-st:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
+.lf-why { font-size: .82em; color: var(--tx2); line-height: 1.45; min-height: 2.9em; }
+.lf-why b { color: var(--tx); margin-right: .15em; }
+
+/* 단계별 내용 */
+.lf-out { min-height: 5.6em; display: flex; flex-direction: column; justify-content: center; gap: .35em; min-width: 0; padding: .5em .65em; font-size: .86em; background: var(--ph); border: 1px solid var(--ln); }
+.lf-out .lf-load { padding: 0; }
+.lf-o0 { color: var(--tx2); }
+.lf-o0 small { display: block; color: var(--tx3); font-size: .92em; }
+.lf-kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .1em .8em; margin: 0; }
+.lf-kv dt { color: var(--tx3); }
+.lf-kv dd { margin: 0; overflow-wrap: anywhere; }
+.lf-o1, .lf-o2, .lf-prob { display: flex; align-items: center; gap: .6em; flex-wrap: wrap; }
+.lf-o1 .k { color: var(--tx2); }
+.lf-o1 b, .lf-prob b { font-size: 1.1em; font-weight: 700; }
+.lf-bar { flex: 1 1 6em; min-width: 5em; height: 8px; background: var(--well); }
+.lf-bar i { display: block; height: 100%; background: var(--acc); }
+.lf-bar.mut i { background: var(--unk); }
+.lf-sub { font-size: .92em; color: var(--tx3); }
+.lf-o2 .k { font-weight: 600; }
+.lf-pb { flex: 1 1 8em; min-width: 6em; height: 10px; display: flex; background: repeating-linear-gradient(90deg, var(--ln2) 0 3px, var(--well) 3px 7px); }
+.lf-pb i { height: 100%; background: var(--c); }
+.lf-prob small { color: var(--tx3); }
+.lf-card { display: grid; grid-template-columns: 4.6em minmax(0, 1fr); gap: .65em; align-items: center; border-left: 3px solid var(--c); padding-left: .55em; }
+.lf-crop { width: 4.6em; height: 4.6em; background: #000 no-repeat center; border: 1px solid var(--ln2); }
+.lf-card.sent .lf-crop { border-color: var(--c); }
+.lf-cb { display: grid; gap: .12em; min-width: 0; }
+.lf-cb .l1 { display: flex; align-items: center; gap: .4em; flex-wrap: wrap; font-weight: 600; }
+.lf-cb .l2 { color: var(--tx2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lf-cb .l3 { color: var(--tx3); font-size: .92em; line-height: 1.4; }
+.lf-cb .l3 b { color: var(--acc); }
+.lf-cb .l3 em { font-style: normal; margin-left: .4em; padding: 0 .35em; border: 1px solid var(--ln2); border-radius: 2px; font-size: .9em; white-space: nowrap; }
+.lf-ok { margin-left: auto; font-size: .88em; font-weight: 700; color: var(--low); white-space: nowrap; }
+
+/* 보내는 길: 청소차 → 구청 관제 */
+.lf-link { display: grid; grid-template-columns: auto minmax(3em, 1fr) auto; align-items: center; gap: .55em; font-size: .8em; }
+.lf-end { display: flex; flex-direction: column; line-height: 1.25; }
+.lf-end b { color: var(--tx); font-weight: 700; }
+.lf-end small { color: var(--tx3); font-size: .88em; }
+.lf-end:last-child { text-align: right; }
+.lf-wire { position: relative; height: 2em; display: flex; justify-content: center; }
+.lf-wire::before { content: ""; position: absolute; left: 0; right: 7px; top: 1.45em; border-top: 2px dashed var(--ln2); }
+.lf-wire::after { content: ""; position: absolute; right: 0; top: calc(1.45em - 4px); border: 5px solid transparent; border-left: 7px solid var(--ln2); border-right: 0; }
+.lf-wire small { color: var(--tx3); font-size: .88em; white-space: nowrap; }
+.lf-pkt { position: absolute; left: 0; top: calc(1.45em - 4px); width: 10px; height: 10px; border-radius: 2px; background: var(--acc); opacity: 0; }
+.lf-link.go .lf-pkt { animation: lfpkt .8s ease-in-out forwards; }
+@keyframes lfpkt { 0% { left: 0; opacity: 1; } 88% { opacity: 1; } 100% { left: calc(100% - 10px); opacity: 0; } }
+
+/* 단추 */
+.lf-ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.lf-ctl .kbtn { min-height: 40px; min-width: 44px; }
+.lf-ctl .kbtn:disabled { opacity: .45; cursor: default; }
+.lf-play { min-width: 4.6em !important; }
+
+/* 방금 들어온 판정 */
+.lf-feed { min-width: 0; padding-top: .4em; border-top: 1px solid var(--ln); }
+.lf-fh { display: flex; justify-content: space-between; gap: .6em; font-size: .82em; }
+.lf-fh span { color: var(--tx3); white-space: nowrap; }
+.lf-fl { list-style: none; margin: .3em 0 0; padding: 0; display: grid; gap: 4px; }
+.lf-fr { width: 100%; min-height: 40px; display: grid; grid-template-columns: 2.4em auto auto minmax(0, 1fr) auto; align-items: center; gap: .55em; padding: .15em .55em .15em .15em; background: var(--ph); border: 1px solid var(--ln); border-left: 3px solid var(--c); color: var(--tx); font: inherit; font-size: .82em; text-align: left; cursor: pointer; }
+.lf-fr:hover { border-color: var(--acc); border-left-color: var(--c); }
+.lf-ft { width: 2.4em; height: 2.4em; background: #000 no-repeat center / contain; }
+.lf-fr .tm { color: var(--tx2); }
+.lf-fr .wh { color: var(--tx2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lf-fr .sc { font-weight: 700; }
+.lf-fl li.new .lf-fr { animation: lfnew 1.4s ease-out; }
+@keyframes lfnew { from { background: color-mix(in srgb, var(--c) 32%, var(--ph)); } to { background: var(--ph); } }
+.lf-fine { font-size: .74em; color: var(--tx3); line-height: 1.45; }
+
+/* 지도 위: 지나온 길 · 청소차 · 이번 주행에서 판독한 곳 */
+.lf-trail .done { stroke: #3DD6C6; stroke-opacity: .75; stroke-width: 2.6px; }
+.lf-trail .leg { stroke: #3DD6C6; stroke-width: 3.6px; }
+.lf-car { translate: -50% -50%; z-index: 3; display: flex; align-items: center; gap: 2px; padding: 1px 4px 1px 2px; font-size: .82em; font-weight: 800; line-height: 1.3; color: #07090C; background: #3DD6C6; border: 2px solid #07090C; border-radius: 3px; box-shadow: 0 0 0 3px rgba(61, 214, 198, .3); }
+.lf-car svg { width: 15px; height: 15px; fill: currentColor; }
+.lf-hit { translate: -50% -50%; width: 17px; height: 17px; border-radius: 50%; border: 2px solid var(--c); box-shadow: 0 0 0 1px #07090C, inset 0 0 0 1px #07090C; }
+.lf-hit.new::after { content: ""; position: absolute; inset: -2px; border-radius: 50%; border: 2px solid var(--c); animation: lfring 1.3s ease-out 2; }
+@keyframes lfring { from { transform: scale(1); opacity: 1; } to { transform: scale(3.4); opacity: 0; } }
+.lf-fly { position: fixed; left: 0; top: 0; z-index: 50; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; background: var(--c); border: 2px solid #07090C; pointer-events: none; }
+/* 등급별 현황: 새 판정이 들어온 등급 칸을 잠깐 밝힌다 */
+.gt.bump, .gm.bump { animation: lfbump 1.1s ease-out; }
+@keyframes lfbump { from { box-shadow: inset 0 0 0 2px var(--c), inset 0 0 18px color-mix(in srgb, var(--c) 40%, transparent); } to { box-shadow: inset 0 0 0 2px transparent; } }
+@media (prefers-reduced-motion: reduce) {
+  .lf-scan.go, .lf-curb, .lf-rec i, .lf-link.go .lf-pkt, .lf-hit.new::after, .lf-fl li.new .lf-fr, .gt.bump, .gm.bump { animation: none; }
+}
+/* 휴대폰·태블릿 관제 화면: 등급 → 지도 → 실시간 판독 → 목록 */
+@media (max-width: 1199px) { .p-feed { order: 3; } .p-queue { order: 4; } }
+@media (min-width: 1200px) {
+  .p-feed .lf-host { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+  .lf-compact { flex: 1 1 auto; min-height: 0; gap: 6px; padding: .5em .7em .6em; }
+  .lf-compact .lf-cam { aspect-ratio: auto; flex: 1 1 auto; min-height: 140px; }
+  .lf-compact .lf-why { min-height: 2.6em; font-size: .78em; }
+  .lf-compact .lf-out { min-height: 5.2em; font-size: .82em; }
+  .lf-compact .lf-fr { min-height: 34px; }
+}
+/* 관제 화면 칸: 단추는 칸 머리에, ‘방금 들어온 판정’은 한 줄 세 칸 */
+.pf-ctl { min-width: 0; }
+.pf-ctl .lf-ctl { flex-wrap: nowrap; gap: 4px; }
+.pf-ctl .lf-ctl .kbtn { min-height: 36px; min-width: 0; padding: 0 .7em; }
+.pf-ctl .lf-play { min-width: 3.8em !important; }
+.lf-compact .lf-fl { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.lf-compact .lf-fr { grid-template-columns: 2.5em auto minmax(0, 1fr); grid-template-rows: auto auto; column-gap: .45em; row-gap: 0; padding: .2em .4em .2em .2em; }
+.lf-compact .lf-ft { grid-row: 1 / 3; width: 2.5em; height: 2.5em; }
+.lf-compact .lf-fr .chip { grid-column: 2; grid-row: 1; }
+.lf-compact .lf-fr .sc { grid-column: 3; grid-row: 1; justify-self: end; }
+.lf-compact .lf-fr .tm { grid-column: 2 / 4; grid-row: 2; font-size: .92em; }
+.lf-compact .lf-fr .wh { display: none; }
+@media (max-width: 480px) { .lf-compact .lf-fl { grid-template-columns: 1fr; } .lf-compact .lf-fr { grid-template-columns: 2.4em auto auto minmax(0, 1fr) auto; grid-template-rows: auto; } .lf-compact .lf-ft, .lf-compact .lf-fr .chip, .lf-compact .lf-fr .sc, .lf-compact .lf-fr .tm { grid-column: auto; grid-row: auto; } .lf-compact .lf-fr .wh { display: block; } }
+@media (max-width: 1199px) { .pf-ctl .lf-ctl .kbtn { min-height: 40px; } }
+.pf-tag { font-size: .74em; font-weight: 700; line-height: 1.6; color: #FFC233; border: 1px solid color-mix(in srgb, #FFC233 45%, transparent); border-radius: 2px; padding: 0 .4em; }
+@media (min-width: 1200px) {
+  .lf-compact .lf-tag { display: none; } /* 칸 머리의 ‘재생 예시’와 카메라 화면 왼쪽 위 글씨로 대신한다 */
+  .lf-compact .lf-st { min-height: 40px; }
+  .lf-compact .lf-card { grid-template-columns: 4em minmax(0, 1fr); }
+  .lf-compact .lf-crop { width: 4em; height: 4em; }
+}
+.lf-bx.end span { left: auto; right: -2px; }
+@media (max-width: 1199px) { .pf-tag { display: none; } } /* 좁은 화면은 칸 안의 ‘재생 예시’ 줄이 보인다 */
+/* 관제 화면 칸: 단계가 바뀌어도 카메라 화면 크기가 출렁이지 않게 아래 칸 높이를 고정한다 */
+@media (min-width: 1200px) {
+  .lf-compact .lf-why { height: 2.9em; min-height: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  .lf-compact .lf-out { height: 7.4em; min-height: 0; overflow: hidden; flex: none; }
+  .lf-compact .lf-fl { min-height: 2.9em; }
+  .lf-compact > :not(.lf-cam) { flex: none; }
+}

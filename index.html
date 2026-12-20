@@ -73,6 +73,10 @@
         </section>
 
         <div class="qr-rest">
+          <section class="pn qr-live" aria-labelledby="h-qrlive">
+            <div class="ph"><h2 id="h-qrlive">실시간 판독 보기</h2><span>청소차 카메라 → 판정 → 관제 화면 · 약 20초</span></div>
+            <div class="lf-host" id="qr-live"><p class="lf-load">지도가 뜬 뒤에 불러옵니다…</p></div>
+          </section>
           <section class="pn qr-ex" aria-labelledby="h-qrex">
             <div class="ph"><h2 id="h-qrex">미리 판정해 둔 예시</h2><span>누르면 바로 결과</span></div>
             <div class="pb">
@@ -219,17 +223,8 @@
               <div class="gmini" id="pg-mini"></div>
             </section>
             <section class="pn p-feed" aria-labelledby="h-pf">
-              <div class="ph"><h2 id="h-pf">사진 판독</h2><span id="pf-sub"></span></div>
-              <div class="fv" id="pf-view"></div>
-              <div class="fctl">
-                <span class="fmeta" id="pf-meta"></span>
-                <span class="fbtns">
-                  <button type="button" class="kbtn" id="pf-locate" hidden>지도에서</button>
-                  <button type="button" class="kbtn" id="pf-toggle" aria-pressed="false">멈춤</button>
-                  <button type="button" class="kbtn" id="pf-next">다음</button>
-                </span>
-              </div>
-              <div class="tb" id="pf-recent" aria-label="방금 본 사진"></div>
+              <div class="ph"><h2 id="h-pf">실시간 판독 <small class="pf-tag" title="성동구 신고 사진으로 만든 가상 주행 (실제 청소차 영상 아님)">재생 예시</small></h2><div class="pf-ctl" id="pf-ctl"></div></div>
+              <div class="lf-host" id="pf-live"><p class="lf-load">불러오는 중…</p></div>
             </section>
           </div>
           <div class="dcol dcol-map">

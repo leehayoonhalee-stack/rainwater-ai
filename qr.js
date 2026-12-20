@@ -1,5 +1,5 @@
 // QR 첫 화면 (#qr): 발표 자료의 QR 로 들어온 사람이 휴대폰으로 30초~2분 안에 볼 것만 보여 준다.
-//  - 핵심 숫자 · 성동구 위험 지도(추천 경로를 켜 둠, 점을 누르면 그 자리 사진과 판정) · 예시 비 · 미리 판정해 둔 예시 · 근거와 한계
+//  - 핵심 숫자 · 성동구 위험 지도(추천 경로를 켜 둠, 점을 누르면 그 자리 사진과 판정) · 예시 비 · 실시간 판독 보기(재생 예시) · 미리 판정해 둔 예시 · 근거와 한계
 //  - 판정 모델은 받지 않는다. 지도는 성동구에서 바로 시작하고(전국 지도 파일을 받지 않음), 도로망은 지도가 뜬 뒤에 받는다.
 //  - 숫자는 모두 data/ 파일에서 그 자리에서 센다 (경로 거리·시간은 브라우저에서 계산한 추천 경로 값).
 import { $, el, GRADES, ORDER, NEED, num, renderResult } from './ui.js';
@@ -15,7 +15,7 @@ const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 /** 한 번 그린 뒤로 미룬다. 탭이 뒤에 있어 requestAnimationFrame 이 멈춰도 0.15초 뒤에는 넘어간다 */
 const nextPaint = () => new Promise((r) => { let done = false; const go = () => { if (!done) { done = true; r(); } }; requestAnimationFrame(() => setTimeout(go, 0)); setTimeout(go, 150); });
 
-let sd = null, rmap = null, layers = null, agg = null, points = [], started = false;
+let sd = null, rmap = null, layers = null, agg = null, points = [], started = false, live = null, liveP = null, onQr = false;
 const viewer = createViewer(() => rmap, () => (sd ? sd.recs : []));
 
 // ───────────── 지역 색 (대시보드와 같은 계산: 상·중이 많고 비율이 높을수록 붉게) ─────────────
@@ -114,7 +114,7 @@ async function initMap() {
     regionInfo, pointTip, heatLabel: '상·중이 많을수록 붉게',
     onNavigate: () => { viewer.close(); if (layers) layers.onNavigate(); },
     onPoint: (p, how) => { if (p && how === 'click') viewer.open(p); else if (!p) viewer.close(); },
-    onOverlays: () => { viewer.place(); if (layers) layers.place(); },
+    onOverlays: () => { viewer.place(); if (layers) layers.place(); if (live) live.place(); },
   });
   $('#qr-map').classList.add('rm-dark');
   // 겹쳐 보기는 추천 경로와 예시 비만 (청소차 예시 동선·자주 막힌 곳·출발지 고르기는 전체 대시보드에서)
@@ -146,8 +146,25 @@ async function start() {
   }
   fillNumbers(); fillLegend(); fillWhy();
   await nextPaint();
-  try { await initMap(); } finally { fillExamples(); }
+  try { await initMap(); } finally { fillExamples(); lazyLive(); }
 }
 
-export function showQr() { start(); }
-export function hideQr() { viewer.close(); }
+// ───────────── 실시간 판독 보기 (livefeed.js): 첫 화면이 다 뜬 뒤, 브라우저가 한가할 때 따로 받는다 ─────────────
+// 판정 모델은 받지 않는다. 저장된 판정 결과와 이미 받은 도로망만 쓴다. 청소차는 위 지도 위를 달린다.
+function lazyLive() {
+  if (liveP) return;
+  const idle = window.requestIdleCallback ? (f) => window.requestIdleCallback(f, { timeout: 1500 }) : (f) => setTimeout(f, 400);
+  liveP = new Promise((res) => idle(res))
+    .then(() => import('./livefeed.js'))
+    .then(({ createLiveFeed }) => {
+      live = createLiveFeed($('#qr-live'), {
+        getMap: () => rmap, recs: sd.recs, feedRows: 4, watch: [$('#qr-map')],
+        onPick: (r) => showOnMap(r),
+      });
+      live.setActive(onQr);
+    })
+    .catch(() => { liveP = null; $('#qr-live').replaceChildren(el('p', 'note', '실시간 판독 예시를 불러오지 못했습니다.')); });
+}
+
+export function showQr() { onQr = true; if (live) live.setActive(true); start(); }
+export function hideQr() { onQr = false; if (live) live.setActive(false); viewer.close(); }

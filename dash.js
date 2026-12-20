@@ -414,7 +414,7 @@ function initMap() {
     regionInfo, pointTip, heatLabel: '상·중이 많고 비율이 높을수록 붉게',
     onNavigate: (st) => { closeViewer(); V.scope = { level: st.level, codes: st.codes, names: st.names }; V.sel = null; refreshScope(); if (layers) layers.onNavigate(); },
     onPoint: (p, how) => { V.sel = p; refreshSel(); if (p && how === 'click') openViewer(p); else if (!p) closeViewer(); },
-    onOverlays: () => { pvPlace(); if (layers) layers.place(); },
+    onOverlays: () => { pvPlace(); if (layers) layers.place(); if (live) live.place(); },
   });
   $('#pmap-map').classList.add('rm-dark');
   // 겹쳐 보기: 청소차 동선(예시) · 추천 경로 · 자주 막힌 곳 · 강수량 (layers.js)
@@ -426,7 +426,7 @@ function initMap() {
     onStop: (r) => showOnMap(r),
   });
   rmap.setPoints(mapPoints());
-  rmap.go([]);
+  rmap.go(['11', SD_SGG], { instant: true }); // 성동구에서 시작한다 (실시간 판독 예시의 청소차가 이 지도 위를 달린다)
 }
 /** 목록·사진에서 고른 기록을 지도에서 보여 준다 */
 async function showOnMap(r) {
@@ -606,7 +606,7 @@ function renderQueue() {
     btn.setAttribute('aria-label', `${i + 1}순위, ${r.located ? r.addr : '위치 미상'}, 등급 ${GRADES[r.key].name}, 위험 점수 ${r.risk}`);
     btn.addEventListener('click', () => {
       if (r.located) showOnMap(r);
-      else { V.sel = null; if (rmap) rmap.selectPoint(null, false); feedFocus(r); markQueue(r.id); }
+      else { V.sel = null; if (rmap) rmap.selectPoint(null, false); markQueue(r.id); if (live) { live.inspect(r); if (!desktop.matches) $('#pf-live').scrollIntoView({ block: 'start', behavior: reduceMotion.matches ? 'auto' : 'smooth' }); } }
     });
     li.appendChild(btn); ol.appendChild(li);
   });
@@ -622,8 +622,8 @@ function markQueue(id) {
 $('#pq-loc').addEventListener('click', () => { V.qLoc = true; renderQueue(); });
 $('#pq-all').addEventListener('click', () => { V.qLoc = false; renderQueue(); });
 
-function refreshScope() { renderGrade(); renderQueue(); feedReset(); }
-function refreshSel() { markQueue(V.sel && V.sel.id); feedReset(); }
+function refreshScope() { renderGrade(); renderQueue(); }
+function refreshSel() { markQueue(V.sel && V.sel.id); }
 
 // ───────────── 아래 줄 (성동구 전체 기준) ─────────────
 function renderFoot(d) {
@@ -643,124 +643,28 @@ function renderFoot(d) {
   ft.hidden = false;
 }
 
-// ───────────── 사진 판독 (저장된 판정 결과를 차례로 다시 보여 준다. 지도에서 고른 지역·지점을 따른다) ─────────────
-const SCAN_MS = 1300, HOLD_MS = 3200;
-const feed = { list: [], i: -1, timer: 0, paused: reduceMotion.matches, recent: [], dirty: true, active: false, focus: null };
-
-function feedEntry(r) {
-  return {
-    rec: r, src: r.thumb, key: r.key, box: r.box, prob: r.p, mine: r.src === 'my', ar: r.ar || 0, why: r.why,
-    meta: r.src === 'my' ? `내 사진 · ${fmtTime.format(new Date(r.ts))}` + (r.dong ? ` · ${r.dong}` : '')
-      : `성동구 신고 ${r.rn} · ${r.dong || '위치 미상'} · ${dateText(r.d)} · ${KIND[r.k] || ''}`,
-  };
+// ───────────── 실시간 판독 (재생 예시, livefeed.js): 청소차가 신고 지점을 지나며 장면 → 판정 → 기록 → 관제 화면 반영 ─────────────
+// 처음 대시보드를 열 때 따로 받는다 (판정 모델은 받지 않는다). 지도는 위험 지도를 같이 쓴다.
+let live = null, liveP = null;
+function initLive() {
+  if (liveP || !sd) return liveP;
+  liveP = import('./livefeed.js').then(({ createLiveFeed }) => {
+    live = createLiveFeed($('#pf-live'), {
+      getMap: () => rmap, recs: sd.recs, compact: true, feedRows: 3, watch: [$('#pmap-map')], ctlInto: $('#pf-ctl'),
+      onJudged: bumpGrade,
+      onPick: (r) => showOnMap(r),
+    });
+    live.setActive(currentSub === 'sd' && !$('#view-dash').hidden);
+    return live;
+  }).catch(() => { liveP = null; $('#pf-live').replaceChildren(el('p', 'fempty', '실시간 판독 예시를 불러오지 못했습니다.')); });
+  return liveP;
 }
-function buildFeed() {
-  let pool, label;
-  const withThumb = (list) => list.filter((r) => r.thumb);
-  if (feed.focus) { pool = [feed.focus]; label = '목록에서 고른 사진'; }
-  else if (V.sel) {
-    pool = withThumb(sources().filter((r) => r.located && r.lat === V.sel.lat && r.lng === V.sel.lng));
-    pool.sort((a, b) => (a.id === V.sel.id ? -1 : (b.id === V.sel.id ? 1 : 0)));
-    label = `고른 지점 · ${V.sel.addr || V.sel.dong || ''}`;
-  } else {
-    pool = withThumb(sources().filter((r) => inScope(r) && V.grades.has(r.key)));
-    label = scopeName();
-  }
-  let fallback = false;
-  if (!pool.length) { pool = withThumb(sources()); fallback = true; }
-  const mine = pool.filter((r) => r.src === 'my').sort((a, b) => b.ts - a.ts).slice(0, 12);
-  const pub = pool.filter((r) => r.src === 'sd').sort(byRisk);
-  feed.list = mine.concat(pub).map(feedEntry); feed.dirty = false;
-  if (feed.i >= feed.list.length) feed.i = -1;
-  $('#pf-sub').textContent = fallback ? `${label}: 미리 보기 사진 없음 · 전체 ${num(feed.list.length)}장` : `${label} · 사진 ${num(feed.list.length)}장`;
+/** ⑤ 관제 화면 반영 때: 등급별 현황의 그 등급 칸을 잠깐 밝힌다 (전체 숫자는 신고 사진 판정 결과 그대로) */
+function bumpGrade(r) {
+  const t = $(`#pg-tiles .c-${r.key}, #pg-mini .c-${r.key}`);
+  if (!t || reduceMotion.matches) return;
+  t.classList.remove('bump'); void t.offsetWidth; t.classList.add('bump');
 }
-function feedReset() {
-  feed.dirty = true; feed.i = -1; feed.recent = []; feedRecent();
-  if (feed.active) feedStart();
-}
-function feedFocus(r) { feed.focus = r.thumb ? r : null; feedReset(); feed.focus = null; feed.dirty = false; }
-
-function verdictText(e) {
-  if (e.key === 'unknown') return (e.why ? e.why.replace(/\s*\(.*?\)\s*/g, '') : NO_REASON);
-  return DASH_ACTION[e.key] + (e.prob != null ? ` · 확률 ${pctText(e.prob)}` : '');
-}
-
-function feedPaint(scan) {
-  const e = feed.list[feed.i]; const view = $('#pf-view');
-  const loc = $('#pf-locate');
-  if (!e) { view.replaceChildren(el('p', 'fempty', '보여 드릴 사진이 없습니다.')); $('#pf-meta').textContent = ''; loc.hidden = true; return; }
-  const ff = el('div', `ff c-${e.key}` + (scan ? '' : ' on'));
-  if (e.ar) ff.style.setProperty('--ar', String(e.ar));
-  const img = el('img'); img.alt = `${e.mine ? '내가 판정한 사진' : '성동구 신고 사진'}, 판정 등급 ${GRADES[e.key].name}`; img.decoding = 'async';
-  img.addEventListener('load', () => { if (img.naturalWidth) ff.style.setProperty('--ar', String(img.naturalWidth / img.naturalHeight)); }, { once: true });
-  img.src = e.src; ff.appendChild(img);
-  if (e.box) {
-    const [x0, y0, x1, y1] = e.box;
-    const bx = el('div', 'bx' + (y0 < 0.12 ? ' flip' : ''));
-    bx.style.cssText = `left:${x0 * 100}%;top:${y0 * 100}%;width:${(x1 - x0) * 100}%;height:${(y1 - y0) * 100}%`;
-    bx.appendChild(el('span', '', '빗물받이')); ff.appendChild(bx);
-  }
-  if (e.mine) ff.appendChild(el('span', 'mine', '내 사진'));
-  ff.appendChild(el('span', 'ftag' + (scan ? ' scan' : ''), scan ? '판독 중…' : '판독 완료'));
-  const vs = el('div', 'vs');
-  if (scan) vs.appendChild(el('span', '', '판정 결과 여는 중…'));
-  else { vs.appendChild(el('b', '', GRADES[e.key].name)); vs.appendChild(el('span', '', verdictText(e))); }
-  ff.appendChild(vs);
-  if (scan) ff.appendChild(el('i', 'pbar'));
-  view.replaceChildren(ff);
-  $('#pf-meta').textContent = `${feed.i + 1} / ${feed.list.length} · ${e.meta}`;
-  loc.hidden = !(e.rec && e.rec.located && rmap);
-}
-$('#pf-locate').addEventListener('click', () => { const e = feed.list[feed.i]; if (e && e.rec) showOnMap(e.rec); });
-
-function feedRecent() {
-  const tb = $('#pf-recent'); tb.replaceChildren();
-  for (const e of feed.recent) {
-    const t = el('div', 'tf c-' + e.key);
-    const img = el('img'); img.alt = ''; img.loading = 'lazy'; img.src = e.src; t.appendChild(img);
-    t.appendChild(el('b', '', GRADES[e.key].name + (e.prob != null && e.key !== 'unknown' ? ` ${pctText(e.prob)}` : '')));
-    if (e.mine) t.appendChild(el('span', 'mine', '내 사진'));
-    tb.appendChild(t);
-  }
-}
-
-function feedStep() {
-  clearTimeout(feed.timer);
-  if (!feed.list.length) { feedPaint(false); return; }
-  const prev = feed.list[feed.i];
-  if (prev && feed.list.length > 1) { feed.recent.unshift(prev); feed.recent.length = Math.min(feed.recent.length, 3); feedRecent(); }
-  feed.i = (feed.i + 1) % feed.list.length;
-  const animate = !reduceMotion.matches;
-  feedPaint(animate);
-  const reveal = () => { feedPaint(false); if (!feed.paused && feed.active && feed.list.length > 1) feed.timer = setTimeout(feedStep, HOLD_MS); };
-  if (animate) feed.timer = setTimeout(reveal, SCAN_MS); else reveal();
-}
-function feedStart() {
-  feed.active = true;
-  if (feed.dirty) buildFeed();
-  syncToggle();
-  if (feed.i < 0 || feed.i >= feed.list.length) { feed.i = -1; feedStep(); return; }
-  clearTimeout(feed.timer);
-  feedPaint(false);
-  if (!feed.paused) feed.timer = setTimeout(feedStep, HOLD_MS);
-}
-function feedStop() { feed.active = false; clearTimeout(feed.timer); }
-function syncToggle() {
-  const b = $('#pf-toggle');
-  b.textContent = feed.paused ? '재생' : '멈춤';
-  b.setAttribute('aria-pressed', String(feed.paused));
-  b.setAttribute('aria-label', feed.paused ? '사진 자동 넘김 다시 시작' : '사진 자동 넘김 멈춤');
-}
-$('#pf-toggle').addEventListener('click', () => {
-  feed.paused = !feed.paused; syncToggle();
-  clearTimeout(feed.timer);
-  if (!feed.paused && feed.active) feed.timer = setTimeout(feedStep, 600);
-});
-$('#pf-next').addEventListener('click', () => { feedStep(); });
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden) clearTimeout(feed.timer);
-  else if (feed.active && !feed.paused) { clearTimeout(feed.timer); feed.timer = setTimeout(feedStep, 1200); }
-});
 
 function fillHeader() {
   if (!sd) return;
@@ -787,11 +691,12 @@ async function renderSd() {
     fillHeader();
     aggregateRegions(); renderFilters(); renderMapHead();
     renderGrade(); renderQueue(); renderCompare(s); renderMonths(s); renderUnknown(s); renderAgree(s); renderFoot(sd);
-    feed.dirty = true; sdDrawn = true;
+    sdDrawn = true;
   }
   msg.hidden = true; grid.hidden = false; $('#sd-more').hidden = false;
   initMap();
-  if (currentSub === 'sd' && !$('#view-dash').hidden) feedStart();
+  initLive();
+  if (live) live.setActive(currentSub === 'sd' && !$('#view-dash').hidden);
 }
 /** 내 기록이 바뀌면 지도·목록에 다시 넣는다 */
 function syncMine() {
@@ -801,7 +706,7 @@ function syncMine() {
   aggregateRegions(); renderFilters(); renderMapHead();
   if (rmap) { rmap.setPoints(mapPoints()); rmap.paint(); }
   if (layers) layers.refresh();
-  renderGrade(); renderQueue(); feed.dirty = true;
+  renderGrade(); renderQueue();
 }
 
 // ───────────── 현재 시각 (관제 화면 머리) ─────────────
@@ -941,10 +846,10 @@ export async function showDash(sub = 'sd') {
   $('#dash-sd').hidden = my; $('#dash-my').hidden = !my;
   $('#view-dash').dataset.sub = currentSub;
   clockOn();
-  if (my) { feedStop(); closeDetail(true); loadSd().then(fillHeader, () => {}); await renderMy(); }
+  if (my) { if (live) live.setActive(false); closeDetail(true); loadSd().then(fillHeader, () => {}); await renderMy(); }
   else { closeDetail(true); await loadMine(); await renderSd(); }
 }
-export function hideDash() { feedStop(); closeDetail(true); closeViewer(); clockOff(); }
+export function hideDash() { if (live) live.setActive(false); closeDetail(true); closeViewer(); clockOff(); }
 /** 새 사진을 판정해 기록했을 때(또는 위치를 바꿨을 때): 탭의 개수와 지도·판독 목록을 새로 만든다 */
 export function noteNewItem() { loadMine().catch(() => {}); }
 
