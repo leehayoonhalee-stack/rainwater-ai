@@ -80,7 +80,7 @@ export function snap(G, lat, lng) {
 }
 
 /** 한 점에서 모든 꼭짓점까지 최단 거리 (다익스트라, 이진 힙) */
-function dijkstra(G, src) {
+export function dijkstra(G, src) {
   const dist = new Float64Array(G.N).fill(Infinity), prevE = new Int32Array(G.N).fill(-1);
   const hv = [], hd = [];
   const push = (v, d) => {
@@ -115,7 +115,7 @@ function dijkstra(G, src) {
 }
 
 /** src 에서 dst 까지 지나는 점(경위도) — dijkstra(src) 결과로 거꾸로 따라간다 */
-function pathPts(G, sp, src, dst) {
+export function pathPts(G, sp, src, dst) {
   const out = [[G.lng[dst], G.lat[dst]]];
   let v = dst;
   while (v !== src) {

@@ -1,7 +1,7 @@
 // 예상 대시보드: (1) 성동구 신고 사진 1,069장을 이 모델이 판정한 결과, (2) 내가 판정한 사진(이 기기의 IndexedDB)
 // 화면에 나오는 숫자는 모두 data/seongdong.json · data/seongdong_loc.json 이나 내 기록에서 그 자리에서 센 것이다.
 // 위험 지도의 점은 공개 신고 목록에 주소가 남은 신고만 찍는다. 주소가 가려진 신고는 ‘위치 미상’으로 따로 센다(아무 데나 흩뿌리지 않는다).
-import { $, el, GRADES, ORDER, NEED, RISK_LABEL, num, share, pctText, fmtTime, chip, renderResult } from './ui.js';
+import { $, el, GRADES, ORDER, NEED, RISK_LABEL, num, share, fmtTime, chip, renderResult, donut, placeName } from './ui.js';
 import { allItems, deleteItem, clearItems } from './db.js';
 import { RegionMap, loadIndex } from './map.js';
 import { initLayers } from './layers.js';
@@ -9,8 +9,7 @@ import { initLayers } from './layers.js';
 const desktop = window.matchMedia('(min-width: 1024px)');
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 const KO2KEY = { '상': 'high', '중': 'mid', '하': 'low', '마개': 'capped', '판단불가': 'unknown' };
-export const DASH_ACTION = { high: '우선 청소', mid: '정기 청소', low: '유지', capped: '덮개 제거·계도', unknown: '재촬영·현장 확인' };
-const KIND = { '신고당시': '신고 당시', '처리결과': '처리 결과' };
+export const DASH_ACTION = { high: '우선 청소', mid: '정기 청소', low: '유지', capped: '덮개 제거', unknown: '다시 찍기·현장 확인' };
 const NO_REASON = '모델이 등급을 정하지 못함';
 const zero = () => Object.fromEntries(ORDER.map((k) => [k, 0]));
 const dateText = (d) => (d && d.length === 8 ? `${d.slice(0, 4)}.${d.slice(4, 6)}.${d.slice(6)}` : '날짜 없음');
@@ -124,7 +123,7 @@ function renderCompare(s) {
   const body = $('#pc-body'); body.replaceChildren();
   const A = s.kinds['신고당시'], B = s.kinds['처리결과'];
   const cmp = el('div', 'cmp');
-  for (const [name, d] of [['신고 당시', A], ['처리 결과', B]]) {
+  for (const [name, d] of [['신고 때', A], ['청소 뒤', B]]) {
     const row = el('div', 'cmp-row');
     const l = el('div', 'cl'); l.appendChild(el('b', '', name)); l.appendChild(el('span', '', `${num(d.n)}장`)); row.appendChild(l);
     row.appendChild(stackedBar(d.c, d.n, `${name} ${num(d.n)}장`));
@@ -133,14 +132,14 @@ function renderCompare(s) {
   body.appendChild(cmp);
   const needOf = (d) => NEED.reduce((t, k) => t + d.c[k], 0);
   const key = el('p', 'keyline');
-  key.append('청소 필요(상 + 중 + 덮개) 비율 ');
-  key.appendChild(el('b', '', `신고 당시 ${share(needOf(A), A.n, 1)}`));
+  key.append('청소 필요 ');
+  key.appendChild(el('b', '', `신고 때 ${share(needOf(A), A.n, 1)}`));
   key.append(' → ');
-  key.appendChild(el('b', '', `처리 결과 ${share(needOf(B), B.n, 1)}`));
+  key.appendChild(el('b', '', `청소 뒤 ${share(needOf(B), B.n, 1)}`));
   body.appendChild(key);
 
   const tb = el('table', 'ctab');
-  const head = el('tr'); for (const t of ['등급', '신고 당시', '처리 결과', '차이']) { const th = el('th', '', t); th.scope = 'col'; head.appendChild(th); }
+  const head = el('tr'); for (const t of ['등급', '신고 때', '청소 뒤', '차이']) { const th = el('th', '', t); th.scope = 'col'; head.appendChild(th); }
   const thead = el('thead'); thead.appendChild(head); tb.appendChild(thead);
   const tbody = el('tbody');
   for (const k of ORDER) {
@@ -152,14 +151,13 @@ function renderCompare(s) {
     tbody.appendChild(tr);
   }
   tb.appendChild(tbody); body.appendChild(tb);
-  body.appendChild(el('p', 'fnote', '같은 빗물받이를 짝지은 비교가 아니라, 신고할 때 올라온 사진과 처리 뒤 올라온 사진의 등급 구성을 나란히 놓은 것입니다.'));
 }
 const d2 = (d, k) => (d.n ? d.c[k] / d.n : 0);
 
 function renderMonths(s) {
   const body = $('#pm-body'); body.replaceChildren();
   const ms = s.months; if (!ms.length) return;
-  $('#pm-sub').textContent = `사진 날짜 기준 · ${ymText(ms[0].ym)}–${ymText(ms[ms.length - 1].ym)}`;
+  $('#pm-sub').textContent = `${ymText(ms[0].ym)}–${ymText(ms[ms.length - 1].ym)}`;
   const max = Math.max(...ms.map((m) => m.n));
   const top = ms.reduce((a, b) => (b.n > a.n ? b : a));
   const chart = el('div', 'mchart');
@@ -183,9 +181,7 @@ function renderMonths(s) {
   body.appendChild(chart);
   const lg = el('ul', 'mlg');
   for (const k of ORDER) { const li = el('li', 'c-' + k); li.appendChild(el('i')); li.append(GRADES[k].name); lg.appendChild(li); }
-  const unit = el('li', 'unit', '막대 위 숫자: 그 달 사진 수(장) · 아래 숫자: 월'); lg.appendChild(unit);
   body.appendChild(lg);
-  if (s.noDate) body.appendChild(el('p', 'fnote', `날짜를 알 수 없는 ${num(s.noDate)}장은 뺐습니다.`));
 
   const tb = el('table');
   tb.appendChild(el('caption', '', '월별 등급별 사진 수'));
@@ -203,7 +199,7 @@ function renderMonths(s) {
 
 function renderUnknown(s) {
   const n = s.count.unknown;
-  $('#pu-sub').textContent = `${num(n)}장 · ${share(n, s.n, 1)}`;
+  $('#pu-sub').textContent = '';
   const body = $('#pu-body'); body.replaceChildren();
   const max = s.reasons.length ? s.reasons[0][1] : 1;
   const list = el('ul', 'hbars');
@@ -215,20 +211,18 @@ function renderUnknown(s) {
     list.appendChild(li);
   }
   body.appendChild(list);
-  body.appendChild(el('p', 'fnote', '억지로 등급을 매기지 않고 다시 찍거나 현장에서 확인하도록 남겨 둔 사진입니다.'));
 }
 
 function renderAgree(s) {
   const h = s.hg, body = $('#pa-body'); body.replaceChildren();
-  if (!h.n) { body.appendChild(el('p', 'fnote', '팀이 직접 등급을 매긴 사진이 없습니다.')); return; }
+  if (!h.n) return;
   const big = el('div', 'agree');
   const b = el('b', 'an', (100 * h.same / h.n).toFixed(1)); b.appendChild(el('em', '', '%')); big.appendChild(b);
-  big.appendChild(el('span', 'as', `n = ${num(h.n)}장 중 ${num(h.same)}장이 같은 등급`));
+  big.appendChild(el('span', 'as', `${num(h.n)}장 중 ${num(h.same)}장 같음`));
   body.appendChild(big);
   const meter = el('div', 'meter'); meter.setAttribute('role', 'img'); meter.setAttribute('aria-label', `${num(h.n)}장 중 ${num(h.same)}장 일치`);
   const mf = el('i'); mf.style.width = (100 * h.same / h.n) + '%'; meter.appendChild(mf); body.appendChild(meter);
-  if (h.need) body.appendChild(el('p', 'keyline small', `팀이 청소 필요로 본 ${num(h.need)}장 중 ${num(h.needFound)}장을 모델도 청소 필요로 판정했습니다.`));
-  body.appendChild(el('p', 'fnote', '팀이 눈으로 매긴 등급과 같은 비율이며, 정확도가 아닙니다.'));
+  if (h.need) body.appendChild(el('p', 'keyline small', `청소 필요 ${num(h.need)}장 중 ${num(h.needFound)}장 찾음`));
 }
 
 // ───────────── 관제 화면 상태: 지도에서 고른 지역 · 등급 거름 · 자료 출처 · 고른 지점 ─────────────
@@ -301,35 +295,16 @@ function renderGrade() {
   const list = sources().filter(inScope);
   const n = list.length, count = zero();
   for (const r of list) count[r.key]++;
-  const unloc = list.filter((r) => !r.located).length, mine = list.filter((r) => r.src === 'my').length;
-  let sub = `${scopeName()} · ${num(n)}장`;
-  if (V.scope.level === 3) sub += ' · 위치 확인된 사진';
-  else if (unloc) sub += ` · 위치 미상 ${num(unloc)}장 포함`;
-  if (mine) sub += ` · 내 사진 ${num(mine)}장`;
-  $('#pg-sub').textContent = sub;
-  const tiles = $('#pg-tiles'); tiles.replaceChildren();
-  for (const k of ['high', 'mid', 'low']) {
-    const t = el('div', `gt c-${k}` + (V.grades.has(k) ? '' : ' off'));
-    const head = el('div', 'gk'); head.appendChild(chip(k)); head.append(DASH_ACTION[k]); t.appendChild(head);
-    const b = el('b', 'gt-n', num(count[k])); b.appendChild(el('em', '', '장')); t.appendChild(b);
-    t.appendChild(el('span', 'gt-p', share(count[k], n, 1)));
-    const u = el('i', 'gu'); u.style.width = (n ? 100 * count[k] / n : 0) + '%'; t.appendChild(u);
-    tiles.appendChild(t);
-  }
-  const mini = $('#pg-mini'); mini.replaceChildren();
-  for (const k of ['capped', 'unknown']) {
-    const m = el('div', `gm c-${k}` + (V.grades.has(k) ? '' : ' off'));
-    m.appendChild(chip(k));
-    const b = el('b', '', num(count[k])); b.appendChild(el('em', '', '장')); m.appendChild(b);
-    m.appendChild(el('span', '', share(count[k], n, 1)));
-    mini.appendChild(m);
-  }
+  $('#pg-sub').textContent = V.scope.level ? scopeName() : '';
+  const box = $('#pg-tiles'); box.replaceChildren();
+  const off = new Set(ORDER.filter((k) => !V.grades.has(k)));
+  box.appendChild(donut(count, { off }));
   const need = NEED.reduce((s, k) => s + count[k], 0);
-  const nd = el('div', 'gm need');
-  nd.appendChild(el('span', 'nk', '청소 필요'));
+  const nd = el('p', 'pg-need');
+  nd.append('청소 필요 ');
   const b = el('b', '', num(need)); b.appendChild(el('em', '', '장')); nd.appendChild(b);
-  nd.appendChild(el('span', '', `상+중+덮개 · ${share(need, n, 1)}`));
-  mini.appendChild(nd);
+  nd.appendChild(el('span', '', ` ${share(need, n, 1)} · 상+중+덮개`));
+  box.appendChild(nd);
 }
 
 // ───────────── 위험 지도 ─────────────
@@ -365,28 +340,12 @@ function onFilter() {
   refreshScope();
 }
 function renderMapHead() {
-  const all = sd ? sd.recs : [];
-  const locRecs = all.filter((r) => r.located);
-  const rnAll = new Set(all.map((r) => r.rn)), rnLoc = new Set(locRecs.map((r) => r.rn));
-  const myLoc = myRecs.filter((r) => r.located).length;
-  $('#pmap-sub').textContent = sd && sd.loc
-    ? `위치 확인 신고 ${num(rnLoc.size)}건 · 사진 ${num(locRecs.length)}장` + (myLoc ? ` · 내 사진 ${num(myLoc)}장` : '')
-    : '신고 위치 자료 없음';
   const lg = $('#pmap-legend'); lg.replaceChildren();
   const row = el('div', 'ml1');
-  for (const k of ORDER) { const s = el('span', 'lk c-' + k); s.appendChild(el('i')); s.append(GRADES[k].name); row.appendChild(s); }
-  const mine = el('span', 'lk my'); mine.appendChild(el('i')); mine.append('내 사진'); row.appendChild(mine);
-  const tone = el('span', 'lk tone'); tone.appendChild(el('i')); tone.append('지역 색: 상·중이 많고 그 비율이 높을수록 붉게(하가 많으면 옅게, 1~2장뿐이면 아주 옅게) · 숫자: 사진 수'); row.appendChild(tone);
+  for (const k of ORDER) { const sp = el('span', 'lk c-' + k); sp.appendChild(el('i')); sp.append(GRADES[k].name); row.appendChild(sp); }
+  if (myRecs.some((r) => r.located)) { const mine = el('span', 'lk my'); mine.appendChild(el('i')); mine.append('내 사진'); row.appendChild(mine); }
+  const tone = el('span', 'lk tone'); tone.appendChild(el('i')); tone.append('붉을수록 많이 막힘'); row.appendChild(tone);
   lg.appendChild(row);
-  const unRn = rnAll.size - rnLoc.size, unPh = all.length - locRecs.length;
-  const note = el('p', 'ml2');
-  if (sd && sd.loc) {
-    note.append(`위치 미상 ${num(unRn)}건(사진 ${num(unPh)}장)은 공개 화면에서 주소가 가려져 지도에 찍지 않고 등급별 현황·목록에서만 셉니다. `);
-    note.append('점은 신고 주소 자리이며, 같은 신고의 사진은 한 자리에 모아 찍었습니다. 실제 차량 영상의 판독 결과가 아닙니다.');
-  } else note.append('신고 위치 자료(data/seongdong_loc.json)를 불러오지 못해 성동구 사진은 지도에 찍지 않았습니다.');
-  lg.appendChild(note);
-  const attr = el('p', 'map-attr', mapAttribution(sd && sd.mapIndex, sd && sd.loc));
-  lg.appendChild(attr);
 }
 /** 지도 출처 표기 (index.json 의 source/license, 주소를 좌표로 바꾼 경우에만 OSM 표기) */
 export function mapAttribution(index, locMeta) {
@@ -399,19 +358,13 @@ export function mapAttribution(index, locMeta) {
 }
 export function pointTip(r) {
   const g = GRADES[r.key];
-  const lines = [`${g.name} · ${DASH_ACTION[r.key]}` + (r.p != null ? ` · 확률 ${pctText(r.p)}` : '')];
-  if (r.src === 'sd') lines.push(`신고 ${r.rn} · ${KIND[r.k] || ''} · ${dateText(r.d)}`);
-  else lines.push(`내 사진 · ${fmtTime.format(new Date(r.ts))}`);
-  if (r.addr) lines.push(r.addr + (r.dong && !r.addr.includes(r.dong) ? ` (${r.dong})` : ''));
-  if (r.prec === 'dong') lines.push('대략 위치: 동 중심에 찍음');
-  lines.push(`위험 점수 ${r.risk}` + (r.lvl ? ` · ${RISK_LABEL[r.lvl] || r.lvl}` : ''));
-  return lines;
+  return [`${g.name} · ${g.plain}`, placeName(r)];
 }
 function initMap() {
   if (rmap) return;
   rmap = new RegionMap($('#pmap-map'), {
-    mode: 'browse', label: '위험 지도: 지역을 누르면 확대합니다. 끌어서 옮기고, 휠이나 두 손가락으로 확대합니다',
-    regionInfo, pointTip, heatLabel: '상·중이 많고 비율이 높을수록 붉게',
+    mode: 'browse', label: '막힘 지도: 지역을 누르면 확대합니다. 끌어서 옮기고, 휠이나 두 손가락으로 확대합니다',
+    regionInfo, pointTip, heatLabel: '붉을수록 많이 막힘',
     onNavigate: (st) => { closeViewer(); V.scope = { level: st.level, codes: st.codes, names: st.names }; V.sel = null; refreshScope(); if (layers) layers.onNavigate(); },
     onPoint: (p, how) => { V.sel = p; refreshSel(); if (p && how === 'click') openViewer(p); else if (!p) closeViewer(); },
     onOverlays: () => { pvPlace(); if (layers) layers.place(); if (live) live.place(); },
@@ -452,12 +405,11 @@ function pvBuild() {
   if (PV.el && PV.el.isConnected) return PV.el;
   const box = el('div', 'pv pv-pop'); box.hidden = true;
   box.innerHTML = `<div class="pv-card" role="dialog" aria-labelledby="pv-title-${uid}">
-    <div class="pv-head"><b class="pv-title" id="pv-title-${uid}">이 지점 사진</b><span class="pv-n"></span><button type="button" class="kbtn pv-x" aria-label="사진 보기 닫기">닫기</button></div>
+    <div class="pv-head"><b class="pv-title" id="pv-title-${uid}"></b><button type="button" class="kbtn pv-x" aria-label="사진 보기 닫기">닫기</button></div>
     <div class="pv-stage"><div class="pv-fig"></div>
       <button type="button" class="pv-nav pv-prev" aria-label="이전 사진"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
       <button type="button" class="pv-nav pv-next" aria-label="다음 사진"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button></div>
-    <dl class="pv-meta"></dl>
-    <p class="pv-note">신고인 정보는 개인정보라 표시하지 않습니다.</p></div>`;
+    </div>`;
   rmap.stage.appendChild(box);
   // 창 안에서의 휠·끌기·누르기가 아래 지도로 새지 않게
   for (const t of ['wheel', 'pointerdown', 'gesturestart', 'gesturechange', 'gestureend']) box.addEventListener(t, (e) => e.stopPropagation());
@@ -530,14 +482,13 @@ function pvGo(d) { if (PV.list.length < 2) return; PV.i = (PV.i + d + PV.list.le
 function pvPaint() {
   const box = PV.el, r = PV.list[PV.i]; if (!r) return;
   const n = PV.list.length;
-  box.querySelector('.pv-n').textContent = n > 1 ? `${PV.i + 1} / ${n}` : '1장';
   for (const b of box.querySelectorAll('.pv-nav')) b.hidden = n < 2;
-  box.querySelector('.pv-title').textContent = r.src === 'my' ? '내 사진' : `신고 ${r.rn}${r.rtype ? ' · ' + r.rtype : ''}`;
+  box.querySelector('.pv-title').textContent = placeName(r);
   const fig = box.querySelector('.pv-fig');
   const ff = el('div', `pv-ff c-${r.key}`);
   if (r.thumb) {
     if (r.ar) ff.style.setProperty('--ar', String(r.ar));
-    const img = el('img'); img.alt = `${r.src === 'my' ? '내가 판정한 사진' : `성동구 신고 ${r.rn} ${KIND[r.k] || ''} 사진`}, 판정 등급 ${GRADES[r.key].name}`; img.decoding = 'async';
+    const img = el('img'); img.alt = `${placeName(r)} 빗물받이 사진, 판정 ${GRADES[r.key].name} ${GRADES[r.key].plain}`; img.decoding = 'async';
     img.addEventListener('load', () => { if (img.naturalWidth) ff.style.setProperty('--ar', String(img.naturalWidth / img.naturalHeight)); pvPlace(); }, { once: true });
     img.src = r.thumb; ff.appendChild(img);
     if (r.box) {
@@ -548,27 +499,11 @@ function pvPaint() {
     }
   } else {
     ff.classList.add('none');
-    ff.appendChild(el('p', 'pv-none', '이 사진은 미리 보기 이미지가 없습니다. 판정 결과만 표시합니다.'));
+    ff.appendChild(el('p', 'pv-none', '사진 없음'));
   }
-  const badge = el('span', 'pv-badge'); badge.appendChild(chip(r.key)); badge.append(r.key === 'unknown' ? (r.why ? String(r.why).replace(/\s*\(.*?\)\s*/g, '') : NO_REASON) : DASH_ACTION[r.key]);
+  const badge = el('span', 'pv-badge'); badge.appendChild(chip(r.key)); badge.append(`${GRADES[r.key].plain} · ${DASH_ACTION[r.key]}`);
   ff.appendChild(badge);
   fig.replaceChildren(ff);
-  const dl = box.querySelector('.pv-meta'); dl.replaceChildren();
-  const row = (k, v) => { if (v == null || v === '') return; dl.appendChild(el('dt', '', k)); const dd = el('dd'); if (v instanceof Node) dd.appendChild(v); else dd.textContent = v; dl.appendChild(dd); };
-  const grade = el('span'); grade.appendChild(chip(r.key)); grade.append(` ${GRADES[r.key].name}` + (r.p != null && r.key !== 'unknown' ? ` · 확률 ${pctText(r.p)}` : ''));
-  row('판정', grade);
-  row('권장 조치', DASH_ACTION[r.key]);
-  row('위험 점수', `${r.risk}` + (r.lvl ? ` · ${RISK_LABEL[r.lvl] || r.lvl}` : ''));
-  if (r.src === 'sd') {
-    row('신고 번호', String(r.rn));
-    row('신고 종류', r.rtype || '공개 목록에 없음');
-    row('처리 상태', r.rstat || '공개 목록에 없음');
-    row('접수일', r.rdate ? dateText(r.rdate) : '');
-    row('사진', `${KIND[r.k] || r.k || ''} · ${dateText(r.d)}`);
-  } else row('판정 시각', fmtTime.format(new Date(r.ts)));
-  row('주소', r.addr || '');
-  row('행정동', r.dong || '');
-  if (r.prec === 'dong') row('위치', '대략 위치: 동 중심에 찍음');
 }
 return { open: openViewer, place: pvPlace, close: closeViewer };
 }
@@ -582,28 +517,21 @@ function renderQueue() {
   const inS = sources().filter((r) => inScope(r) && V.grades.has(r.key));
   const list = inS.filter((r) => !V.qLoc || r.located).sort(byRisk);
   const rows = list.slice(0, queueRows());
-  $('#pq-sub').textContent = `${scopeName()} · ${num(list.length)}장 중 상위 ${rows.length}장`;
-  const spots = new Set(inS.filter((r) => r.located).map((r) => r.lat + ',' + r.lng));
-  const sum = $('#pq-sum'); sum.replaceChildren();
-  const cell = (k, v, u, cls) => { const c = el('div', 'qs1' + (cls ? ' ' + cls : '')); c.appendChild(el('span', 'k', k)); const b = el('b', '', num(v)); b.appendChild(el('em', '', u)); c.appendChild(b); sum.appendChild(c); };
-  cell('지도에 찍힌 지점', spots.size, '곳');
-  cell('청소 필요 사진', inS.filter((r) => NEED.includes(r.key)).length, '장', 'need');
-  cell('위치 미상 사진', inS.filter((r) => !r.located).length, '장', 'mut');
+  $('#pq-sub').textContent = V.scope.level ? scopeName() : '';
   $('#pq-loc').setAttribute('aria-pressed', String(V.qLoc)); $('#pq-all').setAttribute('aria-pressed', String(!V.qLoc));
   const ol = $('#pq-list'); ol.replaceChildren();
-  if (!rows.length) { ol.appendChild(el('li', 'qempty', V.qLoc ? '이 지역에는 위치가 확인된 사진이 없습니다. ‘전체’를 눌러 위치 미상 사진까지 보세요.' : '보여 드릴 사진이 없습니다.')); return; }
+  if (!rows.length) { ol.appendChild(el('li', 'qempty', '없음')); return; }
   rows.forEach((r, i) => {
     const li = el('li', 'c-' + r.key);
     const btn = el('button', 'qrow'); btn.type = 'button'; btn.dataset.id = r.id;
     btn.appendChild(el('span', 'rk', String(i + 1)));
     const w = el('span', 'qw');
-    w.appendChild(el('b', '', r.located ? r.addr : (r.src === 'sd' ? `신고 ${r.rn}` : '내 사진')));
-    const bits = [r.located ? (r.dong || '') : '위치 미상', r.src === 'sd' ? (r.located ? `신고 ${r.rn}` : '') : '내 사진', r.src === 'sd' ? `${dateText(r.d)} · ${KIND[r.k] || ''}` : fmtTime.format(new Date(r.ts))].filter(Boolean);
-    w.appendChild(el('small', '', bits.join(' · ')));
+    w.appendChild(el('b', '', placeName(r, true)));
+    w.appendChild(el('small', '', [r.dong, GRADES[r.key].plain, r.src === 'my' ? '내 사진' : ''].filter(Boolean).join(' · ')));
     btn.appendChild(w);
     btn.appendChild(chip(r.key));
-    const sc = el('span', 'qs', String(r.risk)); sc.appendChild(el('small', '', RISK_LABEL[r.lvl] || r.lvl || '')); btn.appendChild(sc);
-    btn.setAttribute('aria-label', `${i + 1}순위, ${r.located ? r.addr : '위치 미상'}, 등급 ${GRADES[r.key].name}, 위험 점수 ${r.risk}`);
+    const sc = el('span', 'qs', String(r.risk)); btn.appendChild(sc);
+    btn.setAttribute('aria-label', `${i + 1}순위, ${placeName(r)}, 등급 ${GRADES[r.key].name}, 위험 점수 ${r.risk}`);
     btn.addEventListener('click', () => {
       if (r.located) showOnMap(r);
       else { V.sel = null; if (rmap) rmap.selectPoint(null, false); markQueue(r.id); if (live) { live.inspect(r); if (!desktop.matches) $('#pf-live').scrollIntoView({ block: 'start', behavior: reduceMotion.matches ? 'auto' : 'smooth' }); } }
@@ -626,22 +554,7 @@ function refreshScope() { renderGrade(); renderQueue(); }
 function refreshSel() { markQueue(V.sel && V.sel.id); }
 
 // ───────────── 아래 줄 (성동구 전체 기준) ─────────────
-function renderFoot(d) {
-  const s = d.s, ft = $('#sd-foot'); ft.replaceChildren();
-  const cell = (k, v) => { const sp = el('span'); sp.append(k + ' '); sp.appendChild(el('b', '', v)); ft.appendChild(sp); };
-  cell('판정한 사진', `${num(s.n)}장`);
-  cell('신고', `${num(s.reports)}건`);
-  cell('등급 비율 상·중·하·덮개·불가', ORDER.map((k) => Math.round(100 * s.count[k] / s.n)).join(' : '));
-  if (s.months.length) cell('사진 기간', `${ymText(s.months[0].ym)}–${ymText(s.months[s.months.length - 1].ym)}`);
-  if (d.meta.made) cell('판정한 날', d.meta.made.replace(/-/g, '.'));
-  const st = el('span', 'st');
-  const locRn = new Set(d.recs.filter((r) => r.located).map((r) => r.rn)).size;
-  st.appendChild(el('i'));
-  if (d.loc) { st.classList.add('ok'); st.append(`위치 확인 신고 ${num(locRn)}건 · 위치 미상 ${num(s.reports - locRn)}건`); }
-  else st.append('위치 자료 없음 · 지도에 성동구 사진 미표시');
-  ft.appendChild(st);
-  ft.hidden = false;
-}
+function renderFoot() { $('#sd-foot').hidden = true; } // 아래 숫자 줄은 막힘 정도 비율(도넛)로 대신한다
 
 // ───────────── 실시간 판독 (재생 예시, livefeed.js): 청소차가 신고 지점을 지나며 장면 → 판정 → 기록 → 관제 화면 반영 ─────────────
 // 처음 대시보드를 열 때 따로 받는다 (판정 모델은 받지 않는다). 지도는 위험 지도를 같이 쓴다.
@@ -650,18 +563,18 @@ function initLive() {
   if (liveP || !sd) return liveP;
   liveP = import('./livefeed.js').then(({ createLiveFeed }) => {
     live = createLiveFeed($('#pf-live'), {
-      getMap: () => rmap, recs: sd.recs, compact: true, feedRows: 3, watch: [$('#pmap-map')], ctlInto: $('#pf-ctl'),
+      getMap: () => rmap, recs: sd.recs, compact: true, feedRows: 3, watch: [$('#pmap-map')], ctlInto: $('#pf-ctl'), pipMq: '(max-width: 1199px)',
       onJudged: bumpGrade,
       onPick: (r) => showOnMap(r),
     });
     live.setActive(currentSub === 'sd' && !$('#view-dash').hidden);
     return live;
-  }).catch(() => { liveP = null; $('#pf-live').replaceChildren(el('p', 'fempty', '실시간 판독 예시를 불러오지 못했습니다.')); });
+  }).catch(() => { liveP = null; $('#pf-live').replaceChildren(el('p', 'fempty', '불러오지 못했습니다.')); });
   return liveP;
 }
 /** ⑤ 관제 화면 반영 때: 등급별 현황의 그 등급 칸을 잠깐 밝힌다 (전체 숫자는 신고 사진 판정 결과 그대로) */
 function bumpGrade(r) {
-  const t = $(`#pg-tiles .c-${r.key}, #pg-mini .c-${r.key}`);
+  const t = $(`#pg-tiles .dn-leg .c-${r.key}`);
   if (!t || reduceMotion.matches) return;
   t.classList.remove('bump'); void t.offsetWidth; t.classList.add('bump');
 }
@@ -670,11 +583,7 @@ function fillHeader() {
   if (!sd) return;
   const n = num(sd.s.n);
   $('#tab-sd-n').textContent = n;
-  $('#src-n').textContent = n;
-  $('#dash-caption').textContent = `성동구 주민 신고 사진 ${n}장을 이 모델이 판정한 결과입니다. 실제 차량 영상의 판독 결과가 아닙니다.`;
-  const a = mapAttribution(sd.mapIndex, sd.loc);
-  if (a) $('#src-map').textContent = a;
-  if (!sd.loc) $('#src-loc').textContent = '신고 위치 자료가 없어 지도에 성동구 사진을 찍지 않았습니다';
+
 }
 
 let sdDrawn = false;

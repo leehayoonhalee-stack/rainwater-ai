@@ -2,10 +2,10 @@
 // 지도(map.js RegionMap)의 rm-extra(SVG 선)와 rm-marks(HTML 표식)에 그린다. 선은 투영 좌표라 끌기·확대를 그대로 따라가고,
 // 표식은 지도가 움직일 때마다(onOverlays) 화면 자리를 다시 잡는다.
 // 청소차 동선·추천 경로·자주 막힌 곳은 자료가 있는 성동구에서만 보인다. 다른 곳에서 켜면 성동구로 옮겨 간다.
-import { el, GRADES, chip, num } from './ui.js';
+import { el, chip } from './ui.js';
 import { project, unproject, inFeature } from './map.js';
 import { ROUTE_SGG, SPEED_KMH, DEPOT, loadSweep, planRoute } from './routes.js';
-import { findHotspots, SAME_SPOT_M } from './hotspots.js';
+import { findHotspots } from './hotspots.js';
 import { RAIN_LEVELS, classify, fetchRain, demoRain } from './rain.js';
 
 const SVGNS = 'http://www.w3.org/2000/svg';
@@ -17,10 +17,10 @@ const shortDate = (d) => (d && d.length === 8 ? `${+d.slice(4, 6)}.${+d.slice(6)
 export const minText = (m) => { const t = Math.round(m); return t < 60 ? `${t}분` : `${Math.floor(t / 60)}시간 ${t % 60}분`; }; // 반올림을 먼저 해 '1시간 60분'이 안 나오게
 const SD_CODES = ['11', ROUTE_SGG];
 const LAYERS = [
-  ['sweep', '청소차 동선', '예시'],
-  ['route', '추천 경로'],
+  ['sweep', '청소차 평소 길', '예시'],
+  ['route', '청소차가 갈 길'],
   ['hot', '자주 막힌 곳'],
-  ['rain', '강수량'],
+  ['rain', '비 오는 곳'],
 ];
 const SD_ONLY = new Set(['sweep', 'route', 'hot']);
 const wide = window.matchMedia('(min-width: 1200px)');
@@ -58,7 +58,6 @@ export function initLayers(o) {
     b.setAttribute('aria-pressed', 'false');
     b.appendChild(el('i')); b.append(name);
     if (tag) b.appendChild(el('small', '', tag));
-    if (SD_ONLY.has(id)) b.title = `${name}: 성동구 자료만 있습니다. 다른 곳에서 켜면 성동구로 옮겨 갑니다.`;
     b.addEventListener('click', () => toggle(id));
     btns[id] = b; row.appendChild(b);
   }
@@ -81,7 +80,7 @@ export function initLayers(o) {
   const clearMarks = (layer) => {
     for (let i = marks.length - 1; i >= 0; i--) if (marks[i].layer === layer) { marks[i].el.remove(); marks.splice(i, 1); }
   };
-  const demoTag = el('div', 'ly-demotag', '예시 비 · 실제 강수 아님'); demoTag.hidden = true;
+  const demoTag = el('div', 'ly-demotag', '예시 비'); demoTag.hidden = true;
   rmap.marks.appendChild(demoTag);
 
   const inSd = () => { const st = rmap.st; return !!(st && st.level >= 2 && st.g && st.g.code === ROUTE_SGG); };
@@ -90,7 +89,7 @@ export function initLayers(o) {
     on[id] = !on[id];
     btns[id].setAttribute('aria-pressed', String(on[id]));
     if (on[id] && SD_ONLY.has(id) && !inSd()) {
-      S.moved = '청소차 동선·추천 경로·자주 막힌 곳은 성동구 자료만 있어 성동구로 옮겼습니다.';
+      S.moved = '성동구로 옮겼습니다';
       await rmap.go(SD_CODES); // onNavigate 에서 다시 그린다
       return;
     }
@@ -153,7 +152,7 @@ export function initLayers(o) {
       const s = o2.stop, it = s.items[0];
       const [x, y] = project(it.lng, it.lat);
       const b = el('button', `lym-stop c-${s.rank ? 'mid' : 'high'}`, String(i + 1)); b.type = 'button';
-      b.setAttribute('aria-label', `추천 경로 ${i + 1}번째: ${it.rec.addr || it.rec.dong || ''}, ${s.rank ? '중' : '상'}`);
+      b.setAttribute('aria-label', `청소차가 갈 길 ${i + 1}번째: ${it.rec.addr || it.rec.dong || ''}, ${s.rank ? '중' : '상'}`);
       b.title = `${i + 1}. ${it.rec.addr || ''} (${s.rank ? '중' : '상'}) · 누적 ${o2.km.toFixed(1)}km`;
       b.addEventListener('click', () => o.onStop(it.rec));
       addMark('route', b, x, y, 9, -9);
@@ -185,12 +184,11 @@ export function initLayers(o) {
     box.appendChild(el('p', 'lp-a', h.addrs.join(' · ') + (h.dong ? ` (${h.dong})` : '')));
     const dl = el('dl');
     const row2 = (k, v) => { dl.appendChild(el('dt', '', k)); dl.appendChild(el('dd', '', v)); };
-    row2('신고', `${h.n}회 · ${h.reports.map((r) => r.rn).join(', ')}`);
+    row2('막힘 신고', `${h.n}회`);
     row2('기간', h.first === h.last ? `${dateText(h.first)} 하루` : `${dateText(h.first)} ~ ${dateText(h.last)}`);
-    row2('간격', h.avg != null ? `평균 약 ${h.avg < 1.5 ? 1 : Math.round(h.avg)}일마다` : `같은 날 ${h.n}건 신고 · 간격은 아직 알 수 없음`);
+    if (h.avg != null) row2('간격', `약 ${h.avg < 1.5 ? 1 : Math.round(h.avg)}일마다`);
     row2('종류', [...new Set(h.reports.map((r) => r.type).filter(Boolean))].join(', '));
     box.appendChild(dl);
-    box.appendChild(el('p', 'lp-n', `위치가 확인된 신고 기준 · 같은 주소이거나 ${SAME_SPOT_M}m 안의 막힘 관련 신고를 묶음`));
     for (const t of ['wheel', 'pointerdown']) box.addEventListener(t, (e) => e.stopPropagation());
     box.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); closePop(); opener && opener.focus(); } });
     S.pop = addMark('pop', box, x, y, 0, 0);
@@ -248,7 +246,7 @@ export function initLayers(o) {
     const b = info.querySelector('.ly-pick'); if (b) b.focus({ preventScroll: true });
   }
   rmap.stage.addEventListener('click', (e) => {
-    if (!S.picking || info.contains(e.target)) return;
+    if (!S.picking || info.contains(e.target) || (e.target.closest && e.target.closest('.lf-pip, .lf-popen'))) return; // 카메라 작은 창 누르기는 고르기가 아니다
     e.stopPropagation(); e.preventDefault(); // 지도 원래 동작(점 열기·동 확대)은 막는다
     if (rmap.dragged) { rmap.dragged = false; return; } // 끌어서 옮긴 것은 고르기가 아니다
     const [x, y] = rmap.fromClient(e.clientX, e.clientY);
@@ -275,7 +273,7 @@ export function initLayers(o) {
     info.replaceChildren();
     if (!any) return;
     // 지도 위에 겹쳐 띄울 때는 통째로 접을 수 있다 (지도 아래쪽을 가리지 않게)
-    const mini = el('button', 'ly-min', S.min ? '설명 보기' : '설명 접기'); mini.type = 'button';
+    const mini = el('button', 'ly-min', S.min ? '펼치기' : '접기'); mini.type = 'button';
     mini.setAttribute('aria-expanded', String(!S.min));
     mini.addEventListener('click', () => { S.min = !S.min; renderInfo(); place(); info.querySelector('.ly-min').focus(); });
     info.classList.toggle('min', !!S.min);
@@ -302,17 +300,17 @@ export function initLayers(o) {
     };
     const sdNeed = [...SD_ONLY].some((id) => on[id]) && !inSd();
     if (sdNeed) {
-      const s = sec('ly-away', '성동구 자료만 있습니다');
-      const p = el('p', 'lyn', '청소차 동선·추천 경로·자주 막힌 곳은 성동구에서만 보입니다. ');
+      const s = sec('ly-away', '성동구만 있습니다');
+      const p = el('p', 'lyn', '');
       const b = el('button', 'kbtn', '성동구로 가기'); b.type = 'button'; b.addEventListener('click', () => rmap.go(SD_CODES));
       p.appendChild(b); s.appendChild(p);
     } else if (S.moved) {
       info.appendChild(el('p', 'lyn moved', S.moved));
     }
-    if (on.route && inSd()) routeInfo(sec('ly-route', '추천 경로', `출발: ${startPt().name}`, 'route'));
-    if (on.sweep && inSd()) sweepInfo(sec('ly-sweep', '청소차 동선', '예시 동선 (실제 운행 기록 아님)', 'sweep'));
-    if (on.hot && inSd()) hotInfo(sec('ly-hot', '자주 막힌 곳', '위치가 확인된 신고 기준', 'hot'));
-    if (on.rain) rainInfo(sec('ly-rain', '강수량', S.demo ? '예시 값 (실제 강수 아님)' : '지난 1시간', 'rain'));
+    if (on.route && inSd()) routeInfo(sec('ly-route', '청소차가 갈 길', `출발 ${startPt().name.replace(/\s*\(예시\)/, '')}`, 'route'));
+    if (on.sweep && inSd()) sweepInfo(sec('ly-sweep', '청소차 평소 길', '예시', 'sweep'));
+    if (on.hot && inSd()) hotInfo(sec('ly-hot', '자주 막힌 곳', '', 'hot'));
+    if (on.rain) rainInfo(sec('ly-rain', '비 오는 곳', S.demo ? '예시' : '지난 1시간', 'rain'));
   }
   function routeInfo(s) {
     // 출발지 단추: 늘 요약 줄에 보인다 (fixedStart 면 없음)
@@ -326,18 +324,18 @@ export function initLayers(o) {
     pb.addEventListener('click', () => setPicking(!S.picking));
     pr.appendChild(pb);
     if (S.start && !S.picking) {
-      const rb = el('button', 'kbtn', '성동구청으로 되돌리기'); rb.type = 'button';
+      const rb = el('button', 'kbtn', '처음대로'); rb.type = 'button';
       rb.addEventListener('click', resetStart); pr.appendChild(rb);
     }
     s.appendChild(pr);
-    if (S.picking) s.appendChild(el('p', 'lyn pickhint', S.pickMsg || '지도에서 출발할 곳을 누르세요. 끌어서 옮기거나 확대해도 됩니다. (Esc: 취소)'));
+    if (S.picking) s.appendChild(el('p', 'lyn pickhint', S.pickMsg || '지도에서 출발할 곳을 누르세요'));
   }
   function routeBody(s) {
     const R = S.route;
     if (S.routeBusy) { s.appendChild(el('p', 'lyn', '경로를 계산하는 중…')); return; }
     if (S.routeErr) { s.appendChild(el('p', 'lyn err', S.routeErr)); return; }
     if (!R || R.empty || !R.order.length) {
-      s.appendChild(el('p', 'lyn', '지금 보이는 점 중 상·중 등급이 없습니다. 위 등급 단추에서 상·중을 켜 주세요.'));
+      s.appendChild(el('p', 'lyn', '상·중 지점 없음'));
       return;
     }
     const nh = R.order.filter((x) => !x.stop.rank).length, nm = R.order.length - nh;
@@ -366,10 +364,6 @@ export function initLayers(o) {
       li.appendChild(b); ol.appendChild(li);
     });
     s.more.appendChild(ol);
-    const notes = [`상 지점을 먼저 모두 들르고 중 지점을 돕니다(가까운 곳부터 + 2-opt 로 다듬음). 거리는 OpenStreetMap 도로를 따라 잰 값, 시간은 시속 ${SPEED_KMH}km 가정입니다.`,
-      '일방통행·회전 제한은 고려하지 않았고, 마지막 지점에서 끝납니다(복귀 제외). 출발지는 고른 곳에서 가장 가까운 차도 교차로로 잡습니다. 기본 출발지(성동구청)는 실제 차고지가 아니라 예시입니다.'];
-    if (R.skipped.length) notes.push(`차도에서 300m 넘게 떨어진 ${R.skipped.length}곳은 넣지 않았습니다.`);
-    s.more.appendChild(el('p', 'lyn', notes.join(' ')));
   }
   function sweepInfo(s) {
     if (!S.sweep) { s.appendChild(el('p', 'lyn', S.sweepErr ? '동선 자료를 불러오지 못했습니다.' : '불러오는 중…')); return; }
@@ -381,15 +375,12 @@ export function initLayers(o) {
       ul.appendChild(li);
     });
     s.appendChild(ul);
-    s.more.appendChild(el('p', 'lyn', S.sweep.how + ` 시간은 시속 ${SPEED_KMH}km 가정, 일방통행 무시.`));
   }
   function hotInfo(s) {
     const H = S.hot || [];
-    if (!H.length) { s.appendChild(el('p', 'lyn', '같은 자리에서 막힘 신고가 2번 이상 들어온 곳이 없습니다.')); }
+    if (!H.length) { s.appendChild(el('p', 'lyn', '없음')); }
     else {
-      const sum = el('p', 'lysum'); sum.append('막힘 신고가 2번 이상 들어온 곳 '); sum.appendChild(el('b', '', `${H.length}곳`));
-      const withGap = H.filter((h) => h.avg != null);
-      if (withGap.length) sum.append(` · 날짜가 다른 곳 ${withGap.length}곳 (평균 ${withGap.map((h) => Math.max(1, Math.round(h.avg))).join('·')}일마다)`);
+      const sum = el('p', 'lysum'); sum.append('2번 이상 막힘 신고 '); sum.appendChild(el('b', '', `${H.length}곳`));
       s.appendChild(sum);
       const ol = el('ol', 'lyhot');
       H.forEach((h, i) => {
@@ -405,17 +396,12 @@ export function initLayers(o) {
       });
       s.more.appendChild(ol);
     }
-    const recs = o.getRecs().filter((r) => r.src === 'sd' && r.located);
-    const ds = recs.map((r) => r.rdate || r.d).filter(Boolean).sort();
-    const span = ds.length ? `${dateText(ds[0])}~${dateText(ds[ds.length - 1])}` : '';
-    s.more.appendChild(el('p', 'lyn', `주소·접수일이 공개된 최근 신고 ${num(new Set(recs.map((r) => r.rn)).size)}건(${span})만으로 셉니다. 기간이 짧아 횟수·간격은 참고용입니다. `
-      + `배수불량·악취 신고이거나 사진이 상·중·덮개로 판정된 신고를 막힘으로 보고, 같은 주소이거나 ${SAME_SPOT_M}m 안이면 같은 자리로 묶었습니다.`));
   }
   function rainInfo(s) {
     const top = el('div', 'lyrain-top');
     if (!o.demoRain) { // demoRain 이면 늘 예시라 바꾸는 단추가 없다
       const demo = el('button', 'mchip lydemo'); demo.type = 'button';
-      demo.setAttribute('aria-pressed', String(S.demo)); demo.appendChild(el('i')); demo.append('예시 비 보기');
+      demo.setAttribute('aria-pressed', String(S.demo)); demo.appendChild(el('i')); demo.append('예시 비');
       demo.addEventListener('click', () => { S.demo = !S.demo; update('rain'); });
       top.appendChild(demo);
     }
@@ -429,7 +415,7 @@ export function initLayers(o) {
     } else if (S.rain) {
       const L = S.rain.list || [];
       const bad = L.filter((x) => x.danger || x.warn);
-      if (!L.length) s.appendChild(el('p', 'lysum', '지금 지도에 보이는 지역에는 비가 오지 않습니다.'));
+      if (!L.length) s.appendChild(el('p', 'lysum', '비 없음'));
       else {
         const p = el('p', 'lysum');
         p.append(`비 오는 지역 ${L.length}곳`);
@@ -443,10 +429,8 @@ export function initLayers(o) {
       li.append(`${lv.name} ${lv.range}` + (lv.tag ? ` (${lv.tag})` : ''));
       ul.appendChild(li);
     }
-    const li = el('li', 'r-danger'); li.appendChild(el('i')); li.append('3시간 60mm 이상도 위험 (호우주의보 기준)'); ul.appendChild(li);
+    const li = el('li', 'r-danger'); li.appendChild(el('i')); li.append('3시간 60mm 이상 (위험)'); ul.appendChild(li);
     s.appendChild(ul);
-    if (o.demoRain) { s.more.appendChild(el('p', 'lyn', '예시 비는 위험 표시가 어떻게 보이는지 보여 주려고 동마다 정해 둔 가짜 값이며 실제 강수가 아닙니다. 실제 강수량(Open-Meteo 기상 모델 값)은 전체 대시보드의 ‘강수량’에서 볼 수 있습니다. 지역 색(붉은색)은 그대로 상·중 사진을 뜻합니다.')); return; }
-    s.more.appendChild(el('p', 'lyn', '숫자는 지난 1시간 강수량이며 지역 이름 자리 한 점의 값입니다. 자료: Open-Meteo 기상 모델 값(관측소 실측 아님) · 기준: 기상청 비의 강도 표현. 지역 색(붉은색)은 그대로 상·중 사진을 뜻합니다.'));
   }
 
   // ── 자리 잡기 (지도가 움직일 때마다) ──

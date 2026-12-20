@@ -1,17 +1,15 @@
 // 달빗 화면 로직: 화면 전환, 판정 모델 준비, 사진 받기, 판정 요청, 결과 그리기
 // 판정 모델(약 52MB)은 페이지를 열 때 받지 않는다. 내 사진을 고르거나 ‘지금 미리 받기’를 눌렀을 때만 받는다.
 // (이미 이 기기에 받아 둔 경우에만 판정 화면을 열 때 바로 준비한다. QR 첫 화면·예시 사진은 모델을 전혀 쓰지 않는다.)
-import { decodeForJudge, sourceSize, fitSize } from './imgutil.js';
-import { addItem } from './db.js';
-import { $, GRADES, ORDER, renderBusy, renderResult } from './ui.js';
+import { $, GRADES, ORDER, renderResult } from './ui.js';
 import { showDash, hideDash, noteNewItem } from './dash.js';
-import { locStart, locCurrent, locAttach, locHide } from './locpick.js';
+import { createBatch } from './batch.js';
+import { createVideoJudge } from './videojudge.js';
 import { showQr, hideQr } from './qr.js';
-import { loadExamples, renderExampleStrip } from './examples.js';
+import { renderGallery } from './examples.js';
 import { TOTAL_BYTES, assetsCachedLight } from './assets.js';
 
 const desktop = window.matchMedia('(min-width: 1024px)');
-const PRESHRINK_LONG = 2048; // 큰 사진은 열면서 바로 이 크기로 줄인다 (engine.js 와 같은 값)
 
 // ───────────── 화면 전환 ─────────────
 const TABS = ['qr', 'judge', 'dash', 'about']; // qr = 발표 자료 QR 로 들어오는 첫 화면 (아래 탭에는 없다)
@@ -47,32 +45,32 @@ function showProgress(p) {
   barEl.setAttribute('aria-valuenow', String(v));
   pctEl.textContent = v + '%';
   const mb = (n) => (n / 1048576).toFixed(0);
-  titleEl.textContent = es.status === 'download' ? `모델 받는 중 (${mb(p.loaded)} / ${mb(p.total)}MB)` : '모델 준비 중';
+  titleEl.textContent = es.status === 'download' ? `AI 준비 중 (${mb(p.loaded)} / ${mb(p.total)}MB)` : 'AI 준비 중';
   updateBusy();
 }
 /** 아직 받지 않음: 크기를 먼저 알려 준다 */
 function showIdle() {
   modelEl.classList.add('idle');
-  titleEl.textContent = '아직 받지 않았습니다';
-  pctEl.textContent = `약 ${MODEL_MB}MB`;
-  noteEl.textContent = `내 사진을 고르면 그때 한 번 받습니다(약 ${MODEL_MB}MB, Wi-Fi 권장). 받는 동안에도 사진은 먼저 받아 두고, 다음부터는 인터넷 없이도 판정합니다. 위의 예시는 받지 않아도 바로 볼 수 있습니다.`;
-  getEl.hidden = false;
+  titleEl.textContent = '';
+  pctEl.textContent = '';
+  noteEl.textContent = '';
+  getEl.hidden = true;
 }
 function showReady() {
   es.status = 'ready';
   modelEl.classList.remove('failed', 'idle'); modelEl.classList.add('ready'); getEl.hidden = true;
   titleEl.textContent = '판정 준비 완료';
-  pctEl.textContent = '준비됨';
-  noteEl.textContent = '모델을 이 기기에 저장해 두었습니다. 인터넷이 없어도 판정할 수 있습니다.';
+  pctEl.textContent = '';
+  noteEl.textContent = '';
   retryEl.hidden = true;
   updateBusy();
 }
 function showFailed(msg) {
   es.status = 'failed';
   modelEl.classList.remove('ready', 'idle'); modelEl.classList.add('failed'); getEl.hidden = true;
-  titleEl.textContent = '판정 모델을 불러오지 못했습니다';
+  titleEl.textContent = 'AI를 불러오지 못했습니다';
   pctEl.textContent = '실패';
-  noteEl.textContent = `인터넷 연결을 확인하고 다시 시도해 주세요. (${msg})`;
+  noteEl.textContent = `인터넷 연결을 확인해 주세요. (${msg})`;
   retryEl.hidden = false;
 }
 
@@ -82,12 +80,15 @@ function workerEngine() {
     let w, settled = false;
     const failEarly = (e) => { if (!settled) { settled = true; try { w && w.terminate(); } catch { /* 무시 */ } reject(e); } };
     try { w = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' }); } catch (e) { failEarly(e); return; }
-    const pending = new Map(); let seq = 0, hello = false;
+    const pending = new Map(); let seq = 0, hello = false, dead = false, api = null;
     const helloTimer = setTimeout(() => { if (!hello) failEarly(new Error('worker 응답 없음')); }, 8000);
     w.onerror = (e) => {
-      if (!hello) { clearTimeout(helloTimer); failEarly(new Error(e.message || 'worker 오류')); return; }
+      if (!settled) { clearTimeout(helloTimer); failEarly(new Error(e.message || 'worker 오류')); return; }
       for (const p of pending.values()) p.rej(new Error(e.message || '판정 중 오류'));
       pending.clear();
+      // 준비된 뒤 워커가 죽으면 버리고, 다음 판정 때 새로 띄운다
+      dead = true; try { w.terminate(); } catch { /* 무시 */ }
+      if (api && engine === api) { engine = null; enginePromise = null; }
     };
     w.onmessage = (ev) => {
       const m = ev.data;
@@ -99,9 +100,10 @@ function workerEngine() {
       else if (m.type === 'init-error') { settled = true; w.terminate(); reject(Object.assign(new Error(m.message), { fatal: true })); }
       else if (m.type === 'ready') {
         settled = true;
-        resolve({
+        resolve(api = {
           mode: 'worker', info: m.info,
           judge: async (src, opts) => {
+            if (dead) throw new Error('판정 워커가 멈췄습니다');
             const bmp = (typeof ImageBitmap !== 'undefined' && src instanceof ImageBitmap) ? src : await createImageBitmap(src);
             return new Promise((res, rej) => { const id = ++seq; pending.set(id, { res, rej }); w.postMessage({ type: 'judge', id, bitmap: bmp, opts }, [bmp]); });
           },
@@ -146,7 +148,7 @@ function startEngine() {
   }
   const t0 = performance.now();
   modelEl.classList.remove('failed', 'ready', 'idle'); retryEl.hidden = true; getEl.hidden = true;
-  noteEl.textContent = `처음 한 번만 받습니다(약 ${MODEL_MB}MB). 받는 동안에도 사진을 먼저 고를 수 있고, 다음부터는 인터넷 없이도 판정합니다.`;
+  noteEl.textContent = '';
   showProgress({ loaded: 0, total: 1, fromCache: true });
   enginePromise = workerEngine()
     .catch((e) => { if (e && e.fatal) throw e; return mainEngine(); })
@@ -166,13 +168,12 @@ function onJudgeTab() {
   assetsCachedLight().then((ok) => { if (ok && !enginePromise) startEngine().catch(() => {}); });
 }
 // 휴대폰이 아닌 곳에서는 ‘이 기기’라고 쓴다
-if (!/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)) $('#model-privacy').textContent = '사진은 서버로 보내지 않고 이 기기 안에서 판정합니다.';
 showIdle();
 
 // ───────────── 사진 받기 ─────────────
 const dropEl = $('#drop'), errEl = $('#judge-error'), wrapEl = $('#result-wrap'), resultEl = $('#result'), emptyEl = $('#result-empty'), metaEl = $('#result-meta');
 const debug = { last: null }; window.__dalbit = debug; // 단계별 걸린 시간 확인용 (화면에는 쓰지 않음)
-let job = 0, judging = false, stage = 'idle', busyUi = null, lastUrl = null;
+let job = 0, judging = false, stage = 'idle', busyUi = null;
 
 /** 지금 무엇을 기다리는지: [큰 글씨, 작은 글씨] */
 function busyText() {
@@ -200,159 +201,53 @@ function showError(msg) {
   errEl.textContent = msg; errEl.hidden = false;
   errEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 }
-function resetResult() {
-  busyUi = null; stage = 'idle';
-  wrapEl.hidden = true; emptyEl.hidden = false; $('.judge-grid').classList.remove('has-result');
-  locHide();
-}
-function useUrl(url) {
-  const old = lastUrl; lastUrl = url;
-  if (old && old !== url && old.startsWith('blob:')) setTimeout(() => URL.revokeObjectURL(old), 0);
-}
-
-function drawScaled(src, maxSide) {
-  const [w, h] = sourceSize(src);
-  const [cw, ch] = fitSize(w, h, maxSide);
-  const c = document.createElement('canvas');
-  c.width = cw; c.height = ch;
-  const ctx = c.getContext('2d');
-  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cw, ch);
-  ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(src, 0, 0, cw, ch);
-  return c;
-}
-/** 화면에 띄운 <img> 가 사진 크기를 알게 될 때까지 기다린다. 못 여는 형식이면 null */
-function imgReady(img) {
-  if (img.complete && img.naturalWidth) return Promise.resolve({ w: img.naturalWidth, h: img.naturalHeight });
-  return new Promise((res) => {
-    img.addEventListener('load', () => res(img.naturalWidth ? { w: img.naturalWidth, h: img.naturalHeight } : null), { once: true });
-    img.addEventListener('error', () => res(null), { once: true });
-  });
-}
-
-async function handleFile(file) {
-  if (!file || judging) return;
-  errEl.hidden = true;
-  if (location.hash.slice(1) !== 'judge' && location.hash !== '') location.hash = '#judge';
-  const looksHeic = /hei[cf]/i.test(file.type) || /\.hei[cf]$/i.test(file.name || '');
-  if (file.type && !file.type.startsWith('image/')) { showError('사진 파일만 판정할 수 있습니다. JPG나 PNG 사진을 골라 주세요.'); return; }
-
-  // 1) 고른 사진과 진행 상태를 먼저 화면에 띄운다. 무거운 일은 그다음에 한다.
-  const my = ++job, t0 = performance.now();
-  const T = { bytes: file.size };
-  const fileUrl = URL.createObjectURL(file);
-  useUrl(fileUrl);
-  stage = 'open';
-  emptyEl.hidden = true; wrapEl.hidden = false;
-  busyUi = renderBusy(resultEl, fileUrl, ...busyText());
-  updateBusy();
-  $('.judge-grid').classList.add('has-result');
-  if (!desktop.matches) window.scrollTo(0, 0);
-  T.shown = performance.now() - t0;
-  locStart(file, noteNewItem); // 사진의 GPS 위치 읽기 / 지도에서 고르기 (판정과 따로 진행)
-  startEngine().catch(() => {});
-
-  let prep = null;
-  try {
-    // 2) 사진 열기: 화면의 <img> 로 크기를 알아낸 뒤, 디코드하면서 긴 변 2048 로 줄인다
-    const dims = await imgReady(busyUi.img);
-    T.dims = performance.now() - t0;
-    if (my !== job) return;
-    try {
-      prep = await decodeForJudge(file, PRESHRINK_LONG, dims);
-    } catch {
-      if (my === job) {
-        resetResult();
-        showError(looksHeic
-          ? '이 브라우저에서는 HEIC 사진을 열 수 없습니다. JPG로 저장된 사진을 고르거나, 화면을 캡처해서 올려 주세요.'
-          : '이 사진을 열 수 없습니다. JPG나 PNG 사진으로 다시 시도해 주세요.');
-      }
-      return;
-    }
-    T.decoded = performance.now() - t0; T.how = prep.how; T.src = `${prep.srcWidth}x${prep.srcHeight}`; T.sent = `${prep.width}x${prep.height}`;
-    if (my !== job) return;
-    // 화면용(최대 1280)과 기록용(최대 480) 사진. 원본은 저장하지 않는다.
-    const disp = drawScaled(prep.src, 1280);
-    const thumb = drawScaled(disp, 480).toDataURL('image/jpeg', 0.8);
-    if (!dims && busyUi) busyUi.img.src = thumb; // <img> 로는 못 여는 형식이었을 때
-    T.thumb = performance.now() - t0;
-
-    // 3) 모델이 준비될 때까지 기다렸다가 판정한다 (사진은 이미 받아 둠)
-    const eng = await startEngine();
-    T.engineReady = performance.now() - t0;
-    if (my !== job) return;
-    stage = 'judge'; setJudging(true); updateBusy();
-    const tj = performance.now();
-    const src = prep.src; prep = null; // 워커로 넘기면 여기서는 더 쓸 수 없다
-    const r = await eng.judge(src);
-    T.judge = performance.now() - tj; T.total = performance.now() - t0; T.t = r.t || null;
-    debug.last = Object.fromEntries(Object.entries(T).map(([k, v]) => [k, typeof v === 'number' ? Math.round(v) : v]));
-    if (T.t) debug.last.t = Object.fromEntries(Object.entries(T.t).map(([k, v]) => [k, Math.round(v)]));
-    const rec = {
-      ts: Date.now(), grade: r.grade, gradeKey: r.gradeKey, probs: r.probs, prob: r.prob, confidence: r.confidence,
-      reasons: r.reasons, gated: r.gated, risk: r.risk, detConf: r.detConf, bbox: r.bbox, present: r.present,
-      bright: r.bright, sharp: r.sharp, ms: Math.round(T.judge), thumb,
-    };
-    if (MOCK) rec.mock = true;
-    const loc = locCurrent();
-    if (loc) rec.loc = loc;
-    let saved = true;
-    try { rec.id = await addItem(rec); } catch { saved = false; }
-    if (saved && my === job) locAttach(rec.id);
-    stage = 'idle'; busyUi = null;
-    metaEl.textContent = `${(T.judge / 1000).toFixed(1)}초`;
-    renderResult(resultEl, rec, { photo: lastUrl || thumb, footer: true, saved });
-    if (saved) noteNewItem();
-    // 화면에 남겨 두는 사진은 가벼운 사본으로 바꾼다 (큰 원본을 계속 붙들고 있지 않도록)
-    disp.toBlob((b) => {
-      if (!b || my !== job) return;
-      const img = $('.res-frame img', resultEl); if (!img) return;
-      const u = URL.createObjectURL(b);
-      // 먼저 따로 읽어 둔 다음 바꿔 끼운다 (바꾸는 순간 사진이 잠깐 비지 않도록)
-      const pre = new Image();
-      pre.src = u;
-      const swap = () => {
-        if (my !== job || !img.isConnected) { URL.revokeObjectURL(u); return; }
-        img.addEventListener('load', () => useUrl(u), { once: true });
-        img.src = u;
-      };
-      (pre.decode ? pre.decode() : Promise.reject()).then(swap, () => { pre.onload = swap; if (pre.complete && pre.naturalWidth) swap(); });
-    }, 'image/jpeg', 0.86);
-  } catch (e) {
-    if (my !== job) return;
-    resetResult();
-    const msg = String((e && e.message) || e);
-    showError(/memory|allocation|Out of/i.test(msg)
-      ? '사진이 너무 커서 이 기기에서 처리하지 못했습니다. 더 작은 사진으로 다시 시도해 주세요.'
-      : (engine ? `판정하지 못했습니다. 다른 사진으로 다시 시도해 주세요. (${msg})` : '판정 모델을 아직 불러오지 못했습니다. 인터넷 연결을 확인하고 다시 시도해 주세요.'));
-  } finally {
-    try { if (prep && prep.src && prep.src.close) prep.src.close(); } catch { /* 이미 넘겨준 사진 */ }
-    if (my === job) setJudging(false);
-  }
-}
-
-// ───────────── 미리 판정해 둔 예시 (모델 없이 저장된 결과를 바로 보여 준다) ─────────────
-let exShown = false;
+// ───────────── 최근 판정된 이미지 (저장된 판정 결과를 바로 보여 준다. 판정 모델을 받지 않는다) ─────────────
+let gallery = null;
 function showJudgeExamples() {
-  if (exShown) return;
-  exShown = true;
-  const strip = $('#ex-strip');
-  loadExamples().then((list) => renderExampleStrip(strip, list, showExample))
-    .catch(() => { exShown = false; strip.replaceChildren(); const p = document.createElement('p'); p.className = 'note'; p.textContent = '예시 사진을 불러오지 못했습니다.'; strip.appendChild(p); });
+  if (gallery) return;
+  gallery = renderGallery($('#ex-strip'), showExample, { page: 12 });
 }
 function showExample(ex) {
   if (judging) return; // 내 사진을 판정하는 중에는 바꾸지 않는다
   ++job; busyUi = null; stage = 'idle'; // 기다리던 내 사진 판정이 있으면 그만둔다
-  errEl.hidden = true; locHide();
+  errEl.hidden = true; batch.reset(); vjudge.reset();
   emptyEl.hidden = true; wrapEl.hidden = false;
   $('.judge-grid').classList.add('has-result');
-  metaEl.textContent = '미리 판정해 둔 예시';
-  renderResult(resultEl, ex.result, { photo: ex.rec.thumb, example: { kind: ex.kind } });
+  metaEl.textContent = '';
+  if (ex.mine) renderResult(resultEl, ex.result, {});
+  else renderResult(resultEl, ex.result, { photo: ex.thumb, example: true, place: ex.place });
   if (!desktop.matches) wrapEl.scrollIntoView({ block: 'start', behavior: 'smooth' });
 }
 
+// ───────────── 사진 여러 장 · 영상 (batch.js · videojudge.js). 판정 뒤 "이곳이 맞습니까?"로 위치를 확인한다 ─────────────
+const resultPane = $('.pane-result');
+const savedHook = () => { noteNewItem(); if (gallery) gallery.refresh(); }; // 새 기록이 ‘최근 판정된 이미지’ 맨 앞에 오도록
+const multiOpts = { getEngine: () => startEngine(), mock: !!MOCK, onSaved: savedHook, onBusy: (b) => setJudging(b) };
+const batch = createBatch(resultPane, multiOpts);
+const vjudge = createVideoJudge(resultPane, multiOpts);
+const isVideo = (f) => (f.type || '').startsWith('video/') || /\.(mp4|mov|m4v|webm|3gp)$/i.test(f.name || '');
+const isImage = (f) => !isVideo(f) && (!f.type || f.type.startsWith('image/'));
+
+function handleFiles(list) {
+  const files = [...(list || [])];
+  if (!files.length || judging) return;
+  errEl.hidden = true;
+  if (location.hash.slice(1) !== 'judge' && location.hash !== '') location.hash = '#judge';
+  const vids = files.filter(isVideo), imgs = files.filter(isImage);
+  if (!vids.length && !imgs.length) { showError('사진이나 영상 파일을 골라 주세요.'); return; }
+  ++job; busyUi = null; stage = 'idle';
+  wrapEl.hidden = true; emptyEl.hidden = true;
+  $('.judge-grid').classList.add('has-result');
+  if (!desktop.matches) window.scrollTo(0, 0);
+  startEngine().catch(() => {});
+  if (vids.length) {
+    batch.reset(); vjudge.run(vids[0]);
+    if (vids.length > 1 || imgs.length) showError('영상은 한 번에 하나만 판정합니다. 첫 영상을 판정합니다.');
+  } else { vjudge.reset(); batch.run(imgs); }
+}
+
 for (const id of ['in-camera', 'in-pick']) {
-  $('#' + id).addEventListener('change', (ev) => { const f = ev.target.files && ev.target.files[0]; ev.target.value = ''; handleFile(f); });
+  $('#' + id).addEventListener('change', (ev) => { const fs = [...(ev.target.files || [])]; ev.target.value = ''; handleFiles(fs); });
 }
 // 끌어다 놓기 · 붙여넣기
 let dragDepth = 0;
@@ -361,19 +256,18 @@ window.addEventListener('dragleave', () => { dragDepth = Math.max(0, dragDepth -
 window.addEventListener('dragover', (e) => { e.preventDefault(); });
 window.addEventListener('drop', (e) => {
   e.preventDefault(); dragDepth = 0; dropEl.classList.remove('over');
-  const f = e.dataTransfer && [...e.dataTransfer.files].find((x) => !x.type || x.type.startsWith('image/'));
-  if (f) handleFile(f); else if (e.dataTransfer && e.dataTransfer.files.length) showError('사진 파일만 판정할 수 있습니다. JPG나 PNG 사진을 골라 주세요.');
+  if (e.dataTransfer && e.dataTransfer.files.length) handleFiles(e.dataTransfer.files);
 });
 window.addEventListener('paste', (e) => {
-  const f = e.clipboardData && [...e.clipboardData.files].find((x) => x.type.startsWith('image/'));
-  if (f) { e.preventDefault(); handleFile(f); }
+  const fs = e.clipboardData ? [...e.clipboardData.files].filter((x) => x.type.startsWith('image/')) : [];
+  if (fs.length) { e.preventDefault(); handleFiles(fs); }
 });
 // 카메라 촬영 버튼은 터치 기기에서만 보인다 (PC 에서는 같은 파일 창이 열릴 뿐이라 숨김)
 const touchLike = window.matchMedia('(pointer: coarse)').matches || (window.matchMedia('(any-pointer: coarse)').matches && !window.matchMedia('(hover: hover) and (pointer: fine)').matches) || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
 if (!touchLike) { $('#btn-camera').hidden = true; $('.actions').classList.add('single'); $('#btn-pick').classList.replace('btn-secondary', 'btn-primary'); }
 
 // ───────────── 시작 ─────────────
-route(); // 모델은 여기서 받지 않는다 (onJudgeTab · handleFile · ‘지금 미리 받기’에서만)
+route(); // 모델은 여기서 받지 않는다 (onJudgeTab · handleFiles · ‘지금 미리 받기’에서만)
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
   window.addEventListener('load', () => { navigator.serviceWorker.register('./sw.js').catch(() => {}); });
 }

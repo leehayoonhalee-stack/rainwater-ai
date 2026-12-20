@@ -26,7 +26,10 @@ self.onmessage = async (ev) => {
       self.postMessage({ type: 'result', id: m.id, result });
     } catch (err) {
       self.postMessage({ type: 'error', id: m.id, message: String((err && err.message) || err) });
-    } finally { jobs--; }
+    } finally {
+      jobs--;
+      try { if (m.bitmap && m.bitmap.close) m.bitmap.close(); } catch { /* 이미 닫힘 */ }
+    }
   }
 };
 

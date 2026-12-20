@@ -1,58 +1,106 @@
-// 미리 판정해 둔 예시: 성동구 신고 사진 중 등급이 잘 보이는 사진 몇 장을 골라, data/seongdong.json 에 저장된
-// 판정 결과(등급·확률·빗물받이 상자·위험 점수)를 그대로 보여 준다. 판정 모델을 받지 않으므로 바로 뜬다.
-// 사진은 미리 보기 이미지(data/thumbs/)가 있는 것 중에서 골랐다 (밝고 빗물받이가 화면 가운데에 크게 보이는 것).
-import { el, GRADES, chip } from './ui.js';
-import { loadSd, DASH_ACTION } from './dash.js';
+// 최근 판정된 이미지: 성동구 신고 사진 중 미리 보기 이미지(data/thumbs/)가 있는 사진 전부를 최근 날짜부터 보여 준다.
+// 등급·확률·빗물받이 상자·위험 점수는 data/seongdong.json 에 저장된 판정 결과 그대로다 (판정 모델을 받지 않는다).
+// 이 기기에서 직접 판정한 사진(IndexedDB)이 있으면 맨 앞에 둔다. 사진마다 등급과 위치만 적는다.
+import { el, GRADES, ORDER, chip, placeName } from './ui.js';
+import { loadSd } from './dash.js';
+import { allItems } from './db.js';
 
-/** 고른 사진 (파일 이름 = data/seongdong.json 의 f). 판정 값은 파일에서 읽는다 */
-const PICKS = [
-  { f: '20260921_신고2170_처리결과_01.jpg', title: '낙엽이 쌓여 막힘' },
-  { f: '20260929_신고2197_처리결과_02.jpg', title: '일부 막힘' },
-  { f: '20261006_신고2229_처리결과_01.jpg', title: '덮개를 씌움' },
-  { f: '20260226_신고1311_처리결과_02.jpg', title: '둥근 맨홀 뚜껑' },
-];
-const KIND = { '신고당시': '신고 당시 사진', '처리결과': '처리 결과 사진' };
-
-let exP = null;
-/** 예시 목록: [{ rec(지도 기록), title, result(renderResult 에 넘길 판정 기록) }] */
-export function loadExamples() {
-  if (!exP) {
-    exP = loadSd().then((sd) => PICKS.map((pk) => {
-      const r = sd.recs.find((x) => x.f === pk.f.normalize('NFC'));
-      if (!r || !r.thumb) return null;
-      const unknown = r.key === 'unknown';
-      return {
-        rec: r, title: pk.title,
-        result: {
-          gradeKey: r.key, grade: GRADES[r.key].name, prob: unknown ? null : r.p, probs: null, gated: unknown,
-          reasons: unknown ? (r.whys && r.whys.length ? r.whys : []) : [], risk: { level: r.lvl, score: r.risk },
-          detConf: r.dc != null ? r.dc : 0, bbox: r.box, thumb: r.thumb, ms: null,
-        },
-        kind: KIND[r.k] || '',
-      };
-    }).filter(Boolean));
-    exP.catch(() => { exP = null; });
-  }
-  return exP;
+/** 성동구 사진 → renderResult 에 넘길 판정 기록 */
+function resultOf(r) {
+  const unknown = r.key === 'unknown';
+  return {
+    gradeKey: r.key, grade: GRADES[r.key].name, prob: unknown ? null : r.p, probs: null, gated: unknown,
+    reasons: unknown ? (r.whys && r.whys.length ? r.whys : []) : [], risk: { level: r.lvl, score: r.risk },
+    detConf: r.dc != null ? r.dc : 0, bbox: r.box, thumb: r.thumb, ms: null,
+  };
 }
 
-/** 예시 고르기 단추 줄. onPick(example, button) */
-export function renderExampleStrip(box, list, onPick) {
-  box.replaceChildren();
-  for (const ex of list) {
-    const b = el('button', `exb c-${ex.rec.key}`); b.type = 'button';
-    b.setAttribute('aria-pressed', 'false');
-    b.setAttribute('aria-label', `예시: ${ex.title}. 판정 ${GRADES[ex.rec.key].name}, ${DASH_ACTION[ex.rec.key]}. 누르면 판정 결과를 봅니다`);
-    const fig = el('span', 'exf');
-    const img = el('img'); img.src = ex.rec.thumb; img.alt = ''; img.loading = 'lazy'; img.decoding = 'async';
-    fig.appendChild(img);
-    fig.appendChild(chip(ex.rec.key));
-    b.appendChild(fig);
-    b.appendChild(el('span', 'ext', ex.title));
-    b.addEventListener('click', () => {
-      for (const x of box.querySelectorAll('.exb')) x.setAttribute('aria-pressed', String(x === b));
-      onPick(ex, b);
-    });
-    box.appendChild(b);
+let sdP = null;
+/** 성동구 사진 목록 (최근 날짜부터): [{ id, key, thumb, place, result, mine:false }] */
+function loadSdGallery() {
+  if (!sdP) {
+    sdP = loadSd().then((sd) => sd.recs.filter((r) => r.thumb)
+      .sort((a, b) => (b.d || '').localeCompare(a.d || '') || Number(b.rn || 0) - Number(a.rn || 0) || String(a.k).localeCompare(String(b.k)) || a.f.localeCompare(b.f))
+      .map((r) => ({ id: r.id, key: r.key, thumb: r.thumb, place: placeName(r), result: resultOf(r), rec: r, mine: false })));
+    sdP.catch(() => { sdP = null; });
   }
+  return sdP;
+}
+/** 내가 판정한 사진 (이 기기): 최근 것부터 */
+async function loadMine() {
+  try {
+    const items = await allItems();
+    return items.filter((it) => it.thumb).sort((a, b) => b.ts - a.ts)
+      .map((it) => ({ id: 'm' + it.id, key: it.gradeKey || 'unknown', thumb: it.thumb, place: placeName({ loc: it.loc, src: 'my' }), result: it, mine: true }));
+  } catch { return []; }
+}
+
+/**
+ * renderGallery(box, onPick, { page })
+ *  등급 거름 단추 + 사진 격자 + ‘더 보기’. 사진은 loading="lazy" 로 화면에 들어올 때 받는다.
+ *  onPick(entry): entry.result 를 renderResult 로 그린다 (entry.mine 이면 내 기록 그대로)
+ *  반환: { refresh() } — 내 사진이 늘었을 때 다시 그린다
+ */
+export function renderGallery(box, onPick, opts = {}) {
+  const PAGE = opts.page || 12;
+  const G = { list: [], filter: 'all', shown: PAGE, sel: null };
+  box.replaceChildren(el('p', 'gl-load', '불러오는 중…'));
+  const bar = el('div', 'gl-filt'); bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', '등급으로 거르기');
+  const grid = el('ul', 'gl-grid');
+  const more = el('button', 'btn btn-secondary gl-more'); more.type = 'button';
+  const count = (k) => (k === 'all' ? G.list.length : G.list.filter((x) => x.key === k).length);
+  function paintBar() {
+    bar.replaceChildren();
+    for (const k of ['all', ...ORDER]) {
+      const n = count(k); if (k !== 'all' && !n) continue;
+      const b = el('button', 'gl-f' + (k === 'all' ? '' : ` c-${k}`)); b.type = 'button';
+      b.setAttribute('aria-pressed', String(G.filter === k));
+      if (k !== 'all') b.appendChild(el('i'));
+      b.append(k === 'all' ? '전체' : GRADES[k].name);
+      b.appendChild(el('small', '', String(n)));
+      b.dataset.k = k;
+      b.addEventListener('click', () => { G.filter = k; G.shown = PAGE; paint(); const nb = bar.querySelector(`[data-k="${k}"]`); if (nb) nb.focus({ preventScroll: true }); }); // 다시 그린 뒤에도 누른 단추에 초점을 둔다
+      bar.appendChild(b);
+    }
+  }
+  function paint() {
+    paintBar();
+    const list = G.filter === 'all' ? G.list : G.list.filter((x) => x.key === G.filter);
+    grid.replaceChildren();
+    for (const x of list.slice(0, G.shown)) {
+      const li = el('li');
+      const b = el('button', `gl-it c-${x.key}`); b.type = 'button';
+      b.setAttribute('aria-pressed', String(G.sel === x.id));
+      b.setAttribute('aria-label', `${x.mine ? '내 사진, ' : ''}${x.place}, ${GRADES[x.key].name} ${GRADES[x.key].plain}. 판정 결과 보기`);
+      const fig = el('span', 'gl-f1');
+      const img = el('img'); img.alt = ''; img.loading = 'lazy'; img.decoding = 'async'; img.src = x.thumb;
+      fig.appendChild(img); fig.appendChild(chip(x.key));
+      if (x.mine) fig.appendChild(el('span', 'gl-mine', '내 사진'));
+      b.appendChild(fig);
+      b.appendChild(el('span', 'gl-pl', x.place));
+      b.addEventListener('click', () => {
+        G.sel = x.id;
+        for (const y of grid.querySelectorAll('.gl-it')) y.setAttribute('aria-pressed', String(y === b));
+        onPick(x, b);
+      });
+      li.appendChild(b); grid.appendChild(li);
+    }
+    const left = list.length - G.shown;
+    more.hidden = left <= 0;
+    more.textContent = `더 보기 (${Math.min(PAGE, left)}장)`;
+  }
+  more.addEventListener('click', () => {
+    const first = grid.children.length;
+    G.shown += PAGE; paint();
+    const nx = grid.children[first] && grid.children[first].querySelector('button');
+    if (nx) nx.focus({ preventScroll: true });
+  });
+  async function load() {
+    const [sd, mine] = await Promise.all([loadSdGallery(), opts.mine === false ? [] : loadMine()]);
+    G.list = [...mine, ...sd];
+    box.replaceChildren(bar, grid, more);
+    paint();
+  }
+  const ready = load().catch(() => { box.replaceChildren(el('p', 'gl-load', '사진을 불러오지 못했습니다.')); });
+  return { ready, refresh: () => load().catch(() => {}) };
 }

@@ -8,11 +8,11 @@ export const el = (tag, cls, text) => {
 };
 
 export const GRADES = {
-  high: { name: '상', range: '가림 50% 이상', action: '우선 청소', sub: '호우 예보 시 즉시 출동' },
-  mid: { name: '중', range: '가림 25–49%', action: '정기 청소', sub: '재촬영으로 관찰' },
-  low: { name: '하', range: '가림 25% 미만', action: '유지', sub: '' },
-  capped: { name: '덮개', range: '사람이 씌운 덮개', action: '덮개 제거·계도', sub: '' },
-  unknown: { name: '판단 불가', range: '사진만으로는 판단하기 어렵습니다', action: '재촬영 또는 현장 확인', sub: '' },
+  high: { name: '상', plain: '많이 막힘', range: '가림 50% 이상', action: '우선 청소', sub: '비 오기 전 바로 청소' },
+  mid: { name: '중', plain: '조금 막힘', range: '가림 25–49%', action: '정기 청소', sub: '' },
+  low: { name: '하', plain: '괜찮음', range: '가림 25% 미만', action: '유지', sub: '' },
+  capped: { name: '덮개', plain: '덮개로 덮음', range: '사람이 씌운 덮개', action: '덮개 제거', sub: '' },
+  unknown: { name: '판단 불가', plain: '알기 어려움', range: '사진만으로는 판단하기 어렵습니다', action: '다시 찍기·현장 확인', sub: '' },
 };
 export const ORDER = ['high', 'mid', 'low', 'capped', 'unknown'];
 export const NEED = ['high', 'mid', 'capped']; // 청소 필요 = 상 + 중 + 덮개
@@ -26,7 +26,7 @@ export const fmtTime = new Intl.DateTimeFormat('ko-KR', { month: 'numeric', day:
 /** 저장한 위치 → "서울특별시 성동구 행당1동 · 사진 위치 정보" */
 export function locText(loc) {
   const names = [loc.sido, loc.sgg, loc.dong].filter(Boolean).join(' ') || `위도 ${loc.lat.toFixed(5)}, 경도 ${loc.lng.toFixed(5)}`;
-  const how = loc.src === 'exif' ? '사진 위치 정보' : (loc.prec === 'dong' ? '직접 고름 · 동 중심' : '직접 고름');
+  const how = loc.src === 'exif' ? '사진 위치 정보' : (loc.src === 'video' ? '영상 경로로 추정' : (loc.src === 'geo' ? '현재 위치' : (loc.prec === 'dong' ? '직접 고름 · 동 중심' : '직접 고름')));
   return `${names} · ${how}`;
 }
 
@@ -81,8 +81,8 @@ export function renderResult(container, rec, opts = {}) {
   row.appendChild(el('div', 'badge' + (g.name.length > 2 ? ' long' : ''), g.name));
   const gt = el('div', 'grade-text');
   gt.appendChild(el('span', 'eyebrow', '판정 등급'));
-  gt.appendChild(el('strong', '', rec.gradeKey === 'unknown' ? g.name : `${g.name} · ${g.range}`));
-  const todo = el('span', 'todo', `권장 조치: ${g.action}`);
+  gt.appendChild(el('strong', '', `${g.name} · ${g.plain}`));
+  const todo = el('span', 'todo', `할 일: ${g.action}`);
   if (g.sub) todo.appendChild(el('small', '', ` · ${g.sub}`));
   gt.appendChild(todo);
   row.appendChild(gt);
@@ -90,20 +90,20 @@ export function renderResult(container, rec, opts = {}) {
 
   if (rec.gradeKey === 'unknown') {
     const rs = el('div', 'reasons');
-    rs.appendChild(el('h3', '', '판단하지 못한 이유'));
+    rs.appendChild(el('h3', '', '이유'));
     const ul = el('ul');
-    const list = rec.reasons && rec.reasons.length ? rec.reasons : ['모델이 이 사진으로는 등급을 정하기 어렵다고 답했습니다'];
+    const list = rec.reasons && rec.reasons.length ? rec.reasons : ['사진으로 알기 어려움'];
     for (const t of list) ul.appendChild(el('li', '', t));
     rs.appendChild(ul); body.appendChild(rs);
   }
 
   const facts = el('dl', 'facts');
   const fact = (k, v, small) => { const d = el('div'); d.appendChild(el('dt', '', k)); const dd = el('dd', '', v); if (small) dd.appendChild(el('small', '', small)); d.appendChild(dd); facts.appendChild(d); };
-  fact('모델이 밝힌 확률', rec.prob != null ? pctText(rec.prob) : '–', rec.prob != null ? '' : '등급 없음');
+  fact('AI 확신', rec.prob != null ? pctText(rec.prob) : '–');
   fact('위험도', RISK_LABEL[rec.risk.level] || rec.risk.level, `${rec.risk.score}점`);
-  fact('빗물받이 위치 확신', rec.detConf > 0.01 ? pctText(rec.detConf) : '찾지 못함');
+  fact('빗물받이 찾음', rec.detConf > 0.01 ? pctText(rec.detConf) : '못 찾음');
   if (rec.ms != null) fact('판정 시간', (rec.ms / 1000).toFixed(1), '초');
-  else if (opts.example) fact('사진', '성동구 신고', opts.example.kind || ''); // 미리 판정해 둔 예시: 판정 시간 대신 사진 출처
+  if (opts.place) fact('위치', opts.place);
   body.appendChild(facts);
 
   if (rec.probs && !rec.gated) {
@@ -121,11 +121,10 @@ export function renderResult(container, rec, opts = {}) {
   }
 
   if (opts.example) {
-    // 미리 판정해 둔 예시: 모델을 받지 않고 저장해 둔 결과를 보여 준다
-    body.appendChild(el('p', 'res-saved ex-note', opts.example.note || '미리 판정해 둔 예시입니다. 이 사진을 같은 모델로 판정해 저장해 둔 결과라, 모델을 받지 않고 바로 보여 줍니다.'));
+    // 최근 판정된 이미지: 저장된 결과를 그대로 보여 준다 (덧붙이는 설명 없음)
   } else if (opts.footer) {
     const foot = el('div', 'res-foot');
-    foot.appendChild(el('p', 'res-saved', opts.saved ? '‘내가 판정한 사진’에 기록했습니다. 사진 원본은 저장하지 않습니다.' : '이 브라우저에서는 기록을 저장하지 못했습니다.'));
+    foot.appendChild(el('p', 'res-saved', opts.saved ? '내 기록에 저장했습니다' : '기록을 저장하지 못했습니다'));
     const a = el('a', 'btn btn-secondary btn-small', '대시보드에서 보기'); a.href = '#mine';
     foot.appendChild(a);
     body.appendChild(foot);
@@ -135,4 +134,66 @@ export function renderResult(container, rec, opts = {}) {
   }
   res.appendChild(body);
   container.appendChild(res);
+}
+
+/** 다섯 등급 비율 도넛 (inline SVG) + 범례. counts: { high, mid, ... } · opts.compact: 작은 크기 · opts.off: 흐리게 보일 등급 Set
+ *  반환한 요소의 legend 줄은 class c-등급 이라 바깥에서 잠깐 밝히기(bump)에 쓸 수 있다 */
+export function donut(counts, opts = {}) {
+  const total = ORDER.reduce((s, k) => s + (counts[k] || 0), 0);
+  const wrap = el('div', 'donut' + (opts.compact ? ' compact' : ''));
+  const NS = 'http://www.w3.org/2000/svg';
+  const sv = document.createElementNS(NS, 'svg');
+  sv.setAttribute('viewBox', '0 0 120 120'); sv.setAttribute('class', 'dn-svg');
+  sv.setAttribute('role', 'img');
+  sv.setAttribute('aria-label', `등급 비율, 모두 ${num(total)}장: ` + ORDER.map((k) => `${GRADES[k].name}(${GRADES[k].plain}) ${num(counts[k] || 0)}장 ${share(counts[k] || 0, total, 1)}`).join(', '));
+  const R = 46, C = 2 * Math.PI * R;
+  const ring = document.createElementNS(NS, 'circle');
+  for (const [a, v] of [['cx', 60], ['cy', 60], ['r', R], ['class', 'dn-well']]) ring.setAttribute(a, v);
+  sv.appendChild(ring);
+  let off = 0;
+  for (const k of ORDER) {
+    const v = counts[k] || 0; if (!v || !total) continue;
+    const len = (v / total) * C;
+    const c = document.createElementNS(NS, 'circle');
+    c.setAttribute('cx', 60); c.setAttribute('cy', 60); c.setAttribute('r', R);
+    c.setAttribute('class', `dn-seg c-${k}` + (opts.off && opts.off.has(k) ? ' off' : ''));
+    // 조각 사이에 1px 틈 (한 조각뿐이면 틈 없이)
+    const gap = v === total ? 0 : Math.min(1.2, len / 3);
+    c.setAttribute('stroke-dasharray', `${Math.max(0, len - gap).toFixed(2)} ${(C - len + gap).toFixed(2)}`);
+    c.setAttribute('stroke-dashoffset', (-off).toFixed(2));
+    c.setAttribute('transform', 'rotate(-90 60 60)');
+    const t = document.createElementNS(NS, 'title'); t.textContent = `${GRADES[k].name} ${num(v)}장 (${share(v, total, 1)})`; c.appendChild(t);
+    sv.appendChild(c);
+    off += len;
+  }
+  const mid = document.createElementNS(NS, 'text');
+  mid.setAttribute('x', 60); mid.setAttribute('y', 58); mid.setAttribute('class', 'dn-n'); mid.setAttribute('aria-hidden', 'true');
+  mid.textContent = num(total);
+  const sub = document.createElementNS(NS, 'text');
+  sub.setAttribute('x', 60); sub.setAttribute('y', 76); sub.setAttribute('class', 'dn-u'); sub.setAttribute('aria-hidden', 'true');
+  sub.textContent = '장';
+  sv.append(mid, sub);
+  const fig = el('div', 'dn-fig'); fig.appendChild(sv);
+  wrap.appendChild(fig);
+  const ul = el('ul', 'dn-leg'); ul.setAttribute('aria-hidden', 'true');
+  for (const k of ORDER) {
+    const v = counts[k] || 0;
+    const li = el('li', `c-${k}` + (opts.off && opts.off.has(k) ? ' off' : ''));
+    li.appendChild(chip(k));
+    li.appendChild(el('span', 'dl-t', GRADES[k].plain));
+    const b = el('b', 'dl-n', num(v)); b.appendChild(el('em', '', '장')); li.appendChild(b);
+    li.appendChild(el('span', 'dl-p', share(v, total, opts.compact ? 0 : 1)));
+    ul.appendChild(li);
+  }
+  wrap.appendChild(ul);
+  return wrap;
+}
+
+/** 사진 한 장의 위치 이름 (예: "성동구 행당동 359"). 주소가 공개되지 않은 성동구 신고 사진은 "성동구" */
+export function placeName(r, short = false) {
+  if (!r) return '';
+  if (r.located && r.addr) { const t = String(r.addr).replace(/^서울특별시\s*/, ''); return short ? t.replace(/^성동구\s+/, '') : t; }
+  if (r.loc) { const n = [r.loc.sgg, r.loc.dong].filter(Boolean).join(' '); if (n) return n; }
+  if (r.dong) return r.dong;
+  return r.src === 'sd' ? '성동구' : '위치 없음';
 }

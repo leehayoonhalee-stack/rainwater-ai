@@ -10,6 +10,7 @@
 <meta name="claude:search" content="빗물받이 사진을 올리면 브라우저 안에서 막힘 정도를 상, 중, 하, 덮개, 판단 불가 다섯 등급으로 판정해 주는 페이지. 예상 대시보드는 성동구 주민 신고 사진 1,069장을 같은 모델로 판정한 결과를 검은 관제 화면으로 보여 주고, 직접 판정한 사진은 따로 모아 보여 준다. 휴대폰과 데스크톱 배치가 다르다.">
 <link rel="icon" href="./icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="./styles.css">
+<link rel="stylesheet" href="./judge-extra.css">
 </head>
 <body>
 <a class="skip" href="#main">본문으로 건너뛰기</a>
@@ -49,24 +50,19 @@
       <div class="qr-grid">
         <div class="qr-side">
           <div class="qr-hero">
-            <p class="qr-badge">성동구 신고 사진으로 만든 시연 · 강서구 청소차에 적용 예정</p>
+            <p class="qr-badge">시연</p>
             <h1 id="h-qr">비 오기 전, 막힌 빗물받이부터</h1>
-            <p class="qr-lead">빗물받이 사진을 AI가 막힌 정도(상·중·하)로 판정해, 위험 지도와 청소차가 먼저 갈 길을 보여 줍니다.</p>
+            <p class="qr-lead">AI가 빗물받이 사진을 보고 얼마나 막혔는지 판정해, 먼저 청소할 곳과 청소차가 갈 길을 지도에 보여 줍니다.</p>
           </div>
           <div class="qr-kpi">
-            <div class="qk" id="qk-n"><span class="k">판정한 사진</span><b>–</b><small>성동구 신고 사진</small></div>
-            <div class="qk hi" id="qk-hi"><span class="k">우선 청소(상)</span><b>–</b><small>경로 계산 중…</small></div>
-            <div class="qk" id="qk-km"><span class="k">추천 경로</span><b>–</b><small>경로 계산 중…</small></div>
+            <div class="qk" id="qk-n"><span class="k">판정한 사진</span><b>–</b><small></small></div>
+            <div class="qk hi" id="qk-hi"><span class="k">먼저 청소할 곳</span><b>–</b><small></small></div>
+            <div class="qk" id="qk-km"><span class="k">청소차가 갈 길</span><b>–</b><small></small></div>
           </div>
         </div>
 
         <section class="pn qr-map" aria-labelledby="h-qrmap">
-          <div class="ph"><h2 id="h-qrmap">성동구 위험 지도</h2><span id="qrmap-sub"></span></div>
-          <ol class="qr-steps" id="qr-steps" aria-label="보는 순서">
-            <li><b>1</b>지도에서 추천 경로 보기</li>
-            <li><b>2</b>붉은 ‘상’ 점 눌러 사진·판정 보기</li>
-            <li><b>3</b>예시 비 보기</li>
-          </ol>
+          <div class="ph" id="qr-steps"><h2 id="h-qrmap">성동구 막힘 지도</h2></div>
           <div class="mapbox" id="qr-map"></div>
           <div class="dmsg" id="qr-msg" role="status" hidden></div>
           <div class="mleg" id="qr-legend"></div>
@@ -74,13 +70,17 @@
 
         <div class="qr-rest">
           <section class="pn qr-live" aria-labelledby="h-qrlive">
-            <div class="ph"><h2 id="h-qrlive">실시간 판독 보기</h2><span>청소차 카메라 → 판정 → 관제 화면 · 약 20초</span></div>
+            <div class="ph"><h2 id="h-qrlive">청소차 카메라 판독</h2><span class="pf-tag">예시</span></div>
             <div class="lf-host" id="qr-live"><p class="lf-load">지도가 뜬 뒤에 불러옵니다…</p></div>
           </section>
+          <section class="pn qr-pie" aria-labelledby="h-qrpie">
+            <div class="ph"><h2 id="h-qrpie">막힘 정도 비율</h2></div>
+            <div class="pb" id="qr-pie"></div>
+          </section>
           <section class="pn qr-ex" aria-labelledby="h-qrex">
-            <div class="ph"><h2 id="h-qrex">미리 판정해 둔 예시</h2><span>누르면 바로 결과</span></div>
+            <div class="ph"><h2 id="h-qrex">최근 판정된 이미지</h2></div>
             <div class="pb">
-              <div class="exstrip" id="qr-ex-strip"><p class="note">예시 사진을 불러오는 중…</p></div>
+              <div class="gallery" id="qr-ex-strip"></div>
               <div class="qr-ex-result" id="qr-ex-result" hidden aria-live="polite"></div>
             </div>
           </section>
@@ -92,7 +92,7 @@
             <summary>근거와 한계</summary>
             <ul class="qr-why-body" id="qr-why-body"><li>자료를 불러오는 중…</li></ul>
           </details>
-          <p class="dsrc">성동구 간편신고 지도(map.sd.go.kr) 공개 신고 사진 · 등급은 팀이 학습한 모델의 판정 · <span id="qr-src-map">도로: © OpenStreetMap contributors</span> · 팀 물2수</p>
+          <p class="dsrc">출처: 성동구 간편신고 공개 사진 · 행정구역 SGIS(공공누리) · 지도 © OpenStreetMap(ODbL) · 영상 강서구청</p>
         </div>
       </div>
     </section>
@@ -101,7 +101,7 @@
     <section id="view-judge" class="view page" aria-labelledby="h-judge">
       <div class="view-head">
         <h1 id="h-judge">판정하기</h1>
-        <p class="lead">빗물받이 사진 한 장으로 막힌 정도를 다섯 등급으로 판정합니다.</p>
+        <p class="lead">빗물받이 사진이나 영상으로 막힌 정도를 다섯 등급으로 판정합니다.</p>
       </div>
 
       <div class="judge-grid">
@@ -110,7 +110,6 @@
             <div class="ph"><h2 id="h-upload">사진 올리기</h2></div>
             <div class="pb">
               <div class="drop" id="drop">
-                <p class="drop-hint desktop-only">사진을 여기에 끌어다 놓거나 붙여 넣으셔도 됩니다 (Ctrl+V).</p>
                 <div class="actions">
                   <label class="btn btn-primary" id="btn-camera">
                     <input type="file" id="in-camera" accept="image/*" capture="environment" class="visually-hidden">
@@ -118,38 +117,33 @@
                     <span>카메라로 찍기</span>
                   </label>
                   <label class="btn btn-secondary" id="btn-pick">
-                    <input type="file" id="in-pick" accept="image/*" class="visually-hidden">
+                    <input type="file" id="in-pick" accept="image/*,video/*" multiple class="visually-hidden">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="1.500"/><path d="m4.500 16 4.500-4.500 3.500 3.500 2.500-2.500 4.500 4.500"/><circle cx="15.500" cy="9.500" r="1.300"/></svg>
-                    <span>사진 고르기</span>
+                    <span>사진·영상 고르기</span>
                   </label>
                 </div>
               </div>
               <p class="privacy">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.500 5 6.200v5.300c0 4.300 2.900 7.600 7 9 4.100-1.400 7-4.700 7-9V6.200z"/><path d="m9 12 2.200 2.200L15.200 10"/></svg>
-                사진은 이 기기 안에서만 판정하고, 어디로도 전송하지 않습니다.
+                사진은 이 기기 밖으로 보내지 않습니다
               </p>
             </div>
           </section>
 
           <section class="pn exsec" aria-labelledby="h-ex">
-            <div class="ph"><h2 id="h-ex">미리 판정해 둔 예시</h2><span>모델 없이 바로</span></div>
+            <div class="ph"><h2 id="h-ex">최근 판정된 이미지</h2></div>
             <div class="pb">
-              <div class="exstrip" id="ex-strip"><p class="note">예시 사진을 불러오는 중…</p></div>
-              <p class="note ex-hint">성동구 신고 사진을 같은 모델로 판정해 저장해 둔 결과입니다. 누르면 바로 보여 줍니다.</p>
+              <div class="gallery" id="ex-strip"></div>
             </div>
           </section>
 
           <section class="pn model idle" id="model" aria-live="polite">
-            <div class="ph"><h2>판정 모델</h2><span id="model-pct" class="model-pct">–</span></div>
+            <div class="ph"><h2>AI 준비</h2><span id="model-pct" class="model-pct"></span></div>
             <div class="pb">
-              <strong id="model-title" class="model-title">아직 받지 않았습니다</strong>
+              <strong id="model-title" class="model-title"></strong>
               <div class="bar" role="progressbar" aria-labelledby="model-title" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="model-bar"><i></i></div>
-              <p id="model-note" class="note">내 사진을 고르면 그때 한 번 받습니다. 받는 동안에도 사진을 먼저 고를 수 있고, 다음부터는 인터넷 없이도 판정합니다.</p>
-              <p class="privacy model-privacy">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.500 5 6.200v5.300c0 4.300 2.900 7.600 7 9 4.100-1.400 7-4.700 7-9V6.200z"/><path d="m9 12 2.200 2.200L15.200 10"/></svg>
-                <span id="model-privacy">사진은 서버로 보내지 않고 이 휴대폰 안에서 판정합니다.</span>
-              </p>
-              <button type="button" class="btn btn-secondary btn-small" id="model-get">지금 미리 받기</button>
+              <p id="model-note" class="note"></p>
+              <button type="button" class="btn btn-secondary btn-small" id="model-get" hidden>지금 받기</button>
               <button type="button" class="btn btn-secondary btn-small" id="model-retry" hidden>다시 시도</button>
             </div>
           </section>
@@ -157,23 +151,23 @@
           <section class="pn tips" aria-labelledby="h-tips">
             <div class="ph"><h2 id="h-tips">촬영 안내</h2></div>
             <ul class="pb">
-              <li>빗물받이가 화면 가운데에 크게 들어오게 찍어 주세요.</li>
-              <li>너무 어둡거나 흔들린 사진은 ‘판단 불가’로 나올 수 있습니다.</li>
+              <li>빗물받이를 화면 가운데에 크게</li>
+              <li>어둡거나 흔들리면 ‘판단 불가’</li>
             </ul>
           </section>
         </div>
 
         <div class="pane pane-result">
           <section class="pn result-empty" id="result-empty" aria-labelledby="h-legend">
-            <div class="ph"><h2 id="h-legend">판정 기준</h2><span>결과가 여기에 표시됩니다</span></div>
+            <div class="ph"><h2 id="h-legend">판정 기준</h2></div>
             <table class="legend">
-              <thead><tr><th scope="col">등급</th><th scope="col">기준</th><th scope="col">권장 조치</th></tr></thead>
+              <thead><tr><th scope="col">등급</th><th scope="col">상태</th><th scope="col">할 일</th></tr></thead>
               <tbody>
-                <tr><td><span class="chip g-high">상</span></td><td>가림 50% 이상</td><td>우선 청소</td></tr>
-                <tr><td><span class="chip g-mid">중</span></td><td>가림 25–49%</td><td>정기 청소</td></tr>
-                <tr><td><span class="chip g-low">하</span></td><td>가림 25% 미만</td><td>유지</td></tr>
-                <tr><td><span class="chip g-capped">덮개</span></td><td>사람이 씌운 덮개</td><td>덮개 제거·계도</td></tr>
-                <tr><td><span class="chip g-unknown">판단 불가</span></td><td>사진만으로 판단하기 어려움</td><td>재촬영 또는 현장 확인</td></tr>
+                <tr><td><span class="chip g-high">상</span></td><td>많이 막힘 <small>(절반 이상)</small></td><td>우선 청소</td></tr>
+                <tr><td><span class="chip g-mid">중</span></td><td>조금 막힘 <small>(4분의 1 이상)</small></td><td>정기 청소</td></tr>
+                <tr><td><span class="chip g-low">하</span></td><td>괜찮음</td><td>유지</td></tr>
+                <tr><td><span class="chip g-capped">덮개</span></td><td>덮개로 덮음</td><td>덮개 제거</td></tr>
+                <tr><td><span class="chip g-unknown">판단 불가</span></td><td>알기 어려움</td><td>다시 찍기</td></tr>
               </tbody>
             </table>
           </section>
@@ -181,18 +175,6 @@
           <section class="pn result" id="result-wrap" hidden aria-labelledby="h-result">
             <div class="ph"><h2 id="h-result">판정 결과</h2><span id="result-meta"></span></div>
             <div class="pb" id="result" aria-live="polite"></div>
-          </section>
-          <section class="pn loc" id="loc" hidden aria-labelledby="h-loc">
-            <div class="ph"><h2 id="h-loc">사진 위치</h2><span>선택 사항</span></div>
-            <div class="pb">
-              <div class="loc-status" id="loc-status" aria-live="polite"></div>
-              <div class="loc-map" id="loc-map" hidden></div>
-              <p class="privacy">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.500 5 6.200v5.300c0 4.300 2.900 7.600 7 9 4.100-1.400 7-4.700 7-9V6.200z"/><path d="m9 12 2.200 2.200L15.200 10"/></svg>
-                위치도 판정 기록과 함께 이 기기에만 저장하고, 어디로도 전송하지 않습니다.
-              </p>
-              <p class="map-attr" id="loc-attr"></p>
-            </div>
           </section>
         </div>
       </div>
@@ -202,8 +184,7 @@
     <section id="view-dash" class="view dash" aria-labelledby="h-dash" hidden>
       <div class="dsb">
         <div class="dsb-t">
-          <h1 id="h-dash">예상 대시보드</h1>
-          <p class="dsb-c" id="dash-caption">성동구 주민 신고 사진을 이 모델이 판정한 결과입니다. 실제 차량 영상의 판독 결과가 아닙니다.</p>
+          <h1 id="h-dash">빗물받이 막힘 현황</h1>
         </div>
         <span class="clock" aria-hidden="true">현재 <b id="dash-clock">--:--:--</b></span>
         <div class="seg" role="tablist" aria-label="대시보드 자료">
@@ -218,18 +199,17 @@
         <div class="dgrid main" id="sd-grid" hidden>
           <div class="dcol dcol-1">
             <section class="pn p-grade" aria-labelledby="h-pg">
-              <div class="ph"><h2 id="h-pg">등급별 현황</h2><span id="pg-sub"></span></div>
-              <div class="gt3" id="pg-tiles"></div>
-              <div class="gmini" id="pg-mini"></div>
+              <div class="ph"><h2 id="h-pg">막힘 정도 비율</h2><span id="pg-sub"></span></div>
+              <div class="pg-body" id="pg-tiles"></div>
             </section>
             <section class="pn p-feed" aria-labelledby="h-pf">
-              <div class="ph"><h2 id="h-pf">실시간 판독 <small class="pf-tag" title="성동구 신고 사진으로 만든 가상 주행 (실제 청소차 영상 아님)">재생 예시</small></h2><div class="pf-ctl" id="pf-ctl"></div></div>
+              <div class="ph"><h2 id="h-pf">청소차 카메라 판독 <small class="pf-tag">예시</small></h2><div class="pf-ctl" id="pf-ctl"></div></div>
               <div class="lf-host" id="pf-live"><p class="lf-load">불러오는 중…</p></div>
             </section>
           </div>
           <div class="dcol dcol-map">
             <section class="pn p-map" aria-labelledby="h-pmap">
-              <div class="ph"><h2 id="h-pmap">위험 지도</h2><span id="pmap-sub"></span></div>
+              <div class="ph"><h2 id="h-pmap">막힘 지도</h2></div>
               <div class="mfilt" id="pmap-filters"></div>
               <div class="mapbox" id="pmap-map"></div>
               <div class="mleg" id="pmap-legend"></div>
@@ -237,24 +217,22 @@
           </div>
           <div class="dcol dcol-3">
             <section class="pn p-queue" aria-labelledby="h-pq">
-              <div class="ph"><h2 id="h-pq">우선 확인 목록</h2><span id="pq-sub"></span></div>
-              <div class="qsum" id="pq-sum"></div>
+              <div class="ph"><h2 id="h-pq">먼저 청소할 곳</h2><span id="pq-sub"></span></div>
               <div class="qtools">
                 <div class="qseg" role="group" aria-label="목록에 넣을 사진">
-                  <button type="button" id="pq-loc" aria-pressed="true">위치 확인된 사진</button>
+                  <button type="button" id="pq-loc" aria-pressed="true">지도에 있는 곳</button>
                   <button type="button" id="pq-all" aria-pressed="false">전체</button>
                 </div>
               </div>
-              <div class="qhead" aria-hidden="true"><span>순위</span><span>위치</span><span>등급</span><span>위험 점수</span></div>
+              <div class="qhead" aria-hidden="true"><span>순위</span><span>위치</span><span>등급</span><span>위험</span></div>
               <ol class="qlist" id="pq-list"></ol>
-              <p class="rn" id="pq-note">위험 점수 높은 순, 같으면 등급 확률 높은 순 · 누르면 지도와 사진에서 보여 줍니다</p>
             </section>
           </div>
         </div>
         <div class="ft" id="sd-foot" hidden></div>
         <div class="dgrid more" id="sd-more" hidden>
           <section class="pn p-cmp" aria-labelledby="h-pc">
-            <div class="ph"><h2 id="h-pc">신고 당시 · 처리 결과 비교</h2><span>모델 판정 기준</span></div>
+            <div class="ph"><h2 id="h-pc">신고 때와 청소 뒤 비교</h2></div>
             <div class="pb" id="pc-body"></div>
           </section>
           <section class="pn p-month" aria-labelledby="h-pm">
@@ -275,7 +253,7 @@
       <!-- 내가 판정한 사진 -->
       <div id="dash-my" role="tabpanel" aria-labelledby="tab-my" hidden>
         <div class="my-head">
-          <p class="my-cap">이 기기에서 직접 판정한 사진입니다. 이 기기에만 저장되며 성동구 집계에는 넣지 않습니다. 위치를 정한 사진은 위험 지도에 ‘내 사진’으로 따로 표시됩니다.</p>
+          <p class="my-cap">이 기기에만 저장됩니다</p>
           <button type="button" class="kbtn" id="btn-clear" hidden>전체 삭제</button>
         </div>
         <div class="pn empty" id="dash-empty" hidden>
@@ -294,7 +272,7 @@
           </div>
           <div class="dash-grid">
             <div class="pn list-card">
-              <div class="ph"><h2>판정 목록</h2><span>위험 점수 높은 순, 같으면 최근 순</span></div>
+              <div class="ph"><h2>판정 목록</h2></div>
               <table class="plist">
                 <thead><tr><th scope="col">순위</th><th scope="col">사진</th><th scope="col">등급</th><th scope="col">위험 점수</th><th scope="col">시각</th></tr></thead>
                 <tbody id="plist"></tbody>
@@ -313,7 +291,7 @@
         </div>
       </div>
 
-      <p class="dsrc">성동구 간편신고 지도(map.sd.go.kr) 공개 신고 사진 · 차량 시점 선별 <span id="src-n">1,069</span>장 · 등급은 팀이 학습한 모델의 판정 · <span id="src-loc">지도 위치는 공개 신고 주소가 있는 사진만 표시합니다</span> · <span id="src-map">행정구역 경계: vuski/admdongkor (통계청 SGIS 원자료)</span></p>
+      <p class="dsrc">출처: 성동구 간편신고 공개 사진 · 행정구역 SGIS(공공누리) · 지도 © OpenStreetMap(ODbL) · 강수 Open-Meteo · 영상 강서구청</p>
     </section>
 
     <!-- ───────────── 3. 이 모델은 ───────────── -->
