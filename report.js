@@ -435,6 +435,9 @@ function renderAi(s, sd) {
     meter.addEventListener('pointermove', (e) => { if (isMouse(e)) mtip.show(`발견 ${pct1(h.needFound, h.need)}%`, `${num(h.need)}장 중 ${num(h.needFound)}장 · 놓침 ${num(miss)}장`, meter.getBoundingClientRect(), e.clientX); });
     meter.addEventListener('pointerleave', (e) => { if (isMouse(e)) mtip.hide(); });
     const ms = el('p', 'ai-miss'); ms.append('놓친 사진 '); ms.appendChild(el('b', '', `${num(miss)}장`)); ms.append(' · AI가 하·판단 불가로 본 사진'); main.appendChild(ms);
+    const dk = el('div', 'ai-deck'); dk.appendChild(el('b', '', '발표자료의 65% (35/54)와의 관계'));
+    dk.appendChild(el('p', '', '발표자료의 65%는 3차 모델에 사진 전체를 바로 넣어 잰 값입니다. 같은 방식으로 재면 지금의 7차 모델은 66.7% (36/54)입니다. 위의 숫자는 사이트처럼 빗물받이 위치를 먼저 찾고 사진 품질을 걸러 낸 뒤의 값이라 더 낮게 나옵니다.'));
+    main.appendChild(dk);
     const subH = $('#h-ai-sub'); if (subH) subH.textContent = '다른 지표';
     const rates = $('#ai-rates'); rates.replaceChildren();
     const rate = (k, a, b, note, extra) => {
@@ -526,6 +529,7 @@ function renderTrainHistory() {
   for (const t of [
     '3차부터 7차까지는 사이트와 같은 판정 과정으로 잰 값이라 서로 비교할 수 있습니다. 1차·2차·4차는 조건이 달라 참고용입니다.',
     '3차 → 7차: 5등급 일치 59장 → 67장, 판단 가능한 사진의 5등급 55장 → 62장, 점검 필요 발견 32장 → 33장, 필요·불필요 구분 75장 → 80장.',
+    '발표자료와 같은 방식(사진 전체를 바로 분류)으로 잰 점검 필요 발견: 3차 35/54 (64.8%) → 6차 34/54 (63.0%) → 7차 36/54 (66.7%). 같은 방식의 5등급 일치는 57장 → 59장 → 63장입니다.',
     '점검 필요 발견은 6차(35장)가 7차(33장)보다 높습니다. 7차는 등급을 정확히 맞히는 쪽이 좋아진 모델입니다.',
     '5차·6차·7차는 같은 시험 사진 107장으로 차례로 확인했습니다. 여러 번 본 뒤 고른 결과라 새 사진에서는 이보다 낮게 나올 수 있습니다.',
     '3차부터는 시험 사진 107장과 같은 신고의 사진을 학습에 넣지 않았고, 모델을 고를 때도 쓰지 않았습니다. 학습용 정답은 사람이 아니라 AI가 매긴 등급입니다.',

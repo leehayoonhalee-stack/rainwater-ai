@@ -293,3 +293,5 @@
 .ai-hist-t tr.ref td.num b, .ai-hist-t tr.ref th { color: var(--text-3); }
 .ai-hist-t tr.now { background: var(--surface-2); }
 .ai-hist-t small.dl.up { color: var(--text-2); font-weight: var(--fw-semibold); }
+.ai-deck { margin-top: var(--sp-3); padding: var(--sp-3); border-radius: var(--r-sm); background: var(--surface-2); font: var(--t-sub); color: var(--text-2); }
+.ai-deck b { display: block; margin-bottom: 4px; color: var(--text); font-weight: var(--fw-semibold); }
