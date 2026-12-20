@@ -6,7 +6,7 @@
 //  - 추천 경로 하나(차량 범위별)를 지도·목록 방문 번호·CSV·작업지시서가 같이 쓴다.
 //  - 바깥 요청: Open-Meteo 강수(좌표만). 녹화 영상 시연은 실제 차량 영상이 아니다.
 //  - 신고인 이름·연락처·신고 내용은 자료에 없고 보여 주지도 않는다.
-import { $, el, GRADES, ORDER, NEED, chip, num, photoFrame, openPhoto, placeName } from './ui.js';
+import { $, el, GRADES, ORDER, NEED, chip, num, photoFrame, openPhoto, placeName, hubBack } from './ui.js';
 import { loadSd, routeStops, heatOf, kakaoTo, dateText, SCORE_PARTS, SD_SGG, RANK, ACTION } from './data.js';
 import { HOT_LABEL, MULTI_LABEL, addrReports, radiusReports } from './hotspots.js';
 import { RegionMap, loadDong, project } from './map.js';
@@ -19,6 +19,8 @@ import { splitByArea, mockForecast, MOCK, MOCK_NOTE, DRILL_STEPS, reportHTML, re
 import { fetchForecast, lastForecast, rainStage, rainCheck, rainState, mmText, hourText, OFFICIAL_REFS, RAIN_SRC, RAIN_POLICY_NOTE } from './ops-rain.js';
 import { modal, toast } from './ops-ui.js';
 import { downloadBackup, restoreBackup } from './ops-backup.js';
+
+hubBack(document.getElementById('hub-back')); // 머리 맨 왼쪽 ‘← 달빗 홈’ (따로 된 창이면 ‘닫기’)
 
 const stamp = (iso) => { const d = new Date(iso); if (isNaN(d)) return ''; const z = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())} ${z(d.getHours())}:${z(d.getMinutes())}`; };
 const hm = (ms) => { const d = new Date(ms); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
@@ -84,6 +86,45 @@ document.addEventListener('fullscreenchange', () => {
   $('#o-full').setAttribute('aria-label', on ? '전체 화면 끝내기' : '전체 화면');
 });
 $('#o-rainpill').addEventListener('click', () => { showSide('rain'); $('#t-rain').focus(); });
+
+// ───────────── 데스크톱 보기 (휴대폰·태블릿에서 1440 배치를 축소해 본다) ─────────────
+// 처음 적용은 ops.html 머리 스크립트가 한다(깜빡임 없이). 여기서는 단추로 켜고 끄고, 바뀐 폭에 맞춰 다시 그린다.
+const DESK_K = 'dalbit.ops.desk';
+const VP_MOBILE = 'width=device-width, initial-scale=1, viewport-fit=cover';
+const VP_DESK = 'width=1440, viewport-fit=cover';
+function paintDesk() {
+  const on = document.documentElement.classList.contains('desk'), b = $('#o-desk');
+  b.setAttribute('aria-pressed', String(on));
+  $('#o-desk-t').textContent = on ? '모바일 보기' : '데스크톱 보기';
+  b.title = on ? '휴대폰 화면에 맞춘 배치로 돌아가기' : '휴대폰에서 데스크톱 화면(1440) 그대로 보기 · 두 손가락으로 확대';
+}
+let deskTimer = 0;
+function setDesk(on) {
+  const d = document.documentElement;
+  d.classList.toggle('desk', on);
+  let stored = true;
+  try { if (on) localStorage.setItem(DESK_K, '1'); else localStorage.removeItem(DESK_K); } catch { stored = false; }
+  document.querySelector('meta[name="viewport"]').setAttribute('content', on ? VP_DESK : VP_MOBILE);
+  paintDesk();
+  window.scrollTo(0, 0);
+  // 배치 폭이 바뀐 뒤: 폰 탭 역할 · 저장 글 · 지도 · 칸 높이를 새 폭에 맞춘다
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    window.dispatchEvent(new Event('resize'));
+    paintMTabRoles(); paintSave();
+  }));
+  // 브라우저가 새 폭을 바로 반영하지 않으면(배율이 그대로 남는 기기) 새로고침해 처음부터 맞춘다.
+  // 단, 저장소를 못 쓰면(임시 작업 기록이 사라지고 설정도 남지 않는다) 새로고침하지 않고 안내만 한다. 연속으로 누르면 앞 확인은 취소.
+  clearTimeout(deskTimer);
+  deskTimer = setTimeout(() => {
+    deskTimer = 0;
+    const w = document.documentElement.clientWidth;
+    if (!(on ? w < 1300 : w > Math.max(1023, screen.width + 20))) return;
+    if (stored && saveState().s !== 'unavailable') location.reload();
+    else toast(on ? '이 브라우저는 데스크톱 보기를 바로 적용하지 못했습니다 · 두 손가락으로 축소해 보세요' : '화면 폭이 바로 돌아오지 않았습니다 · 작업 기록을 JSON 으로 내보낸 뒤 새로고침하세요', { tone: 'dz' });
+  }, 400);
+}
+paintDesk();
+$('#o-desk').addEventListener('click', () => setDesk(!document.documentElement.classList.contains('desk')));
 
 /** 저장 상태 단추: 저장됨 · 저장 중 · 저장 실패(다시 시도) · 임시 사용 */
 const saveMQ = window.matchMedia('(max-width: 767px)');

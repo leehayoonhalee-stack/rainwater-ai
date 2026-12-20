@@ -195,7 +195,7 @@ for (const a of document.querySelectorAll('#view-home a[data-win]')) {
     if (!w) return; // 팝업이 막히면 target="_blank" 로 연다
     e.preventDefault();
     try { w.opener = null; } catch { /* 무시 */ }
-    w.location = a.href;
+    w.location = a.href + (a.href.includes('?') ? '&' : '?') + 'w=1'; // 대시보드 머리의 ‘← 달빗 홈’이 ‘닫기’로 바뀐다 (ui.js hubBack)
     try { w.focus(); } catch { /* 무시 */ }
   });
 }

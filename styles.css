@@ -122,6 +122,13 @@ main:focus { outline: none; }
 .tabs svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .tabs a[aria-current="page"] { color: var(--primary); font-weight: var(--fw-bold); }
 .tabs a[aria-current="page"] svg { stroke-width: 2.2; }
+/* 휴대폰·태블릿 아래 탭: 지금 화면은 아이콘 뒤에 연한 파란 알약 */
+.tabs svg { box-sizing: content-box; padding: 2px 16px; border-radius: 999px; }
+.tabs a[aria-current="page"] svg { background: var(--primary-soft); }
+/* 휴대폰·태블릿 위 막대: 제목이 따로 안 보이는 화면(청소 지도)에서 ‘달빗 › 청소 지도’ */
+.top-where { display: none; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--fw-bold) 17px/24px var(--font); color: var(--text); }
+.top-where::before { content: "›"; margin: 0 8px 0 -2px; color: var(--text-3); font-size: 22px; font-weight: var(--fw-regular, 400); }
+body[data-tab="map"] .top-where:not(:empty) { display: block; }
 .tabs a:active { background: var(--surface-2); }
 main { padding-bottom: calc(var(--nav-h) + env(safe-area-inset-bottom)); }
 .page { max-width: 1200px; margin: 0 auto; padding: var(--sp-5) calc(var(--gutter) + env(safe-area-inset-right)) var(--sp-8) calc(var(--gutter) + env(safe-area-inset-left)); }
@@ -1035,7 +1042,9 @@ button.pf:focus-visible { outline: none; box-shadow: var(--focus); }
   .tabs { position: static; border: 0; padding: 0; height: 100%; background: none; gap: 4px; }
   .tabs a { flex: none; flex-direction: row; gap: 6px; min-height: 0; height: 100%; padding: 0 14px; font: var(--t-sub); font-size: var(--fs-base); font-weight: var(--fw-semibold); border-bottom: 3px solid transparent; margin-bottom: -1px; }
   .tabs a[aria-current="page"] { font-weight: var(--fw-bold); }
-  .tabs svg { width: 20px; height: 20px; }
+  .tabs svg { width: 20px; height: 20px; padding: 0; }
+  .tabs a[aria-current="page"] svg { background: none; }
+  body[data-tab="map"] .top-where:not(:empty) { display: none; } /* 데스크톱은 위 탭 밑줄로 보인다 */
   .tabs a[aria-current="page"] { border-bottom-color: var(--primary); }
   .tabs a:hover { color: var(--text); }
   .page { padding: 32px 24px 48px; }

@@ -122,8 +122,23 @@ body.drawer-open { overflow-x: hidden; }
   position: sticky; top: 0; z-index: 30; min-height: var(--top-h); display: flex; flex-wrap: wrap; align-items: center; gap: 6px var(--s3);
   padding: 0 var(--out); background: var(--pn); border-bottom: 1px solid var(--ln);
 }
-.o-brand { display: flex; align-items: center; gap: 8px; color: var(--tx); text-decoration: none; white-space: nowrap; flex: none; }
-.o-brand img { border-radius: 6px; }
+/* 머리 맨 왼쪽: 달빗 홈으로 (따로 된 창이면 ‘닫기’) — 이 화면에서 나가는 유일한 길 */
+.hub-back { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; min-width: 44px; padding: 0 14px 0 8px; border: 1px solid color-mix(in srgb, var(--acc) 55%, transparent); border-radius: 999px; background: var(--acc-soft); color: var(--tx); text-decoration: none; font-size: var(--fs-md); font-weight: 750; white-space: nowrap; cursor: pointer; }
+.hub-back .hb-ic { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; color: var(--acc-tx); }
+.hub-back img { border-radius: 5px; }
+@media (hover: hover) { .hub-back:hover { border-color: var(--acc); background: color-mix(in srgb, var(--acc) 26%, var(--pn)); } }
+.hub-back:active { transform: translateY(1px); }
+.hub-back:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+/* 데스크톱 보기 (휴대폰·태블릿에서 1440 배치를 축소해 본다). 실제 휴대 기기에서만 보인다 (html.mob 은 ops.html 머리 스크립트가 붙인다) */
+.o-tools .o-ibtn.o-desk { display: none; min-height: 44px; padding: 0 12px; font-weight: 700; }
+@media (max-width: 1023px) { html.mob .o-tools .o-ibtn.o-desk { display: inline-flex; } }
+html.desk .o-tools .o-ibtn.o-desk { display: inline-flex; }
+.o-tools .o-ibtn.o-desk span { display: inline; }
+/* 데스크톱 보기 중인 휴대폰: 화면 전체가 작게 줄어드니 머리의 ‘달빗 홈’과 ‘모바일 보기’만 크게 둔다 */
+html.desk.mob .hub-back, html.desk.mob .o-tools .o-desk { zoom: 2; }
+/* 휴대폰 세로 화면은 1440 폭으로 보면 배치 높이가 3000px 를 넘는다 → 지도·목록 칸은 실제 데스크톱(1440×900) 비율로 둔다 */
+html.desk.mob .o-grid { height: max(560px, calc(900px - var(--chrome, 230px) - var(--gap) * 2)); }
+.o-brand { display: flex; align-items: baseline; gap: 8px; color: var(--tx); white-space: nowrap; flex: none; }
 .o-brand b { font-size: var(--fs-xl); font-weight: 750; letter-spacing: -.02em; }
 .o-gu { font-size: var(--fs-lg); font-weight: 650; color: var(--tx2); }
 .o-ctx { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; margin: 0; min-width: 0; font-size: var(--fs-xs); font-weight: 600; color: var(--tx2); }
@@ -317,9 +332,10 @@ main { padding: var(--gap) var(--out) var(--out); }
 .rm-up svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .rm-up:disabled { opacity: .35; cursor: default; }
 .rm-nav { min-width: 0; }
-.rm-crumbs { display: flex; flex-wrap: wrap; align-items: center; font-size: var(--fs-sm); }
+.rm-crumbs { display: flex; flex-wrap: wrap; align-items: center; font-size: var(--fs-md); }
 .rm-crumbs li { display: flex; align-items: center; }
 .rm-crumbs li + li::before { content: "›"; color: var(--tx3); margin: 0 6px; }
+.rm-crumbs li:first-child::before { content: "서울특별시\00a0›"; color: var(--tx2); margin-right: 6px; font-weight: 600; }
 .rm-crumbs button { min-height: 30px; padding: 0 2px; border: 0; background: none; color: var(--acc-tx); cursor: pointer; }
 .rm-crumbs .cur { font-weight: 700; color: var(--tx); }
 .rm-stage { position: relative; flex: 1 1 auto; min-height: 0; background: var(--rm-sea); overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }
@@ -897,11 +913,11 @@ body.room .o-qrow { grid-template-columns: 12px minmax(0, 1fr); }
 @media (max-width: 767px) {
   :root { --out: 10px; --gap: 8px; --fs-kpi: 22px; --fs-xl: 17px; --row-h: 64px; --kpi-h: 64px; --fs-addr: 16px; --fs-sub: 13px; }
   .o-top { padding: 6px 10px; gap: 4px 8px; }
-  .o-gu, .o-clock, .o-pill, #o-full { display: none; }
+  .o-gu, .o-clock, .o-pill, #o-full, .hub-back img { display: none; }
   .o-anago { flex: none; min-height: 44px; padding: 0 10px; }
-  .o-ctx { order: 10; flex: 1 1 100%; font-size: 12px; }
+  .o-ctx { order: 10; flex: 1 1 12em; font-size: 12px; }
   .o-save { order: 2; max-width: 10.5em; min-height: 36px; padding: 0 10px; }
-  .o-tools { order: 3; }
+  .o-tools { order: 11; margin-left: auto; }
   .o-bar { gap: 6px; padding: 6px 10px; flex-wrap: nowrap; }
   .o-fdong { flex: 1 1 auto; min-width: 0; }
   .o-fdong .o-sel { width: 100%; min-height: 44px; }

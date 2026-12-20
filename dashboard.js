@@ -8,13 +8,15 @@
 //    공개 자료 집계(판정 수·등급·동 순위·지도 색·요약)는 재생 기록(S.judged)만 센다. 내 사진은 S.mineList 에 따로 두고 ‘내 판정 N장’으로만 센다.
 //    개발용 가짜 판정(it.mock)은 이 화면 주소에도 ?mock 이 있을 때만 내 사진으로 보인다.
 //  · 화면이 가려지면(다른 탭) 멈추고, 동작 줄이기 설정이면 자동으로 넘기지 않는다(‘다음’으로 한 장씩).
-import { $, el, GRADES, ORDER, NEED, num, chip, photoFrame, placeName, infoDialog } from './ui.js';
+import { $, el, GRADES, ORDER, NEED, num, chip, photoFrame, placeName, infoDialog, hubBack } from './ui.js';
 import { loadSd, pipeline, heatOf, dateText, myRecord, SD_SGG } from './data.js';
 import { project } from './map.js';
 import { DashboardMap } from './dashboard-map.js';
 import { gradeCounts, unknownReasons, replayPairs } from './dashboard-insights.js';
 import { findHotspots } from './hotspots.js';
 import { allItems } from './db.js';
+
+hubBack(document.getElementById('hub-back')); // 머리 맨 왼쪽 ‘← 달빗 홈’ (따로 된 창이면 ‘닫기’)
 
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 const desktop = window.matchMedia('(min-width: 1024px)');

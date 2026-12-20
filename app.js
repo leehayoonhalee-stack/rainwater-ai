@@ -16,6 +16,7 @@ const desktop = window.matchMedia('(min-width: 1024px)');
 // ───────────── 탭 전환 ─────────────
 // 주소: #home(#qr) · #map · #map-route · #map-rain · #map-hot · #camera · #judge · #mine · #report · #report-ai(#about)
 const TABS = ['home', 'map', 'judge', 'report'];
+const TAB_NAME = { home: '홈', map: '청소 지도', judge: 'AI 판정', report: '리포트' };
 function parse(h) {
   if (h === '' || h === 'home' || h === 'qr') return ['home', ''];
   if (h === 'map') return ['map', ''];
@@ -40,6 +41,10 @@ function route() {
     if (t === tab) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   }
   document.body.dataset.tab = tab;
+  // 지금 있는 곳: 브라우저 탭 제목 · 휴대폰 위 막대(제목이 안 보이는 청소 지도) 에 화면 이름
+  const name = tab === 'judge' && sub === 'mine' ? '내 기록' : TAB_NAME[tab];
+  document.title = tab === 'home' ? '달빗 · 달리는 빗물받이' : `${name} · 달빗`;
+  $('#top-where').textContent = tab === 'home' ? '' : name;
   if (tab === 'map') showMap(sub); else hideMap();
   if (tab === 'home') showHome();
   if (tab === 'report') showReport(sub);

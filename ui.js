@@ -475,3 +475,83 @@ export function rainSafety(why, opts = {}) {
   if (why) s.appendChild(el('p', 'rs-why', why));
   return s;
 }
+
+// ── 대시보드 머리의 ‘← 달빗 홈’ 단추 (예상 · 관제 대시보드 공용) ──
+// 홈(home.js)이 따로 된 창으로 열면 주소에 ?w=1 이 붙는다. 그 창을 처음 연 순간(기록 1개)이면 ‘닫기’로 바꿔 창을 닫는다.
+// 닫히지 않으면(브라우저가 막으면) 홈으로 간다.
+// 같은 탭에서 홈을 거쳐 왔으면 뒤로 가기로 그 홈 화면(보던 자리 그대로)으로 돌아간다. 지도 단계로 쌓인 기록은 한 번에 건너뛴다.
+// 새 탭 · 직접 연 주소는 그대로 홈(./#home)으로 간다.
+const HB_CLOSE = '<path d="M6 6l12 12M18 6 6 18"/>';
+const isHubPath = (path) => { const here = location.pathname.replace(/[^/]*$/, ''); return path === here || path === here + 'index.html'; };
+const HUB_LEN = 'dalbit.hublen.' + location.pathname;
+/** 이 탭의 기록에서 바로 앞 홈 화면(index.html#home 또는 해시 없음)까지 몇 칸 뒤로 가면 되는지 (모르면 0 → 링크 그대로 ./#home) */
+function stepsToHub() {
+  try {
+    const nav = window.navigation;
+    if (nav && nav.currentEntry && typeof nav.entries === 'function') {
+      const cur = nav.currentEntry.index, list = nav.entries();
+      for (let i = cur - 1; i >= 0; i--) {
+        const en = list[i];
+        if (en && en.sameDocument) continue; // 지금 이 문서의 지도 단계 기록만 건너뛴다
+        const u = en && en.url ? new URL(en.url) : null;
+        // 바로 앞 다른 문서가 홈 첫 화면일 때만 (다른 앱 탭 #map · #report, 지난 번 같은 대시보드 방문은 아님)
+        return u && u.origin === location.origin && isHubPath(u.pathname) && (u.hash === '' || u.hash === '#home') ? cur - i : 0;
+      }
+      return 0;
+    }
+    // Navigation API 가 없는 브라우저: 처음 들어온 순간 적어 둔 기록 길이와 같을 때(그 뒤 지도 기록이 안 쌓였을 때)만 한 칸 뒤로
+    const n = Number(sessionStorage.getItem(HUB_LEN));
+    return n && n === history.length ? 1 : 0;
+  } catch { /* 무시 */ }
+  return 0;
+}
+/** Navigation API 가 없을 때: 이 쪽에 처음 들어온 순간(새로고침·뒤로 가기로 다시 온 경우 제외)에만 기준 기록 길이를 적는다 */
+function markHubLen() {
+  try {
+    const nt = (performance.getEntriesByType('navigation')[0] || {}).type || 'navigate';
+    if (nt !== 'navigate') return;
+    const r = document.referrer ? new URL(document.referrer) : null;
+    // referrer 에는 해시가 없다. 홈의 대시보드 카드는 #home 화면에만 있으므로 홈 경로에서 왔으면 #home 으로 본다
+    if (r && r.origin === location.origin && isHubPath(r.pathname) && history.length > 1) sessionStorage.setItem(HUB_LEN, String(history.length));
+    else sessionStorage.removeItem(HUB_LEN);
+  } catch { /* 무시 */ }
+}
+export function hubBack(a) {
+  if (!a) return;
+  let popup = false;
+  // 처음 연 순간에만 판별하고 이 창(sessionStorage)에 기억한다 → 지도 이동 뒤 새로고침해도 ‘닫기’ 유지
+  try {
+    const K = 'dalbit.popup.' + location.pathname;
+    if (new URLSearchParams(location.search).get('w') === '1' && history.length <= 1) sessionStorage.setItem(K, '1');
+    popup = sessionStorage.getItem(K) === '1';
+  } catch { /* 무시 */ }
+  if (!window.navigation) markHubLen();
+  // 예비 이동: 뒤로 가기·닫기가 안 먹었을 때만 홈으로. 쪽을 떠나면(BFCache 보관 포함) 타이머를 지워 복원 뒤 다시 실행되지 않게 한다
+  let timer = 0;
+  addEventListener('pagehide', () => { clearTimeout(timer); timer = 0; });
+  const fallback = (ms) => { clearTimeout(timer); timer = setTimeout(() => { timer = 0; if (!window.closed) location.href = a.href; }, ms); };
+  const plain = (e) => !(e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey);
+  if (!popup) {
+    a.addEventListener('click', (e) => {
+      if (!plain(e)) return;
+      const n = stepsToHub();
+      if (!n) return; // 링크 그대로 ./#home
+      e.preventDefault();
+      history.go(-n);
+      fallback(600);
+    });
+    return;
+  }
+  const ic = a.querySelector('.hb-ic'), t = a.querySelector('.hb-t');
+  if (ic) ic.innerHTML = HB_CLOSE;
+  if (t) t.textContent = '닫기';
+  a.dataset.popup = '1';
+  a.setAttribute('aria-label', '이 창 닫기 (달빗 홈으로)');
+  a.title = '이 창 닫기 (달빗 홈으로)';
+  a.addEventListener('click', (e) => {
+    if (!plain(e)) return;
+    e.preventDefault();
+    try { window.close(); } catch { /* 무시 */ }
+    fallback(250);
+  });
+}

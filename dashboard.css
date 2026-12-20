@@ -4,6 +4,13 @@
 .dsh-body { background: var(--bg); }
 .dsh-body main { padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
 .dh-top { position: sticky; top: 0; z-index: 40; display: flex; align-items: center; gap: var(--sp-3); height: calc(56px + env(safe-area-inset-top)); padding: env(safe-area-inset-top) calc(var(--gutter) + env(safe-area-inset-right)) 0 calc(var(--gutter) + env(safe-area-inset-left)); background: var(--surface); border-bottom: 1px solid var(--line); }
+/* 머리 맨 왼쪽: 달빗 홈으로 (따로 된 창이면 ‘닫기’) — 이 화면에서 나가는 유일한 길 */
+.hub-back { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 44px; min-width: 44px; padding: 0 14px 0 8px; border: 1px solid color-mix(in srgb, var(--primary) 45%, transparent); border-radius: var(--r-pill); background: var(--primary-soft); color: var(--text); text-decoration: none; font: var(--fw-heavy) 15px/1 var(--font); white-space: nowrap; cursor: pointer; }
+.hub-back .hb-ic { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; color: var(--primary); }
+.hub-back img { border-radius: 6px; }
+.hub-back:hover { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 16%, var(--surface)); }
+.hub-back:active { transform: translateY(1px); }
+.hub-back:focus-visible { outline: none; box-shadow: var(--focus); }
 .dh-title { font: var(--fw-heavy) 18px/24px var(--font); letter-spacing: -.01em; white-space: nowrap; }
 .dh-demo { flex: none; font: var(--t-chip); color: var(--primary); background: var(--primary-soft); padding: 3px 10px; border-radius: var(--r-pill); white-space: nowrap; }
 .dh-top-r { margin-left: auto; display: flex; align-items: center; gap: var(--sp-2); }
@@ -199,7 +206,8 @@
 }
 @media (max-width: 600px) {
   .dh-top { height: auto; min-height: 56px; display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; padding: calc(6px + env(safe-area-inset-top)) 12px 6px; }
-  .dh-top .brand { justify-self: start; }
+  .dh-top .hub-back { justify-self: start; height: 44px; }
+  .dh-top .hub-back img { display: none; }
   .dh-title { font-size: 17px; }
   .dh-demo { justify-self: start; }
   .dh-top-r { grid-column: 2; margin: 0; justify-content: flex-end; gap: 6px; }
