@@ -296,3 +296,7 @@
 .ai-deck { margin-top: var(--sp-3); padding: var(--sp-3); border-radius: var(--r-sm); background: var(--surface-2); font: var(--t-sub); color: var(--text-2); }
 .ai-deck b { display: block; margin-bottom: 4px; color: var(--text); font-weight: var(--fw-semibold); }
 .ai-hist-ref-h { margin-top: var(--sp-4); }
+.ai-hist-t { min-width: 640px; }
+.ai-hist-t td.what { min-width: 0; color: var(--text); }
+.ai-hist-t tr.ref td.what { color: var(--text-3); }
+.ai-hist .ai-tech .rp-notes { padding-bottom: var(--sp-2); }
