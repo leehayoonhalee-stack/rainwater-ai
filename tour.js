@@ -111,6 +111,9 @@ const mTab = (i, more) => async () => {
   if (b && !b.hasAttribute('aria-current')) { b.click(); await sleep(250); }
   if (more) await more();
 };
+// 지도: 서울 전체 보기로 되돌리기 · 이름표(구·동) 찾기
+const mCity = async () => { const b = q('.crumb button'); if (b && !b.classList.contains('here')) { b.click(); await sleep(900); } };
+const mRg = (name) => [...document.querySelectorAll('#leaf .rg')].find((e) => e.textContent.startsWith(name)) || null;
 const mRtab = (n) => async () => { const b = q(`.pr-tabs [data-id="${n}"]`); if (b && b.getAttribute('aria-selected') !== 'true') { b.click(); await sleep(200); } };
 /** 대시보드 탭 안쪽 화면(ops.html)의 단추: 안쪽 화면의 요소는 바깥에서 자리를 잴 수 없어, 같은 자리에 보이지 않는 대역을 놓고 그것을 가리킨다.
  *  대역을 누르면 안쪽의 진짜 단추가 눌린다 */
@@ -139,8 +142,10 @@ async function opsMapMid() {
 const M_STEPS = [
   { pg: 'm', t: '.rail', cap: '안녕하세요, 푸리예요! 관심 동네의 빗물받이 상태를 여기서 바로 봐요', prep: mTab(0),
     tap: [{ el: () => mNav(1), name: '지도', see: '신고된 빗물받이를 지도에서 볼게요' }] },
-  { pg: 'm', t: '#leaf', cap: '색깔이 막힘 정도예요. 숫자는 가까운 곳을 묶어 놓은 거예요', prep: mTab(1), wait: '#leaf .pin, #leaf .cl',
-    tap: [{ el: () => mNav(2), name: 'AI 분석', see: '사진으로 막힘을 판정해 볼게요' }] },
+  { pg: 'm', t: '#leaf', cap: '지도예요. 서울에서 구 이름을 누르면 그 구로, 동 이름을 누르면 그 동으로 들어가요', prep: mTab(1, mCity), wait: '#leaf .rg',
+    tap: [{ el: () => mRg('성동'), ms: 6000, name: '성동구', see: '성동구로 들어가 볼게요', after: () => sleep(1400) },
+      { el: () => mRg('행당1동'), ms: 6000, name: '행당1동', see: '동으로 들어가면 빗물받이가 하나씩 보여요. 색깔이 막힘 정도예요', after: () => sleep(1600) },
+      { el: () => mNav(2), name: 'AI 분석', see: '사진으로 막힘을 판정해 볼게요' }] },
   { pg: 'm', t: 'label.file', cap: '빗물받이 사진을 올리면 기기 안에서 바로 판정해요. 사진은 밖으로 보내지 않아요', prep: mTab(2),
     tap: [{ el: () => mNav(3), name: '리포트', see: '전체 결과를 푸리가 설명해 드려요' }] },
   { pg: 'm', t: '.pr-tabs', cap: '리포트예요. 현황과 AI 성능, 두 탭으로 나눠서 보여 드려요', prep: mTab(3, mRtab(0)),

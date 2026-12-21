@@ -166,7 +166,7 @@ async function setRegion(gu, dong, { fit = true, seq = mapSeq } = {}) {
   if (!gu) {
     // 시 단계: 서울 밖은 흐리게, 서울 테두리는 굵게. 25개 구를 또렷한 선으로 나누고 구 이름 + 점검 필요 곳 수를 보여 준다. 탭하면 그 구로 들어간다
     // 서울 밖은 회색으로 덮고, 서울 안은 옅은 하늘빛을 한 겹 깔아 배경 지도의 진한 도로색을 눌러 준다
-    if (seoulF) { dimOut(seoulF, 0.9); lay.addLayer(L.geoJSON(seoulF, { style: { pane: 'mask', stroke: false, fillColor: '#eaf0ff', fillOpacity: 0.72, interactive: false } })); }
+    if (seoulF) { dimOut(seoulF, 0.9); lay.addLayer(L.geoJSON(seoulF, { style: { pane: 'mask', stroke: false, fillColor: '#eaf0ff', fillOpacity: 0.62, interactive: false } })); }
     for (const g of guList) {
       const code = g.properties.code, ps = places.filter((p) => p.codes.sgg === code), has = ps.length > 0;
       const poly = L.geoJSON(g, { style: { ...SGG_STYLE, color: '#5a6fb3', opacity: 0.9, weight: 1.1, fillColor: has ? '#d0479a' : '#2d4a9a', fillOpacity: has ? 0.2 + Math.min(0.12, NEED_OF(ps) / 100) : 0 } });
@@ -269,7 +269,23 @@ function analysis() {
      ${r.mock ? '<small>개발용 가짜 판정(?mock)이에요.</small>' : ''}`;
   }
   out += '</div>' + '<small>모델은 처음 한 번 약 55MB를 받아요. 판정은 참고용이며 현장 확인이 필요해요.</small>';
-  return out;
+  return out + refsHtml();
+}
+// 참고 사진 15장: 시험 사진 107장 가운데 이 모델(7차)의 판정이 사람 판정과 같았던 사진만 골랐다 (mobile/ref/)
+// 처음에는 3장만 보이고 ‘전체 보기’로 펼친다. 한 장씩 받기 · 올려 보기 · 15장 묶음 받기
+const REFS = ['high', 'mid', 'low', 'capped', 'high', 'mid', 'low', 'high', 'mid', 'low', 'high', 'mid', 'low', 'high', 'high'];
+let refAll = false;
+const refNo = (i) => String(i + 1).padStart(2, '0');
+function refsHtml() {
+  const card = (k, i) => {
+    const n = refNo(i), file = './ref/ref-' + n + '-' + k + '.jpg', dl = `달빗_참고사진_${n}_${NAME[k]}.jpg`;
+    return `<figure class="ref"><img src="${'./ref/t' + n + '.jpg'}" alt="참고 사진 ${i + 1}: ${NAME[k]}" loading="lazy">${chip(k)}
+      <figcaption>${action('reftry', '올려 보기', '', i)}<a href="${file}" download="${dl}" aria-label="참고 사진 ${i + 1} 내려받기">받기</a></figcaption></figure>`;
+  };
+  return heading('참고 사진', 'refall', refAll ? '접기' : '전체 보기 (15장)') +
+    '<p class="refnote">이 모델이 사람 판정과 똑같이 맞힌 시험 사진이에요. 받아서 올려 보거나, 찍을 때 참고하세요.</p>' +
+    `<div class="refs">${REFS.slice(0, refAll ? REFS.length : 3).map(card).join('')}</div>` +
+    '<a class="primary ghost" href="./ref/dalbit-ref-15.zip" download="달빗_참고사진_15장.zip">15장 한꺼번에 받기 (3.6MB)</a>';
 }
 async function runJudge(file) {
   if (lastJudge && lastJudge.url) URL.revokeObjectURL(lastJudge.url);
@@ -346,6 +362,11 @@ document.addEventListener('click', (e) => {
   else if (key === 'show') { focusId = id; go(1); }
   else if (key === 'tour') import('../tour.js').then((m) => m.startTour({ opener: b })).catch((err) => console.warn(err));
   else if (key === 'pg') { const r = $('.promos'); r.scrollTo({ left: +id ? r.scrollWidth : 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }
+  else if (key === 'refall') { refAll = !refAll; const y = scrollY; render(); scrollTo(0, y); }
+  else if (key === 'reftry') { // 참고 사진을 그대로 판정에 올려 본다
+    const k = REFS[+id], n = refNo(+id);
+    fetch('./ref/ref-' + n + '-' + k + '.jpg').then((r) => { if (!r.ok) throw new Error(r.status); return r.blob(); }).then((bl) => { scrollTo(0, 0); runJudge(bl); }).catch(() => modal('참고 사진', '<p>사진을 불러오지 못했어요. 네트워크를 확인해 주세요.</p>'));
+  }
   else if (key === 'rtab') { rtab = +id; render(); scrollTo(0, 0); }
   else if (key === 'filter') { filter.has(id) ? filter.delete(id) : filter.add(id); b.classList.toggle('on', filter.has(id)); drawPins(); }
   else if (key === 'region') { const lv = !id ? [null, null] : id.length === 5 ? [id, null] : [region.gu, id]; setRegion(lv[0], lv[1]); const sh = $('.sheet'); if (sh) sh.hidden = true; }
