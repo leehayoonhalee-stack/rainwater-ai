@@ -258,13 +258,19 @@ function analysis() {
   let out = '<p>빗물받이가 보이게 찍은 사진을 올리면, 막힘 정도를 기기 안에서 판정해요. 사진은 서버로 보내지 않아요.</p>' +
     `<label class="primary file">사진 찍기 · 고르기<input type="file" accept="image/*" hidden></label>`;
   out += '<div class="judge">';
-  if (r && r.url) out += `<div class="shot"><img src="${r.url}" alt="올린 사진">${r.res && r.res.bbox ? `<i class="box" style="left:${r.res.bbox[0] * 100}%;top:${r.res.bbox[1] * 100}%;width:${(r.res.bbox[2] - r.res.bbox[0]) * 100}%;height:${(r.res.bbox[3] - r.res.bbox[1]) * 100}%"></i>` : ''}</div>`;
+  // 판정 연출: find(위치 찾기, 훑는 선) → scan(네모 칸 + 칸 안을 훑는 선) → done(등급 표시). 판정 자체는 그 사이에 이미 끝나 있다
+  const st = r && r.stage, bx = r && r.res && r.res.bbox, pc = (v) => Math.round(v * 100);
+  if (r && r.url) out += `<div class="shot"><img src="${r.url}" alt="올린 사진">${st === 'find' ? '<i class="seek"></i>' : ''}${bx && st !== 'find' ? `<i class="box${st === 'scan' ? ' scan' : ''}" style="left:${bx[0] * 100}%;top:${bx[1] * 100}%;width:${(bx[2] - bx[0]) * 100}%;height:${(bx[3] - bx[1]) * 100}%"><b>빗물받이${r.res.detConf ? ' ' + pc(r.res.detConf) + '%' : ''}</b></i>` : ''}</div>`;
   if (r && r.busy) out += `<p class="status">${esc(r.busy)}</p>`;
+  else if (st === 'find') out += '<p class="status">빗물받이 위치를 찾는 중이에요…</p>';
+  else if (st === 'scan') out += '<p class="status">막힘 정도를 살펴보는 중이에요…</p>';
   if (r && r.err) out += `<p class="err">판정하지 못했어요: ${esc(r.err)}</p>`;
-  if (r && r.res) {
-    const k = r.res.gradeKey || 'unknown';
+  if (r && r.res && (!st || st === 'done')) {
+    const k = r.res.gradeKey || 'unknown', pr = r.res.probs;
     out += `<div class="result">${chip(k)}<b>${esc(ACTION[k].label)}</b></div>
-     <p>권장 행동: <b>${esc(ACTION[k].action)}</b>${r.res.prob != null ? `<br>모델 확신 ${Math.round(r.res.prob * 100)}%` : ''}${r.res.risk ? ` · 위험 점수 ${r.res.risk.score}` : ''}</p>
+     <p>권장 행동: <b>${esc(ACTION[k].action)}</b>${r.res.prob != null ? `<br>모델 확신 ${pc(r.res.prob)}%` : ''}${r.res.risk ? ` · 위험 점수 ${r.res.risk.score}` : ''}</p>
+     ${pr ? `<div class="probs" aria-label="등급별 확률">${['high', 'mid', 'low', 'capped'].map((g) => `<div class="g-${g}${g === k ? ' top' : ''}"><span>${NAME[g]}</span><i><b style="width:${pc(pr[g] || 0)}%"></b></i><em>${pc(pr[g] || 0)}%</em></div>`).join('')}</div>` : ''}
+     ${bx ? `<small>빗물받이 위치 확신 ${pc(r.res.detConf || 0)}% · 노란 칸 안만 잘라서 등급을 매겼어요</small>` : ''}
      ${(r.res.reasons || []).length ? `<small>${r.res.reasons.map(esc).join(' · ')}</small>` : ''}
      ${r.mock ? '<small>개발용 가짜 판정(?mock)이에요.</small>' : ''}`;
   }
@@ -274,29 +280,42 @@ function analysis() {
 // 시험해 볼 사진 15장 (mobile/ref/): 시험 사진 107장 가운데 이 모델(7차)의 판정이 사람 판정과 같았던 사진만 골랐다.
 // 화면에는 등급을 적지 않는다 (직접 올려 보며 확인하도록). 처음에는 3장, ‘전체 보기’로 15장. 누르면 크게 보고, 올려 보기 · 받기 · 15장 묶음 받기
 const REF_N = 15;
-let refAll = false;
 const refNo = (i) => String(i + 1).padStart(2, '0');
 const refFile = (i) => './ref/ref-' + refNo(i) + '.jpg';
 const refActs = (i) => `${action('reftry', '올려 보기', '', i)}<a href="${refFile(i)}" download="달빗_시험사진_${refNo(i)}.jpg" aria-label="시험 사진 ${i + 1} 내려받기">받기</a>`;
+const refCard = (_, i) => `<figure class="ref"><button type="button" data-key="refview" data-id="${i}" aria-label="시험 사진 ${i + 1} 크게 보기"><img src="${'./ref/t' + refNo(i) + '.jpg'}" alt="" loading="lazy"></button><figcaption>${refActs(i)}</figcaption></figure>`;
+// 기본 화면: 3장 + ‘전체 보기’. 전체 보기는 화면 위에 뜨는 창에서 15장을 보여 주고, 묶음 받기도 그 창 안에만 둔다
 function refsHtml() {
-  const card = (_, i) => `<figure class="ref"><button type="button" data-key="refview" data-id="${i}" aria-label="시험 사진 ${i + 1} 크게 보기"><img src="${'./ref/t' + refNo(i) + '.jpg'}" alt="" loading="lazy"></button><figcaption>${refActs(i)}</figcaption></figure>`;
   return '<div class="heading"><h2>이 사진으로 시험해 보세요</h2></div>' +
-    `<div class="refs">${Array.from({ length: refAll ? REF_N : 3 }, card).join('')}</div>` +
-    action('refall', refAll ? '접기' : `사진 ${REF_N}장 전체 보기`, 'primary ghost') +
-    `<a class="primary ghost" href="./ref/dalbit-ref-15.zip" download="달빗_시험사진_15장.zip">${REF_N}장 한꺼번에 받기 (3.6MB)</a>`;
+    `<div class="refs">${Array.from({ length: 3 }, refCard).join('')}</div>` + action('refall', `사진 ${REF_N}장 전체 보기`, 'primary ghost');
 }
+const refAllModal = () => modal(`시험 사진 ${REF_N}장`, `<div class="refs">${Array.from({ length: REF_N }, refCard).join('')}</div>` +
+  `<a class="primary ghost" href="./ref/dalbit-ref-15.zip" download="달빗_시험사진_15장.zip">${REF_N}장 한꺼번에 받기 (3.6MB)</a>`);
+let judgeSeq = 0;
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 async function runJudge(file) {
+  const my = ++judgeSeq;
   if (lastJudge && lastJudge.url) URL.revokeObjectURL(lastJudge.url);
-  lastJudge = { url: URL.createObjectURL(file), busy: '모델을 준비하는 중이에요…' };
+  const url = URL.createObjectURL(file);
+  lastJudge = { url, busy: '모델을 준비하는 중이에요…' };
   render();
   try {
-    const eng = await getEngine((p) => { if (lastJudge && lastJudge.busy) { lastJudge.busy = p.phase === 'init' ? '모델을 여는 중이에요…' : `모델 받는 중 ${Math.round((100 * p.loaded) / p.total)}%`; const s = $('.judge .status'); if (s) s.textContent = lastJudge.busy; } });
-    lastJudge.busy = '판정 중이에요…'; if (tab === 2) render();
+    const eng = await getEngine((p) => { if (my === judgeSeq && lastJudge && lastJudge.busy) { lastJudge.busy = p.phase === 'init' ? '모델을 여는 중이에요…' : `모델 받는 중 ${Math.round((100 * p.loaded) / p.total)}%`; const s = $('.judge .status'); if (s) s.textContent = lastJudge.busy; } });
+    if (my !== judgeSeq) return;
+    const t0 = performance.now(), calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    lastJudge = { url, stage: 'find' }; if (tab === 2) render();
     const { decodeBlob } = await import('../imgutil.js');
     const res = await eng.judge(await decodeBlob(file));
-    lastJudge = { url: lastJudge.url, res, mock: eng.mock };
+    if (my !== judgeSeq) return;
+    // 위치 찾기 2.5초 → 네모 칸과 훑는 선 2초 → 등급 (움직임 줄이기 설정이면 바로 결과)
+    if (!calm) {
+      await pause(Math.max(0, 2500 - (performance.now() - t0))); if (my !== judgeSeq) return;
+      if (res.bbox) { lastJudge = { url, res, mock: eng.mock, stage: 'scan' }; if (tab === 2) render(); await pause(2000); if (my !== judgeSeq) return; }
+    }
+    lastJudge = { url, res, mock: eng.mock, stage: 'done' };
   } catch (e) {
-    lastJudge = { url: lastJudge.url, err: String((e && e.message) || e) };
+    if (my !== judgeSeq) return;
+    lastJudge = { url, err: String((e && e.message) || e) };
   }
   if (tab === 2) render();
 }
@@ -360,8 +379,8 @@ document.addEventListener('click', (e) => {
   else if (key === 'show') { focusId = id; go(1); }
   else if (key === 'tour') import('../tour.js').then((m) => m.startTour({ opener: b })).catch((err) => console.warn(err));
   else if (key === 'pg') { const r = $('.promos'); r.scrollTo({ left: +id ? r.scrollWidth : 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }
-  else if (key === 'refall') { refAll = !refAll; const y = scrollY; render(); scrollTo(0, y); }
-  else if (key === 'refview') modal('시험 사진 ' + (+id + 1), `<img class="big" src="${refFile(+id)}" alt="시험 사진 ${+id + 1}"><div class="refacts">${refActs(+id)}</div>`);
+  else if (key === 'refall') refAllModal();
+  else if (key === 'refview') modal('시험 사진 ' + (+id + 1), `<img class="big" src="${refFile(+id)}" alt="시험 사진 ${+id + 1}"><div class="refacts">${refActs(+id)}</div>` + action('refall', `${REF_N}장 목록으로`, 'primary ghost'));
   else if (key === 'reftry') { // 이 사진을 그대로 판정에 올려 본다
     if (dialog.open) dialog.close();
     fetch(refFile(+id)).then((r) => { if (!r.ok) throw new Error(r.status); return r.blob(); }).then((bl) => { scrollTo(0, 0); runJudge(bl); }).catch(() => modal('시험 사진', '<p>사진을 불러오지 못했어요. 네트워크를 확인해 주세요.</p>'));
