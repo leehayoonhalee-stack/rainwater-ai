@@ -1,11 +1,10 @@
-// 달빗 화면 로직: 탭 전환(홈 · 청소 지도 · AI 판정 · 리포트), 판정 모델 준비, 사진 받기, 판정 요청, 결과 그리기
+// 달빗 화면 로직: 탭 전환(홈 · AI 판정 · 리포트), 판정 모델 준비, 사진 받기, 판정 요청, 결과 그리기
 // 판정 모델(약 52MB)은 페이지를 열 때 받지 않는다. 내 사진을 고르거나 ‘지금 받기’를 눌렀을 때만 받는다.
 // (이미 이 기기에 받아 둔 경우에만 판정 화면을 열 때 바로 준비한다. 홈·예시 사진은 모델을 전혀 쓰지 않는다.)
 import { $, el, GRADES, ORDER, chip, renderResult, photoFrame, closePhoto } from './ui.js';
 import { createBatch } from './batch.js';
 import { createVideoJudge } from './videojudge.js';
 import { showHome } from './home.js';
-import { showMap, hideMap } from './mapview.js';
 import { showReport } from './report.js';
 import { showMine, hideMine, loadMine } from './mine.js';
 import { renderGallery, pickExamples } from './examples.js';
@@ -14,14 +13,13 @@ import { TOTAL_BYTES, assetsCachedLight } from './assets.js';
 const desktop = window.matchMedia('(min-width: 1024px)');
 
 // ───────────── 탭 전환 ─────────────
-// 주소: #home(#qr) · #map · #map-route · #map-rain · #map-hot · #camera · #judge · #mine · #report · #report-ai(#about)
-const TABS = ['home', 'map', 'judge', 'report'];
-const TAB_NAME = { home: '홈', map: '청소 지도', judge: 'AI 판정', report: '리포트' };
+// 주소: #home(#qr) · #judge · #mine · #report · #report-ai(#about)
+// 지도 화면(#map · #map-… · #camera)은 빼 두었다 (mapview.js 는 그대로 두고 부르지 않는다). 예전 주소로 오면 홈으로 보낸다
+const TABS = ['home', 'judge', 'report'];
+const TAB_NAME = { home: '홈', judge: 'AI 판정', report: '리포트' };
+const OLD_MAP = (h) => h === 'map' || h === 'camera' || h.startsWith('map-');
 function parse(h) {
   if (h === '' || h === 'home' || h === 'qr') return ['home', ''];
-  if (h === 'map') return ['map', ''];
-  if (h === 'camera') return ['map', 'camera'];
-  if (h.startsWith('map-')) return ['map', h.slice(4)];
   if (h === 'mine') return ['judge', 'mine'];
   if (h === 'about' || h === 'report-ai') return ['report', 'ai'];
   if (h === 'report') return ['report', 'now'];
@@ -29,10 +27,11 @@ function parse(h) {
   return ['home', ''];
 }
 let lastTab = '';
-// 예상 대시보드는 따로 된 쪽(dashboard.html)이다. 예전 주소(#dash · #dashboard · #live)로 오면 그쪽으로 보낸다
+// 예전 대시보드 주소(#dash · #dashboard · #live)는 관제 대시보드로 보낸다
 const DASH = new Set(['dash', 'dashboard', 'live']);
 function route() {
-  if (DASH.has(location.hash.slice(1))) { location.replace('./dashboard.html'); return; }
+  if (DASH.has(location.hash.slice(1))) { location.replace('./ops.html'); return; }
+  if (OLD_MAP(location.hash.slice(1))) { history.replaceState(history.state, '', '#home'); }
   const [tab, sub] = parse(location.hash.slice(1));
   closePhoto(); // 뒤로 가기 등으로 화면이 바뀌면 사진 크게 보기를 닫는다 (바깥 inert 도 풀린다)
   for (const t of TABS) {
@@ -41,11 +40,10 @@ function route() {
     if (t === tab) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   }
   document.body.dataset.tab = tab;
-  // 지금 있는 곳: 브라우저 탭 제목 · 휴대폰 위 막대(제목이 안 보이는 청소 지도) 에 화면 이름
+  // 지금 있는 곳: 브라우저 탭 제목에 화면 이름
   const name = tab === 'judge' && sub === 'mine' ? '내 기록' : TAB_NAME[tab];
   document.title = tab === 'home' ? '달빗 · 달리는 빗물받이' : `${name} · 달빗`;
   $('#top-where').textContent = tab === 'home' ? '' : name;
-  if (tab === 'map') showMap(sub); else hideMap();
   if (tab === 'home') showHome();
   if (tab === 'report') showReport(sub);
   if (tab === 'judge') { if (sub === 'mine') showMine(); else { hideMine(); onJudgeTab(); } } else hideMine();
@@ -295,7 +293,7 @@ function showExample(ex) {
 
 // ───────────── 사진 여러 장 · 영상 (batch.js · videojudge.js). 판정 뒤 "이곳이 맞습니까?"로 위치를 확인한다 ─────────────
 const resultPane = $('.pane-result');
-// 내 기록 개수 · 지도 점. 다른 창에 열린 예상 대시보드에도 알린다 (같은 기기·같은 주소의 창끼리만, 바깥으로 보내지 않는다)
+// 내 기록 개수. 같은 기기의 다른 창에도 알린다 (같은 기기·같은 주소의 창끼리만, 바깥으로 보내지 않는다)
 const savedBus = typeof BroadcastChannel === 'function' ? new BroadcastChannel('dalbit-judge') : null;
 const savedHook = () => { loadMine().catch(() => {}); try { if (savedBus) savedBus.postMessage({ type: 'saved', at: Date.now() }); } catch { /* 무시 */ } };
 const multiOpts = { getEngine: () => startEngine(), mock: !!MOCK, onSaved: savedHook, onBusy: (b) => setJudging(b) };

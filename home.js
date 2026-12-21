@@ -1,6 +1,6 @@
-// 홈 (#home, #qr): 제목 · 자료 기준 ⓘ → 화면 고르기 카드 다섯 장(청소 지도 · AI 판정 · 리포트 · 예상 대시보드 · 관제 대시보드)
+// 홈 (#home, #qr): 제목 · 자료 기준 ⓘ → 화면 고르기 카드 세 장(AI 판정 · 리포트 · 관제 대시보드)
 //  → 짧은 요약(판정 사례 사진 한 장 + 추천 경로 예시 숫자 세 칸) → 맨 아래 ‘30초 둘러보기’ 글 단추.
-// 두 대시보드는 같은 탭에서 연다 (팝업·새 창 없음).
+// 관제 대시보드는 같은 탭에서 연다 (팝업·새 창 없음). 판정 사례·추천 경로 카드를 누르면 관제 대시보드로 간다.
 // 휴대폰(1023px 이하)의 사례는 104px 정사각 사진 + 오른쪽 글로 짧게, 데스크톱은 16:10.
 // 사진 칸 비율은 CSS 로 덮어쓰지 않고 여기서 photoFrame 에 넘긴다 (빗물받이 상자 좌표가 같은 잘라내기로 계산되게).
 // 판정 모델은 받지 않는다. 지도는 성동구에서 바로 시작하고(전국 지도 파일을 받지 않음), 손으로 움직이지 않는다.
@@ -59,7 +59,7 @@ function fillCase() {
   if (!p) { box.hidden = true; return; }
   const r = p.rep, g = GRADES[r.key];
   const link = $('#home-case-link');
-  link.href = `#map-place-${p.id}`;
+  link.href = `./ops.html?place=${encodeURIComponent(p.addr || '')}`; // 관제 대시보드에서 이 장소 창을 연다 (ops.js applyUrl)
   const fig = $('#home-case-ph');
   if (r.thumb) fig.replaceChildren(photoFrame(r.thumb, { ar: r.ar, box: r.box, key: r.key, ...caseFrame(), zoom: false, alt: '' }));
   else { const n = el('span', 'pf-none'); n.appendChild(el('span', '', '사진 없음')); fig.replaceChildren(n); } // 미리 보기 목록을 못 받으면 ‘null’ 주소를 요청하지 않는다
@@ -69,8 +69,8 @@ function fillCase() {
   cap.appendChild(el('span', 'cc-addr', placeName(r, true)));
   const l3 = el('span', 'cc-meta'); l3.id = 'home-case-meta'; l3.textContent = p.dong || '';
   cap.appendChild(l3);
-  cap.appendChild(el('span', 'cc-go', '지도에서 보기'));
-  link.setAttribute('aria-label', `판정 사례: ${placeName(r, true)}, 신고 당시 ${g.name} ${g.plain}. 지도에서 이 장소 보기`);
+  cap.appendChild(el('span', 'cc-go', '관제에서 보기'));
+  link.setAttribute('aria-label', `판정 사례: ${placeName(r, true)}, 신고 당시 ${g.name} ${g.plain}. 관제 대시보드에서 이 장소 보기`);
   const z = $('#home-case-zoom');
   z.hidden = !r.thumb;
   z.onclick = () => { if (r.thumb) openPhoto(r.thumb, { box: r.box, key: r.key, alt: `${placeName(r, true)} 신고 당시 사진`, opener: z }); };

@@ -1,5 +1,5 @@
 // 1분 둘러보기: 실제 앱 화면 위에서 하나씩 눌러 가며 보여 준다 (따로 된 슬라이드가 아니다).
-//  홈 → 청소 지도(장소 하나) → AI 판정(예시) → 리포트 → 홈 → 예상 대시보드(재생·지도·성동구) → 홈
+//  홈 → AI 판정(예시) → 리포트 → 홈
 //  → 관제 대시보드(목록·장소 창·가상 운행) → 홈. 약 1분
 //  · 화면마다: 파란 강조 상자가 볼 곳에서 서서히 나타나고(살짝 커지며 0.25초) 설명 말풍선(글만)이 그 옆에 생긴다.
 //  · 누를 때마다: 말풍선이 그 단추 옆에 “다음: [단추 글자] — 들어가면 볼 것”으로 새로 생기고, 포인터가 그 단추로 부드럽게 옮겨 가
@@ -8,9 +8,9 @@
 //    늘 지금 자리에서 출발한다(쪽이 바뀌어도 이어서). 누를 곳이 생기자마자 출발하고, 화면이 자리를 잡는 동안에는 움직이면서 대상을 따라간다.
 //    한 화면(프레임)에 화면 폭 5% 넘게 옮기지 않는다 → 순간 이동·튐이 없다. 스크롤·화면 전환이 끝나 자리가 멈춘 뒤에 재고 옮긴다.
 //  · 진행 조작(n/N·진행 막대·이전·일시정지·다음·✕)은 화면 아래 가운데(휴대폰은 아래 탭 막대 바로 위)에 고정된 막대 하나에 모은다.
-//  · 쪽을 넘나들 때(index ↔ dashboard ↔ ops)는 sessionStorage 에 지금 단계와 포인터 자리만 적고 같은 탭에서 옮긴다. 새 쪽의 tour-resume.js 가 이어 간다.
+//  · 쪽을 넘나들 때(index ↔ ops)는 sessionStorage 에 지금 단계와 포인터 자리만 적고 같은 탭에서 옮긴다. 새 쪽의 tour-resume.js 가 이어 간다.
 //  · 아무것도 저장하지 않는다: 저장소는 이 둘러보기의 sessionStorage 칸 하나뿐이고, 끝·✕·Esc 때 지운다. (가상 운행도 화면에만 돈다)
-//  · 앱 코드를 고치지 않는다: 주소(#map 등)와 화면의 실제 단추 누르기만 쓴다. 대상이 없으면 그 단계를 건너뛴다.
+//  · 앱 코드를 고치지 않는다: 주소(#judge 등)와 화면의 실제 단추 누르기만 쓴다. 대상이 없으면 그 단계를 건너뛴다.
 //  · 동작 줄이기 설정이면 움직임 없이 바로 바뀐다. Esc 닫기 · ← → 이전/다음.
 const KEY = 'dalbit.tour';
 const TTL = 10 * 60 * 1000; // 오래된 진행 기록으로 다시 시작하지 않는다
@@ -23,9 +23,9 @@ const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const txtOf = (el, sel) => ((sel ? el.querySelector(sel) : el)?.textContent || '').replace(/\s+/g, ' ').trim();
 
-/** 지금 쪽: index(홈 앱) · dash(예상 대시보드) · ops(관제 대시보드) */
-const page = () => (q('#view-home') ? 'index' : q('#dh-main') ? 'dash' : q('#o-main') ? 'ops' : '');
-const urlOf = (st) => (st.pg === 'dash' ? './dashboard.html' : st.pg === 'ops' ? './ops.html' : `./#${st.hash || 'home'}`);
+/** 지금 쪽: index(홈 앱) · ops(관제 대시보드) */
+const page = () => (q('#view-home') ? 'index' : q('#o-main') ? 'ops' : '');
+const urlOf = (st) => (st.pg === 'ops' ? './ops.html' : `./#${st.hash || 'home'}`);
 
 // ───────────── 요소 찾기 ─────────────
 function shown(el) {
@@ -50,14 +50,6 @@ function onTop(el) {
 }
 const phoneOps = () => shown(q('#o-mtabs'));
 const opsTab = (id) => { const b = q('#mt-' + id); return b && b.getAttribute('aria-selected') === 'true'; };
-const mapDetailOpen = () => !!pick('#mv-head .back-btn');
-const firstRow = () => pick('#mv-body .prow');
-/** 휴대폰 청소 지도: 목록 줄이 시트 아래에 가려 있으면 손잡이를 먼저 눌러 시트를 올린다 */
-function sheetHandleIfNeeded() {
-  const r = firstRow();
-  if (r && r.getBoundingClientRect().bottom <= innerHeight - bottomInset() + 1) return null;
-  return pick('#mv-grabbtn');
-}
 /** 화면 아래에 붙은 탭 막대 높이 (그 위에 설명을 놓는다) */
 function bottomInset() {
   const t = q('nav.tabs');
@@ -80,35 +72,15 @@ async function waitFor(sel, ms) {
 
 // ───────────── 단계 ─────────────
 const STEPS = [
-  { pg: 'index', hash: 'home', t: '.launch', cap: '홈: 다섯 화면으로 바로 가요',
-    tap: [{ el: 'a.lc[href="#map"]', name: '청소 지도', see: '막힌 빗물받이를 지도에서 봐요' }] },
-  { pg: 'index', hash: 'map', t: '#mv-map', cap: '막힌 곳이 등급별 점으로 보여요', // 휴대폰은 목록이 접힌 시트 안이라 ‘보이는 줄’을 기다리지 않는다
-    prep: async () => { const b = pick('#mv-head .back-btn'); if (b) { b.click(); await sleep(250); } },
-    tap: [{ el: sheetHandleIfNeeded, ms: 0, name: '목록 펼치기', see: '막힌 곳 목록을 올려요' },
-      { el: firstRow, ms: 4000, name: (e) => txtOf(e, '.pw b') || '첫 장소', see: '이 장소의 사진과 막힘 등급을 봐요' }] },
-  { pg: 'index', hash: 'map', t: '#mv-sheet', cap: '장소마다 신고 사진과 막힘 등급이 나와요',
-    prep: async () => {
-      if (mapDetailOpen()) return;
-      const r = await waitFor('#mv-body .prow', 6000); if (!r) return;
-      const h = sheetHandleIfNeeded(); if (h) { h.click(); await sleep(350); }
-      const f = firstRow(); if (f) { f.click(); await sleep(350); }
-    },
-    tap: [{ el: '.tabs a[data-tab="judge"]', name: 'AI 판정', see: '사진으로 막힘 정도를 판정해요' }] },
+  { pg: 'index', hash: 'home', t: '.launch', cap: '홈: 세 화면으로 바로 가요',
+    tap: [{ el: 'a.lc[href="#judge"]', name: 'AI 판정', see: '사진으로 막힘 정도를 판정해요' }] },
   { pg: 'index', hash: 'judge', t: '.j-ex', cap: '내 사진이나 예시 사진으로 해 볼 수 있어요', wait: '#ex3 button',
     tap: [{ el: '#ex3 button', name: (e) => `예시 사진 (${[...(e.querySelector('.ex-tc')?.childNodes || [])].map((n) => n.textContent.trim()).filter(Boolean).join(' ') || '첫째'})`, see: 'AI가 이 사진을 판정해요' }] },
   { pg: 'index', hash: 'judge', t: '#result-wrap', cap: 'AI가 빗물받이를 찾아 막힘 정도를 판정했어요',
     prep: async () => { if (shown(q('#result-wrap'))) return; const b = await waitFor('#ex3 button', 5000); if (b) { b.click(); await sleep(450); } },
     tap: [{ el: '.tabs a[data-tab="report"]', name: '리포트', see: '전체 판정 결과를 숫자로 봐요' }] },
   { pg: 'index', hash: 'report', t: '#rp-kpi', cap: '리포트: 전체 결과와 AI 시험 결과',
-    tap: [{ el: '.tabs a[data-tab="home"]', name: '홈', see: '대시보드 두 개로 가는 곳이에요' }] },
-  { pg: 'index', hash: 'home', tap: [{ el: 'a.lc[href="./dashboard.html"]', name: '예상 대시보드', see: '지난 판정을 지도에서 다시 재생해 봐요' }] },
-  { pg: 'dash', t: '.dh-left', cap: '시연 영상 속 빗물받이 사진을 하나씩 판별해요', wait: '#dh-pp',
-    tap: [{ el: () => { const b = pick('#dh-pp'); return b && b.getAttribute('aria-pressed') !== 'true' ? b : null; }, ms: 0, name: '재생', see: '판별 결과가 지도에 하나씩 쌓여요' },
-      { el: () => { const b = pick('.dh-speed button[data-speed="4"]'); return b && b.getAttribute('aria-pressed') !== 'true' ? b : null; }, ms: 0, name: '4×', see: '빠르게 재생' }] },
-  { pg: 'dash', t: '#dh-map', cap: '판별 결과가 지도에 쌓여요',
-    tap: [{ el: () => pick('.dh-gu') || pick('#dh-context-go'), name: (e) => (e.classList.contains('dh-gu') ? txtOf(e, 'b') || '성동구' : '동별로 보기'), see: '성동구를 동별로 자세히 봐요' }] },
-  { pg: 'dash', t: '#dh-map', cap: '성동구를 동별로 봐요. 진할수록 점검이 급해요',
-    tap: [{ el: '#hub-back', name: '달빗 홈', see: '관제 대시보드로 가 볼게요' }] },
+    tap: [{ el: '.tabs a[data-tab="home"]', name: '홈', see: '관제 대시보드로 가는 곳이에요' }] },
   { pg: 'index', hash: 'home', tap: [{ el: 'a.lc[href="./ops.html"]', name: '관제 대시보드', see: '점검할 곳과 차량 배정을 봐요' }] },
   { pg: 'ops', t: '#o-queue', cap: '관제: 점검할 곳 목록 (급한 곳부터)', wait: '#q-list .o-qmain',
     prep: async () => { if (phoneOps() && !opsTab('queue')) { q('#mt-queue').click(); await sleep(200); } },
@@ -236,7 +208,7 @@ function onKey(e) {
     f[(k + (e.shiftKey ? -1 : 1) + f.length) % f.length].focus();
   }
 }
-const onHide = () => { tok++; clearTimeout(navTimer); speed1(); }; // 예상 대시보드를 떠날 때는 1배속으로 되돌려 둔다 // 쪽을 떠나면(BFCache 포함) 기다리던 일을 모두 멈춘다
+const onHide = () => { tok++; clearTimeout(navTimer); }; // 쪽을 떠나면(BFCache 포함) 기다리던 일을 모두 멈춘다
 const onVis = () => { if (document.hidden && ui && !leaving && !paused && !STEPS[cur].end) setPaused(true); }; // 쪽을 옮기는 중에 숨겨지는 것은 멈춤이 아니다
 
 // ───────────── 강조 상자 · 말풍선 (사라졌다가 새 자리에서 나타난다) ─────────────
@@ -534,13 +506,10 @@ async function go(k) {
   runTaps(my, false);
 }
 
-/** 예상 대시보드 재생 속도를 1배속으로 되돌린다 (둘러보기가 4× 를 눌렀으면) */
-function speed1() { const b = page() === 'dash' && q('.dh-speed button[data-speed="1"]'); if (b && b.getAttribute('aria-pressed') !== 'true') b.click(); }
 /** 둘러보기 끝: 덮개를 걷고 기록을 지우고 초점을 돌려준다 */
 function end() {
   clear();
   if (!ui) return;
-  speed1();
   tok++; clearTimeout(navTimer); cancelAnimationFrame(rq); clearTimeout(tm);
   if (mot) { const r = mot.res; mot = null; r(false); }
   document.removeEventListener('keydown', onKey, true);

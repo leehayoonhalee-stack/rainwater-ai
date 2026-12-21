@@ -1,38 +1,62 @@
-// 관제 대시보드 · 가상 운행 (시연용 재생)
-// 성동구 과거 신고 장소를 신고 날짜 순으로 ‘새 신고’처럼 다시 보내고, 차량이 도로망 추천 경로를 따라 가상으로 달려 청소한다.
-//  - 실시간이 아니다. 시각은 ‘가상 시각’, 결과는 ‘가상 운행 결과’로 적는다. 실제 차량 위치·실제 처리 결과가 아니다.
+// 관제 대시보드 · 가상 운행 (가상의 하루 00:00 → 24:00)
+// 구청이 이미 굴리는 차량(노면 청소차 · 포트홀 AI 탐지 차량)이 성동구 도로를 달리며 빗물받이 사진을 찍으면
+// → AI 판정 → 점검 목록에 한 줄 → 몇 시간마다(또는 쌓이면) 청소 차량에 묶어서 배정 → 차량이 배정받은 곳을 한 번에 쭉 돌며 청소.
+//  - 모두 가상이다. 시각은 ‘가상 시각’, 결과는 ‘가상 운행 결과’로 적는다. 실제 차량 위치·실제 처리 결과가 아니다.
+//  - 사진은 data/seongdong.json 의 실제 신고 사진을 다시 쓰고, 등급·상자는 저장된 AI 판정 그대로다 (새로 판정하지 않는다).
+//  - 탐지 위치는 가상이다: 탐지 차량이 지나는 실제 도로(예시 동선) 위의 점이고, 주소 대신 ‘가상 위치 · ○○동 부근’으로만 적는다.
+//  - 탐지 차량 동선: data/route/11200_sweep.json 예시 코스(OSM 도로). 청소 차량 길: 같은 도로망의 최단 경로.
 //  - 실제 작업 기록(ops-state.js · localStorage · 백업)에는 아무것도 쓰지 않는다. 모든 상태는 이 모듈 메모리에만 있다.
 //  - 끝내기를 누르면 덧붙인 화면을 모두 걷고 원래 화면(지표·목록·지도)으로 돌아간다.
-//  - 시간: 1× = 실제 1초에 가상 1분. 차량 속도는 routes.js 의 SPEED_KMH(가정), 장소마다 작업 시간(건당 분, 화면 설정)만큼 머문다.
-import { el, GRADES, ORDER, chip, placeName, photoFrame } from './ui.js';
-import { routeStops } from './data.js';
-import { loadGraph, snap, dijkstra, pathPts, planRoute, SPEED_KMH, DEPOT } from './routes.js';
-import { project } from './map.js';
+//  - 시간: 1× = 실제 1초에 가상 6분 (하루 = 실제 4분). 차량 속도는 routes.js 의 SPEED_KMH(가정), 장소마다 작업 시간(건당 분, 화면 설정)만큼 머문다.
+import { el, GRADES, chip, photoFrame } from './ui.js';
+import { loadSd } from './data.js';
+import { loadGraph, loadSweep, snap, dijkstra, pathPts, SPEED_KMH, DEPOT } from './routes.js';
+import { project, unproject, loadDong, findFeature } from './map.js';
 import { splitByArea } from './ops-extra.js';
 import { CARS } from './ops-state.js';
 
-const VSEC = 60;            // 1× 일 때 실제 1초 = 가상 60초
+const DAY = 24 * 3600;      // 가상 하루 (초)
+const VSEC = 360;           // 1× 일 때 실제 1초 = 가상 6분 → 하루 = 실제 4분
 const SPEEDS = [1, 4, 16];
-const GAP = 150;            // 신고 사이 간격 (가상 초)
-const START_MIN = 9 * 60;   // 가상 시각 09:00 에 시작
+const BATCH_EVERY = 2 * 3600; // 2시간마다 배정
+const BATCH_N = 6;          // 또는 배정 대기가 6곳 쌓이면 바로
+const LAST_BATCH = 23 * 3600; // 23시 넘어 들어온 곳은 다음 날로 넘긴다
+const GAP_M = 5200;         // 탐지 사이 평균 간격 (m, 가정)
+const DEDUP_M = 60;         // 오늘 이미 찍은 곳에서 이만큼 안이면 다시 올리지 않는다
+const CLEAN = ['high', 'mid']; // 청소 배정: 상 · 중 (관제 추천 경로와 같은 기준)
 const TONES = ['c1', 'c2', 'c3'];
-const JUDGE_MS = 700;      // ‘판정 중…’ 보여 주는 시간 (실제 시간). 등급은 저장된 AI 판정 값을 그대로 쓴다
+const JUDGE_MS = 700;       // ‘판정 중…’ 보여 주는 시간 (실제 시간)
+const CARD_MS = 1300;       // 카드 하나를 이만큼은 보여 준다. 그 사이 들어온 탐지는 바로 목록으로
 const MPS = SPEED_KMH / 3.6;
 const ROOT = 'o-sim';
+const SEED = 20261219;
+// 탐지 차량 (가상): 구청이 굴리는 차량에 카메라가 달렸다고 가정
+const DETS = [
+  { id: 's1', name: '노면 청소차 1', tag: '노면1', short: '노면 청소차 1', kind: 'sweep' },
+  { id: 's2', name: '노면 청소차 2', tag: '노면2', short: '노면 청소차 2', kind: 'sweep' },
+  { id: 'ai', name: '포트홀 AI 탐지 차량', tag: 'AI', short: '포트홀 AI', kind: 'pot' },
+];
+// 근무: [차량, 코스, 출발 시각(시), 거꾸로]. 같은 차량은 겹치지 않는다 (코스 길이 ÷ 15km/h)
+const SHIFTS = [
+  [0, 'A', 0, false], [1, 'C', 0.5, false], [2, 'B', 6, false], [0, 'C', 9, true],
+  [2, 'A', 10, true], [1, 'B', 13, true], [2, 'C', 16.5, false], [1, 'A', 18, false], [0, 'B', 21.5, true],
+];
 const SVGNS = 'http://www.w3.org/2000/svg';
 const svg = (tag, attrs = {}) => { const e = document.createElementNS(SVGNS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
 const btn = (cls, text, attrs = {}) => { const b = el('button', cls, text); b.type = 'button'; for (const k in attrs) b.setAttribute(k, attrs[k]); return b; };
-const short = (p) => placeName(p.rep || p, true);
 const two = (n) => String(n).padStart(2, '0');
-const clock = (t) => { const m = Math.floor(START_MIN + t / 60); return `${two(Math.floor(m / 60) % 24)}:${two(m % 60)}`; };
-const dur = (t) => { const m = Math.round(t / 60); return `${Math.floor(m / 60)}:${two(m % 60)}`; };
-const md = (s) => (/^\d{8}$/.test(s || '') ? `${+s.slice(4, 6)}.${+s.slice(6, 8)}` : '');
+const clock = (t) => { const m = Math.min(1440, Math.floor(t / 60)); return `${two(Math.floor(m / 60))}:${two(m % 60)}`; };
 const metres = (a, b) => {
   const k = Math.PI / 180, x = (b[0] - a[0]) * k * Math.cos((a[1] + b[1]) / 2 * k), y = (b[1] - a[1]) * k;
   return Math.hypot(x, y) * 6371000;
 };
+const rngOf = (s) => () => { s |= 0; s = (s + 0x6D2B79F5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
 const TRUCK_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 6.5h11v9H2zM13 9.5h4.2l3.3 3.3v2.7H13z"/><circle cx="6.5" cy="17" r="1.9"/><circle cx="16.5" cy="17" r="1.9"/></svg>';
+const CAM_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7.5h3.2L8.8 5h6.4l1.6 2.5H20a1 1 0 0 1 1 1V18a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8.5a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.4"/></svg>';
+
+/** 등급별 배정 안 하는 까닭 (상·중이 아닌 곳) */
+const SKIP_TXT = { low: '배정 없음', capped: '현장 확인', unknown: '다시 찍기' };
 
 /**
  * ctx = { rmap, places(): 장소 목록, start(): 출발점 {lat,lng,name}, workMin(): 건당 작업 분, refresh(): 실제 지도 다시 그리기, head: 지도 칸 머리 }
@@ -54,7 +78,8 @@ export function initSim(ctx) {
   const go = btn('o-btn o-btn-s sim-go', '');
   const seg = el('div', 'o-seg sim-spd'); seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', '가상 운행 속도');
   for (const v of SPEEDS) {
-    const b = btn('', `${v}×`, { 'aria-pressed': String(v === S.speed), 'data-v': String(v), title: `실제 1초에 가상 ${v}분`, 'aria-label': `속도 ${v}배 (실제 1초에 가상 ${v}분)` });
+    const vm = (VSEC / 60) * v, txt = vm >= 60 ? `${Math.floor(vm / 60)}시간${vm % 60 ? ` ${vm % 60}분` : ''}` : `${vm}분`;
+    const b = btn('', `${v}×`, { 'aria-pressed': String(v === S.speed), 'data-v': String(v), title: `실제 1초에 가상 ${txt}`, 'aria-label': `속도 ${v}배 (실제 1초에 가상 ${txt})` });
     b.addEventListener('click', () => setSpeed(v));
     seg.appendChild(b);
   }
@@ -71,7 +96,7 @@ export function initSim(ctx) {
     go.setAttribute('aria-pressed', String(S.on));
     if (S.busy) { go.append(el('i', 'sim-gi'), '준비 중…'); go.setAttribute('aria-label', '가상 운행 준비 중'); }
     else if (S.on) { go.append(el('i', 'sim-gi stop'), '끝내기'); go.setAttribute('aria-label', '가상 운행 끝내기 (원래 화면으로)'); go.title = '가상 운행을 끝내고 원래 화면으로 돌아갑니다'; }
-    else { go.append(el('i', 'sim-gi play'), '가상 운행'); go.setAttribute('aria-label', '가상 운행 시작 (과거 신고 재생 · 실제 기록에 쓰지 않음)'); go.title = '과거 신고를 날짜 순으로 다시 보내고 차량을 가상으로 달리게 합니다 · 실제 작업 기록에는 쓰지 않습니다'; }
+    else { go.append(el('i', 'sim-gi play'), '가상 운행'); go.setAttribute('aria-label', '가상 운행 시작 (가상의 하루 · 실제 기록에 쓰지 않음)'); go.title = '가상의 하루(00:00→24:00): 탐지 차량이 찍은 사진 → AI 판정 → 목록 → 묶어서 배정 → 청소 · 실제 작업 기록에는 쓰지 않습니다'; }
     go.classList.toggle('on', S.on);
     seg.hidden = !S.on;
   }
@@ -81,39 +106,42 @@ export function initSim(ctx) {
     if (S.run) paintChip();
   }
 
-  // ── 준비: 차량 묶음(권역) · 차량별 추천 경로 · 신고 도착 순서 ──
-  async function prepare(places) {
-    const G = await loadGraph();
+  // ── 준비: 도로망 · 탐지 차량 코스 · 사진 묶음 · 동 경계 ──
+  async function prepare() {
+    const [G, sw, sd, dl] = await Promise.all([loadGraph(), loadSweep(), loadSd(), loadDong('11200').catch(() => null)]);
     const st = (ctx.start && ctx.start()) || DEPOT;
-    const groups = splitByArea(places, CARS.length);
-    const P = new Map();
-    for (const p of places) {
-      const sn = snap(G, p.lat, p.lng);
-      P.set(p.id, { p, v: sn.v, status: 'wait', car: '', row: null, mk: null });
+    const rnd = rngOf(SEED);
+    // 사진: 실제 신고 당시 사진 + 저장된 판정 (섞어서 차례로, 다 쓰면 다시 섞는다)
+    const pool = sd.recs.filter((r) => r.src === 'sd' && r.k === '신고당시' && r.thumb && GRADES[r.key]);
+    if (!pool.length) throw new Error('신고 사진이 없습니다');
+    // 코스: 투영 점 → 경위도 · 누적 거리
+    const course = new Map();
+    for (const c of sw.courses) {
+      const ll = c.pts.map(([x, y]) => { const q = unproject(x, y); return [q.lng, q.lat]; });
+      const cum = [0];
+      for (let i = 1; i < ll.length; i++) cum.push(cum[i - 1] + metres(ll[i - 1], ll[i]));
+      course.set(c.id, { id: c.id, name: c.name, xy: c.pts, ll, cum, len: cum[cum.length - 1] });
+    }
+    const shifts = [];
+    for (const [vi, cid, h, rev] of SHIFTS) {
+      const c0 = course.get(cid); if (!c0) continue;
+      const c = rev ? { ...c0, xy: c0.xy.slice().reverse(), ll: c0.ll.slice().reverse(), cum: c0.cum.map((d) => c0.len - d).reverse() } : c0;
+      // 찍을 자리: 출발 뒤 0.4~0.9km 에 첫 장, 그다음은 평균 GAP_M 간격 (고정 씨앗 → 매번 같은 하루)
+      const caps = [];
+      for (let d = 400 + rnd() * 500; d < c.len - 150; d += GAP_M * (0.35 + rnd() * 1.3)) caps.push(d);
+      shifts.push({ vi, c, at: h * 3600, end: h * 3600 + c.len / MPS, caps, ci: 0, rev });
     }
     const dep = snap(G, st.lat, st.lng);
-    const trucks = [];
-    for (let i = 0; i < CARS.length; i++) {
-      const g = groups[i] || [];
-      const Rt = g.length ? await planRoute(routeStops(g, ORDER), st, { merge: false }) : { order: [], skipped: [] };
-      const seq = Rt.order.map((o) => P.get(o.stop.items[0].rec.id)).filter(Boolean);
-      for (const sp of seq) sp.car = CARS[i];
-      trucks.push({ car: CARS[i], n: i + 1, tone: TONES[i % TONES.length], seq, v: dep.v, ll: [st.lng, st.lat], xy: project(st.lng, st.lat), state: 'idle', leg: null, target: null, workLeft: 0, m: 0, done: 0, trail: '', el: null, gTrail: null, gLeg: null });
-    }
-    // 경로에 못 넣은 곳(차도에서 300m 넘게 먼 곳 등): 신고로는 들어오지만 차량이 가지 않는다
-    for (const sp of P.values()) if (!sp.car) sp.skip = true;
-    const arr = places.slice().sort((a, b) => String(a.first || a.date || a.last || '').localeCompare(String(b.first || b.date || b.last || '')) || String(a.addr).localeCompare(String(b.addr)))
-      .map((p, i) => ({ sp: P.get(p.id), at: i * GAP }));
-    return { G, P, trucks, arr, st, dj: new Map() };
+    const trucks = CARS.map((car, i) => ({ car, n: i + 1, tone: TONES[i % TONES.length], queue: [], v: dep.v, ll: [st.lng, st.lat], xy: project(st.lng, st.lat), state: 'idle', leg: null, target: null, workLeft: 0, m: 0, done: 0, trail: '', el: null, gTrail: null, gLeg: null, gPlan: null }));
+    const dets = DETS.map((d) => ({ ...d, sh: null, k: 0, str: '', el: null, gTrail: null, xy: null }));
+    return { G, pool, pi: 0, order: [], rnd, shifts, trucks, dets, st, dong: dl, dj: new Map(), items: [] };
   }
 
   async function start() {
     if (S.on || S.busy) return;
-    const places = (ctx.places() || []).filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lng));
-    if (!places.length) return;
     S.busy = true; paintGo();
     let run;
-    try { run = await prepare(places); }
+    try { run = await prepare(); }
     catch (e) { S.busy = false; paintGo(); flash(`가상 운행을 준비하지 못했습니다 (${String((e && e.message) || e).slice(0, 60)})`, 'dz'); return; }
     S.busy = false;
     begin(run);
@@ -122,7 +150,7 @@ export function initSim(ctx) {
   // ── 화면: 지표 · 목록 · 지도 덧그림 ──
   let ui = null;
   function begin(run) {
-    S.run = Object.assign(run, { t: 0, ai: 0, end: null, nNew: 0, nDone: 0, vbKey: '' });
+    S.run = Object.assign(run, { t: 0, end: null, nDet: 0, nNeed: 0, nDone: 0, nBatch: 0, nextBatch: BATCH_EVERY, vbKey: '' });
     S.on = true;
     document.documentElement.classList.add(ROOT);
     ctx.refresh(); // 실제 점·표식은 가상 운행 동안 지도에서 뺀다 (ops.js mapPoints)
@@ -133,7 +161,7 @@ export function initSim(ctx) {
     paintGo();
     S.last = performance.now();
     S.raf = requestAnimationFrame(frame);
-    flash('가상 운행 시작');
+    flash('가상의 하루 시작 · 00:00');
     go.focus({ preventScroll: true });
   }
 
@@ -141,13 +169,15 @@ export function initSim(ctx) {
     const run = S.run;
     // 지도 위 판
     const layer = el('div', 'sim-layer'); layer.setAttribute('aria-hidden', 'true');
-    const pins = el('div', 'sim-pins'), cars = el('div', 'sim-cars');
-    layer.append(pins, cars);
+    const pins = el('div', 'sim-pins'), dvs = el('div', 'sim-dvs'), cars = el('div', 'sim-cars');
+    layer.append(pins, dvs, cars);
     const tl = el('div', 'sim-tl');
     const chipEl = el('div', 'sim-chip'); chipEl.setAttribute('role', 'status');
     const leg = el('ul', 'sim-leg'); leg.setAttribute('aria-label', '가상 운행 범례');
     const li = (cls, node, text) => { const x = el('li', cls); if (node) x.appendChild(node); x.append(text); leg.appendChild(x); };
-    li('', el('i', 'sim-lnew'), '새 신고');
+    const cam = el('i', 'sim-ldv'); cam.innerHTML = CAM_SVG;
+    li('', cam, '탐지 차량');
+    li('', el('i', 'sim-lnew'), '새 탐지');
     li('', el('i', 'sim-ldone', '✓'), '청소 완료');
     for (const tr of run.trucks) li('sim-lcar', el('i', `sim-lcar-i ${tr.tone}`, String(tr.n)), tr.car);
     tl.append(chipEl, leg);
@@ -156,10 +186,19 @@ export function initSim(ctx) {
     // 지도 선(투영 좌표 · 확대해도 굵기 그대로)
     const g = svg('g', { class: 'sim-g' });
     rmap.gExtra.appendChild(g);
+    for (const d of run.dets) {
+      d.gTrail = svg('path', { class: `dtrail k-${d.kind}`, d: '' });
+      g.appendChild(d.gTrail);
+      d.el = el('span', `sim-dv k-${d.kind}`); d.el.hidden = true;
+      const b = el('b', 'sim-dvi'); b.innerHTML = CAM_SVG; b.appendChild(el('span', '', d.tag));
+      d.el.appendChild(b);
+      dvs.appendChild(d.el);
+    }
     for (const tr of run.trucks) {
       tr.gTrail = svg('path', { class: `trail ${tr.tone}`, d: '' });
+      tr.gPlan = svg('path', { class: `plan ${tr.tone}`, d: '' });
       tr.gLeg = svg('path', { class: `leg ${tr.tone}`, d: '' });
-      g.append(tr.gTrail, tr.gLeg);
+      g.append(tr.gTrail, tr.gPlan, tr.gLeg);
       tr.el = el('span', `sim-tr ${tr.tone}`);
       const b = el('b', 'sim-tri'); b.innerHTML = TRUCK_SVG; b.appendChild(el('span', '', String(tr.n)));
       tr.el.appendChild(b);
@@ -169,12 +208,12 @@ export function initSim(ctx) {
     const work = document.getElementById('o-work'), kpisReal = document.getElementById('o-kpis');
     const kp = el('section', 'o-kpis sim-kpis'); kp.setAttribute('aria-label', '가상 운행 지표 (실제 기록 아님)');
     const kpi = (cls, k, kx) => { const d = el('div', `o-kpi sim-k ${cls}`); const v = el('b', 'v'); const s = el('span', 's'); const ke = el('span', 'k', k); if (kx) ke.appendChild(el('span', 'sim-kx', ` ${kx}`)); d.append(ke, v); return { d, v, s }; };
-    const kIn = kpi('sim-k-in', '들어온 신고', '(재생)'), kDone = kpi('sim-k-done', '청소 완료', '(가상)'), kCar = kpi('sim-k-car', '운행 차량', '(가상)'), kClk = kpi('sim-k-clk', '가상 시각');
+    const kIn = kpi('sim-k-in', '탐지', '(가상)'), kDone = kpi('sim-k-done', '청소 완료', '(가상)'), kCar = kpi('sim-k-car', '청소 차량', '(가상)'), kClk = kpi('sim-k-clk', '가상 시각');
     const bar = el('span', 'o-kbar'); bar.setAttribute('aria-hidden', 'true'); const fill = el('i', 'dn'); bar.appendChild(fill);
     kDone.d.appendChild(bar);
+    const dbar = el('span', 'o-kbar sim-day'); dbar.setAttribute('aria-hidden', 'true'); const dfill = el('i'); dbar.appendChild(dfill);
+    kClk.d.appendChild(dbar);
     for (const k of [kIn, kDone, kCar, kClk]) { k.d.appendChild(k.s); kp.appendChild(k.d); }
-    kIn.s.textContent = '과거 신고 재생';
-    kClk.s.textContent = '시작 09:00';
     work.appendChild(kp);
     const syncK = () => {
       const wr = work.getBoundingClientRect(), r = kpisReal.getBoundingClientRect();
@@ -182,19 +221,20 @@ export function initSim(ctx) {
     };
     const ro = new ResizeObserver(syncK); ro.observe(kpisReal); ro.observe(work);
     syncK();
-    // 목록: 들어온 신고가 위로 쌓인다
+    // 목록: 탐지된 곳이 위로 쌓인다
     const qReal = document.getElementById('q-list');
     const note = el('p', 'sim-lnote');
-    note.append(el('b', 'sim-mode', '가상 운행'));
-    // 방금 들어온 신고: 사진 카드 → ‘판정 중…’ → 저장된 AI 판정 등급
-    const now = el('section', 'sim-now'); now.setAttribute('aria-label', '방금 들어온 신고');
+    note.append(el('b', 'sim-mode', '가상 운행'), el('span', 'sim-lsub', '사진·판정: 실제 신고 사진과 저장된 AI 판정 재사용 · 위치: 가상'));
+    // 방금 찍은 사진: 사진 카드 → ‘판정 중…’ → 저장된 AI 판정 등급
+    const now = el('section', 'sim-now'); now.setAttribute('aria-label', '방금 탐지한 곳');
     now.hidden = true;
     const nowLive = el('p', 'visually-hidden'); nowLive.setAttribute('aria-live', 'polite');
-    const rh = el('p', 'sim-rh'); rh.append(el('b', '', '판정 기록'));
-    const list = el('ol', 'o-qlist sim-list'); list.setAttribute('aria-label', '판정 기록 (가상 운행 · 실제 기록 아님)');
-    list.appendChild(el('li', 'o-empty sim-wait', '첫 신고를 기다리는 중…'));
+    const rh = el('p', 'sim-rh'); const rhN = el('span', 'sim-rhn');
+    rh.append(el('b', '', '점검 목록'), rhN);
+    const list = el('ol', 'o-qlist sim-list'); list.setAttribute('aria-label', '점검 목록 (가상 운행 · 실제 기록 아님)');
+    list.appendChild(el('li', 'o-empty sim-wait', '탐지 차량이 첫 사진을 찍기를 기다리는 중…'));
     qReal.after(note, now, nowLive, rh, list);
-    ui = { layer, pins, cars, chipEl, feed, g, kp, kIn, kDone, kCar, kClk, fill, ro, note, now, nowLive, rh, list, tl };
+    ui = { layer, pins, dvs, cars, chipEl, feed, g, kp, kIn, kDone, kCar, kClk, fill, dfill, ro, note, now, nowLive, rh, rhN, list, tl, cardUntil: 0 };
     paintChip(); paintKpis();
   }
 
@@ -230,20 +270,140 @@ export function initSim(ctx) {
     const run = S.run;
     let left = dtv;
     while (left > 1e-9 && !run.end) {
-      const h = Math.min(5, left); left -= h; run.t += h;
-      while (run.ai < run.arr.length && run.arr[run.ai].at <= run.t) appear(run.arr[run.ai++].sp);
+      const h = Math.min(10, left, DAY - run.t); left -= h; run.t += h;
+      for (const sh of run.shifts) scanShift(sh);
+      if (run.t <= LAST_BATCH && (run.t >= run.nextBatch || waiting().length >= BATCH_N)) dispatch();
       for (const tr of run.trucks) moveTruck(tr, h);
-      if (run.ai >= run.arr.length && [...run.P.values()].every((sp) => sp.skip || sp.status === 'done')) finishAll();
+      if (run.t >= DAY - 1e-6) finishAll();
     }
     paintKpis();
   }
+  const waiting = () => S.run.items.filter((it) => it.status === 'wait');
+
+  // 탐지 차량: 근무 시간에 코스를 따라 달리며 정해 둔 자리에서 사진을 찍는다
+  const posAt = (c, d) => {
+    let lo = 0, hi = c.cum.length - 1;
+    while (lo < hi - 1) { const m = (lo + hi) >> 1; if (c.cum[m] <= d) lo = m; else hi = m; }
+    const s = c.cum[hi] - c.cum[lo], f = s > 0 ? Math.max(0, Math.min(1, (d - c.cum[lo]) / s)) : 0;
+    const a = c.ll[lo], b = c.ll[hi] || a, A = c.xy[lo], B = c.xy[hi] || A;
+    return { k: lo, ll: [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f], xy: [A[0] + (B[0] - A[0]) * f, A[1] + (B[1] - A[1]) * f] };
+  };
+  function scanShift(sh) {
+    const run = S.run, t = run.t;
+    if (t < sh.at || sh.done) return;
+    const d = Math.min(sh.c.len, (t - sh.at) * MPS);
+    const dv = run.dets[sh.vi];
+    if (dv.sh !== sh) { dv.sh = sh; dv.k = 0; dv.str = ''; feed(`${dv.name} 출발 · ${sh.c.name}${sh.rev ? ' (거꾸로)' : ''}`, 'det'); }
+    while (sh.ci < sh.caps.length && sh.caps[sh.ci] <= d) capture(dv, sh, sh.caps[sh.ci++]);
+    if (d >= sh.c.len) { sh.done = true; dv.sh = null; dv.done = sh; }
+  }
+  function nextPhoto(run) {
+    if (!run.order.length || run.pi >= run.order.length) {
+      const o = run.pool.map((_, i) => i);
+      for (let i = o.length - 1; i > 0; i--) { const j = Math.floor(run.rnd() * (i + 1)); [o[i], o[j]] = [o[j], o[i]]; }
+      if (run.order.length && o[0] === run.order[run.order.length - 1] && o.length > 1) [o[0], o[1]] = [o[1], o[0]];
+      run.order = o; run.pi = 0;
+    }
+    return run.pool[run.order[run.pi++]];
+  }
+  function capture(dv, sh, dist) {
+    const run = S.run;
+    const p = posAt(sh.c, dist);
+    if (run.items.some((it) => metres(it.ll, p.ll) < DEDUP_M)) return; // 오늘 이미 찍은 곳
+    const f = run.dong ? findFeature(run.dong, p.xy[0], p.xy[1], 0.03) : null;
+    if (run.dong && !f) return; // 성동구 밖 (경계 도로)
+    const r = nextPhoto(run);
+    const sn = snap(run.G, p.ll[1], p.ll[0]);
+    const it = {
+      id: `v${run.items.length + 1}`, n: run.items.length + 1, ll: p.ll, xy: p.xy, lat: p.ll[1], lng: p.ll[0], v: sn.v,
+      dong: f ? f.name : '성동구', r, key: r.key, by: dv, at: run.t, status: 'judge', car: '', ord: 0, batch: 0,
+    };
+    it.addr = it.id; // splitByArea 정렬용
+    run.items.push(it); run.nDet++;
+    addPin(it);
+    if (dv.el) { dv.el.classList.remove('snap'); void dv.el.offsetWidth; if (!reduced.matches) dv.el.classList.add('snap'); }
+    showNow(it);
+  }
+  /** 판정 끝: 저장된 등급을 보이고 상·중이면 배정 대기로 */
+  function judged(it) {
+    if (it.status !== 'judge') return;
+    if (CLEAN.includes(it.key)) { it.status = 'wait'; S.run.nNeed++; } else it.status = 'skip';
+    paintItem(it);
+  }
+
+  // 배정: 기다리는 곳을 권역으로 셋으로 나눠 차량마다 붙이고, 차량별로 이어서 돌 순서를 정한다 (상 먼저 → 가까운 곳부터 + 2-opt)
+  const djOf = (v) => { const run = S.run; let d = run.dj.get(v); if (!d) { d = dijkstra(run.G, v); run.dj.set(v, d); } return d; };
+  const tailOf = (tr) => (tr.queue.length ? tr.queue[tr.queue.length - 1] : tr.target);
+  function dispatch() {
+    const run = S.run;
+    run.nextBatch = (Math.floor(run.t / BATCH_EVERY) + 1) * BATCH_EVERY;
+    const items = waiting();
+    if (!items.length) return;
+    run.nBatch++;
+    const groups = splitByArea(items, run.trucks.length);
+    // 묶음 ↔ 차량: 묶음 중심과 차량의 마지막 자리 거리 + 남은 일 합이 가장 작은 짝
+    const tailLL = (tr) => { const t = tailOf(tr); return t ? t.ll : tr.ll; };
+    const cen = groups.map((g) => (g.length ? [g.reduce((s, q) => s + q.lng, 0) / g.length, g.reduce((s, q) => s + q.lat, 0) / g.length] : null));
+    const perms = (a) => (a.length <= 1 ? [a] : a.flatMap((x, i) => perms([...a.slice(0, i), ...a.slice(i + 1)]).map((p) => [x, ...p])));
+    let best = null, bc = Infinity;
+    for (const pm of perms(run.trucks.map((_, i) => i))) {
+      let c = 0;
+      pm.forEach((ti, gi) => { if (cen[gi]) { const tr = run.trucks[ti]; c += metres(cen[gi], tailLL(tr)) + 600 * (tr.queue.length + (tr.target ? 1 : 0)); } });
+      if (c < bc) { bc = c; best = pm; }
+    }
+    const parts = [];
+    groups.forEach((g, gi) => {
+      if (!g.length) return;
+      const tr = run.trucks[best[gi]];
+      const from = tailOf(tr), seq = orderSeq(from ? from.v : tr.v, g);
+      const base = tr.queue.length + (tr.target ? 1 : 0);
+      seq.forEach((it, i) => { it.status = 'asg'; it.car = tr.car; it.tone = tr.tone; it.ord = i + 1; it.batch = run.nBatch; it.qpos = base + i + 1; tr.queue.push(it); paintItem(it); });
+      paintPlan(tr);
+      parts.push(`${tr.car} ${seq.length}곳`);
+    });
+    feed(`배정 ${run.nBatch}차 · ${clock(run.t)} · ${parts.join(' · ')}`, 'asg');
+  }
+  function orderSeq(fromV, its) {
+    const nodes = [fromV, ...its.map((it) => it.v)];
+    const D = nodes.map((v) => { const dj = djOf(v); return nodes.map((w) => dj.dist[w]); });
+    const pick = (start, ids) => {
+      const left = new Set(ids), seq = []; let cur = start;
+      while (left.size) { let b = -1, bd = Infinity; for (const j of left) if (D[cur][j] < bd || b < 0) { bd = D[cur][j]; b = j; } seq.push(b); left.delete(b); cur = b; }
+      const at = (i, s0) => (i < 0 ? s0 : seq[i]);
+      for (let pass = 0, imp = true; imp && pass < 30; pass++) {
+        imp = false;
+        for (let i = 0; i < seq.length - 1; i++) for (let k = i + 1; k < seq.length; k++) {
+          const a = at(i - 1, start), b = seq[i], c = seq[k], d = k + 1 < seq.length ? seq[k + 1] : -1;
+          if (D[a][c] + (d >= 0 ? D[b][d] : 0) + 1e-6 < D[a][b] + (d >= 0 ? D[c][d] : 0)) { for (let x = i, y = k; x < y; x++, y--) [seq[x], seq[y]] = [seq[y], seq[x]]; imp = true; }
+        }
+      }
+      return seq;
+    };
+    const ids = (k) => its.map((_, i) => i + 1).filter((i) => its[i - 1].key === k);
+    const hi = pick(0, ids('high'));
+    const md = pick(hi.length ? hi[hi.length - 1] : 0, ids('mid'));
+    return [...hi, ...md].map((i) => its[i - 1]);
+  }
+  /** 차량이 앞으로 돌 길 (지금 가는 곳 다음부터 배정받은 곳 끝까지) */
+  function paintPlan(tr) {
+    const run = S.run, G = run.G;
+    let from = tr.target || null, fv = from ? from.v : tr.v;
+    const xy = [];
+    for (const it of tr.queue) {
+      const dj = djOf(fv);
+      if (Number.isFinite(dj.dist[it.v])) for (const q of pathPts(G, dj, fv, it.v)) xy.push(project(q[0], q[1]));
+      xy.push(it.xy);
+      fv = it.v;
+    }
+    tr.gPlan.setAttribute('d', xy.length ? pathD(xy) : '');
+  }
+
   function moveTruck(tr, h) {
     let dt = h;
     for (let guard = 0; dt > 1e-9 && guard < 50; guard++) {
       if (tr.state === 'idle') {
-        const nx = tr.seq.find((sp) => sp.status === 'new');
-        if (!nx) break; // 들어온 신고가 없으면 그 자리에서 기다린다
-        startLeg(tr, nx);
+        if (!tr.queue.length) break; // 배정받은 곳이 없으면 그 자리에서 기다린다
+        startLeg(tr, tr.queue.shift());
       } else if (tr.state === 'drive') {
         const need = (tr.leg.len - tr.leg.d) / MPS;
         if (dt < need) { tr.leg.d += dt * MPS; dt = 0; } else { dt -= need; tr.leg.d = tr.leg.len; arrive(tr); }
@@ -252,55 +412,50 @@ export function initSim(ctx) {
       } else break;
     }
   }
-  function startLeg(tr, sp) {
+  function startLeg(tr, it) {
     const run = S.run, G = run.G;
-    let dj = run.dj.get(tr.v);
-    if (!dj) { dj = dijkstra(G, tr.v); run.dj.set(tr.v, dj); }
+    const dj = djOf(tr.v);
     const ll = [tr.ll];
-    if (Number.isFinite(dj.dist[sp.v])) for (const q of pathPts(G, dj, tr.v, sp.v)) ll.push(q);
-    ll.push([sp.p.lng, sp.p.lat]);
+    if (Number.isFinite(dj.dist[it.v])) for (const q of pathPts(G, dj, tr.v, it.v)) ll.push(q);
+    ll.push(it.ll);
     const xy = [], cum = [];
     for (let i = 0; i < ll.length; i++) { xy.push(project(ll[i][0], ll[i][1])); cum.push(i ? cum[i - 1] + metres(ll[i - 1], ll[i]) : 0); }
     tr.leg = { xy, cum, len: cum[cum.length - 1], d: 0, k: 0 };
-    tr.state = 'drive'; tr.target = sp;
-    sp.status = 'go';
+    tr.state = 'drive'; tr.target = it;
+    it.status = 'go';
     tr.gLeg.setAttribute('d', pathD(xy));
-    paintPlace(sp);
+    paintPlan(tr);
+    paintItem(it);
   }
   function arrive(tr) {
-    const sp = tr.target;
+    const it = tr.target;
     tr.m += tr.leg.len;
     tr.trail += pathD(tr.leg.xy);
     tr.gTrail.setAttribute('d', tr.trail);
     tr.gLeg.setAttribute('d', '');
-    tr.xy = tr.leg.xy[tr.leg.xy.length - 1]; tr.ll = [sp.p.lng, sp.p.lat]; tr.v = sp.v;
+    tr.xy = it.xy; tr.ll = it.ll; tr.v = it.v;
     tr.leg = null;
     tr.state = 'work'; tr.workLeft = Math.max(0, (+ctx.workMin() || 0) * 60);
-    sp.status = 'work';
-    paintPlace(sp);
+    it.status = 'work';
+    paintItem(it);
   }
   function finish(tr) {
-    const sp = tr.target, run = S.run;
+    const it = tr.target, run = S.run;
     tr.state = 'idle'; tr.target = null; tr.done++;
-    sp.status = 'done'; run.nDone++;
-    paintPlace(sp);
-    feed(`${tr.car} · ${short(sp.p)} 청소 완료`, 'done');
-  }
-  function appear(sp) {
-    const run = S.run;
-    sp.status = 'new'; run.nNew++;
-    sp.at = run.t;
-    addPin(sp);
-    showNow(sp, run);
-    feed(`새 신고 · ${short(sp.p)} · ${GRADES[gk(sp)].name}`, 'new');
+    it.status = 'done'; it.doneAt = run.t; run.nDone++;
+    paintItem(it);
+    if (!tr.queue.length) paintPlan(tr);
+    feed(`${tr.car} · ${it.dong} 부근 청소 완료 (${it.ord}/${run.items.filter((x) => x.batch === it.batch && x.car === tr.car).length})`, 'done');
   }
   function finishAll() {
     const run = S.run;
-    run.end = run.t;
-    const km = run.trucks.reduce((t, tr) => t + tr.m, 0) / 1000;
-    run.sum = `가상 운행 끝 · 청소 완료 ${run.nDone}곳 · 이동 ${km.toFixed(1)}km · 걸린 시간 ${dur(run.t)} (가상)`;
-    const sk = [...run.P.values()].filter((sp) => sp.skip).length;
-    if (sk) run.sum += ` · 차도에서 먼 ${sk}곳 제외`;
+    run.t = DAY; run.end = DAY;
+    for (const it of run.items) if (it.status === 'judge') judged(it);
+    const km = run.trucks.reduce((t, tr) => t + tr.m + (tr.leg ? tr.leg.d : 0), 0) / 1000;
+    const left = run.items.filter((it) => ['wait', 'asg', 'go', 'work'].includes(it.status)).length;
+    run.sum = `가상의 하루 끝 · 탐지 ${run.nDet}곳 · 청소 완료 ${run.nDone}곳 · 이동 ${km.toFixed(1)}km${left ? ` · 다음 날로 ${left}곳` : ''} · 가상`;
+    for (const d of run.dets) if (d.el) d.el.hidden = true;
+    feed(run.sum, 'end');
     paintChip();
   }
 
@@ -320,14 +475,25 @@ export function initSim(ctx) {
     const run = S.run, [W, H] = rmap.size;
     const far = rmap.level < 2;
     ui.layer.classList.toggle('far', far);
-    const key = rmap.vb.join(',') + '|' + W + 'x' + H + '|' + run.nNew;
+    const key = rmap.vb.join(',') + '|' + W + 'x' + H + '|' + run.nDet;
     const place = (n, x, y) => {
       const [px, py] = rmap.toPx(x, y);
       const out = px < -30 || py < -30 || px > W + 30 || py > H + 30;
       n.hidden = out;
       if (!out) n.style.transform = `translate(${px.toFixed(1)}px, ${py.toFixed(1)}px)`;
     };
-    if (key !== run.vbKey) { run.vbKey = key; for (const sp of run.P.values()) if (sp.mk) place(sp.mk, sp.p.x ?? project(sp.p.lng, sp.p.lat)[0], sp.p.y ?? project(sp.p.lng, sp.p.lat)[1]); }
+    if (key !== run.vbKey) { run.vbKey = key; for (const it of run.items) if (it.mk) place(it.mk, it.xy[0], it.xy[1]); }
+    // 탐지 차량: 근무 중일 때만 · 지나온 길(이번 근무) 점선
+    for (const d of run.dets) {
+      const sh = d.sh;
+      if (!sh || run.end) { if (!d.el.hidden) d.el.hidden = true; if (d.str && (!sh || run.end)) { d.str = ''; d.gTrail.setAttribute('d', ''); } continue; }
+      const p = posAt(sh.c, Math.min(sh.c.len, (run.t - sh.at) * MPS));
+      const xy = reduced.matches ? sh.c.xy[p.k] : p.xy;
+      place(d.el, xy[0], xy[1]);
+      if (!d.str) { d.str = `M${sh.c.xy[0][0].toFixed(4)} ${sh.c.xy[0][1].toFixed(4)}`; d.k = 0; }
+      while (d.k < p.k) { d.k++; const q = sh.c.xy[d.k]; d.str += `L${q[0].toFixed(4)} ${q[1].toFixed(4)}`; }
+      d.gTrail.setAttribute('d', `${d.str}L${xy[0].toFixed(4)} ${xy[1].toFixed(4)}`);
+    }
     for (const tr of run.trucks) {
       const [x, y] = truckXY(tr);
       place(tr.el, x, y);
@@ -335,89 +501,100 @@ export function initSim(ctx) {
     }
     paintChip();
   }
-  function addPin(sp) {
-    const m = el('span', `sim-pm g-${gk(sp)}`);
+  function addPin(it) {
+    const m = el('span', `sim-pm g-${it.key}`);
     m.appendChild(el('i'));
     if (!reduced.matches) { m.classList.add('pop'); setTimeout(() => m.classList.remove('pop'), 1600); }
-    sp.mk = m;
-    if (sp.p.x === undefined) { const [x, y] = project(sp.p.lng, sp.p.lat); sp.p.x = x; sp.p.y = y; }
+    it.mk = m;
     ui.pins.appendChild(m);
-    paintPlace(sp);
+    paintItem(it);
   }
-  const ST_TEXT = { new: '새 신고', work: '청소 중', done: '청소 완료' };
-  function stText(sp) {
-    if (sp.status === 'go') return `${sp.car} 이동 중`;
-    if (sp.status === 'new' && sp.skip) return '새 신고 · 차도에서 멂';
-    return ST_TEXT[sp.status] || '';
+  function stText(it) {
+    switch (it.status) {
+      case 'judge': return 'AI 판정 중';
+      case 'wait': return '배정 대기';
+      case 'asg': return `${it.car} ${it.ord}번째`;
+      case 'go': return `${it.car} 이동 중`;
+      case 'work': return `${it.car} 청소 중`;
+      case 'done': return '청소 완료';
+      case 'skip': return SKIP_TXT[it.key] || '배정 없음';
+      default: return '';
+    }
   }
-  // 사진의 저장된 AI 판정 등급 (새로 판정하지 않는다)
-  const gk = (sp) => (sp.p.rep && GRADES[sp.p.rep.key] ? sp.p.rep.key : sp.p.key);
-  const thumbOf = (sp, cls, boxLabel) => {
-    const r = sp.p.rep;
-    if (!r || !r.thumb) return el('span', `sim-noph ${cls}`, '사진 없음');
-    return photoFrame(r.thumb, { ar: r.ar, box: r.box, key: gk(sp), frameAr: 1, zoom: false, cls, boxLabel, alt: `${short(sp.p)} 신고 사진` });
-  };
-  /** 방금 들어온 신고 카드: 사진 위로 훑는 막대 + ‘판정 중…’ → 등급. 끝나면 판정 기록 맨 위에 쌓는다 */
-  function showNow(sp, run) {
+  const where = (it) => `가상 위치 · ${it.dong} 부근`;
+  const thumbOf = (it, cls) => photoFrame(it.r.thumb, { ar: it.r.ar, box: it.r.box, key: it.key, frameAr: 1, zoom: false, cls, boxLabel: '', alt: '실제 신고 사진 (다시 씀)' });
+  /** 방금 찍은 사진 카드: 사진 위로 훑는 막대 + ‘판정 중…’ → 저장된 등급. 카드가 바쁘면 바로 목록으로 */
+  function showNow(it) {
+    const run = S.run, nowMs = performance.now();
+    if (nowMs < ui.cardUntil) { judged(it); addRow(it); return; }
+    ui.cardUntil = nowMs + (reduced.matches ? 400 : CARD_MS) / Math.max(1, Math.sqrt(S.speed) / 2);
+    const prev = ui.nowIt; if (prev && prev !== it) { judged(prev); addRow(prev); }
     const box = ui.now; box.hidden = false;
     box.replaceChildren();
-    ui.nowSp = sp;
+    ui.nowIt = it;
     const ph = el('div', 'sim-nph judging');
-    ph.appendChild(thumbOf(sp, 'sim-nthumb', ''));
+    ph.appendChild(thumbOf(it, 'sim-nthumb'));
     const scan = el('span', 'sim-scan'); scan.setAttribute('aria-hidden', 'true'); ph.appendChild(scan);
     const tx = el('div', 'sim-nt');
-    const head = el('span', 'sim-nk', `새 신고 · 가상 시각 ${clock(sp.at)}`);
+    const head = el('span', 'sim-nk', `새 탐지 · 가상 시각 ${clock(it.at)}`);
     const res = el('span', 'sim-res');
-    const wait = el('span', 'sim-judging', 'AI 판정 중…');
-    res.appendChild(wait);
+    res.appendChild(el('span', 'sim-judging', 'AI 판정 중…'));
     const st = el('span', 'o-st sim-st');
-    tx.append(head, el('b', 'sim-na', short(sp.p)), el('span', 'sim-nm', [sp.p.dong, md(sp.p.first || sp.p.date) ? `신고일 ${md(sp.p.first || sp.p.date)}` : ''].filter(Boolean).join(' · ')), res);
+    tx.append(head, el('b', 'sim-na', where(it)), el('span', 'sim-nm', `${it.by.name} 촬영 · 실제 신고 사진`), res);
     box.append(ph, tx);
-    sp.nowSt = st;
+    it.nowSt = st;
     const reveal = () => {
-      if (!ui || S.run !== run || ui.nowSp !== sp) { addRow(sp); return; }
+      if (!ui || S.run !== run) return;
+      judged(it);
+      if (ui.nowIt !== it) { addRow(it); return; }
       ph.classList.remove('judging');
-      res.replaceChildren(chip(gk(sp)), el('span', 'sim-rsrc', 'AI 판정'), st);
-      paintPlace(sp);
-      ui.nowLive.textContent = `새 신고 ${short(sp.p)}, AI 판정 ${GRADES[gk(sp)].name}`;
-      addRow(sp);
+      res.replaceChildren(chip(it.key), el('span', 'sim-rsrc', '저장된 AI 판정'), st);
+      paintItem(it);
+      ui.nowLive.textContent = `새 탐지 ${where(it)}, AI 판정 ${GRADES[it.key].name}`;
+      addRow(it);
     };
-    setTimeout(() => { if (ui && S.run === run) reveal(); }, reduced.matches ? 300 : JUDGE_MS);
+    setTimeout(reveal, reduced.matches ? 300 : JUDGE_MS);
   }
-  function addRow(sp) {
-    if (!ui || sp.row) return;
+  function addRow(it) {
+    if (!ui || it.row) return;
     const list = ui.list;
     const w = list.querySelector('.sim-wait'); if (w) w.remove();
     const li = el('li', 'o-qrow sim-row');
+    li.dataset.id = it.id;
     const m = el('div', 'o-qmain sim-qm');
     const t = el('span', 'o-qt');
-    t.append(el('b', '', short(sp.p)), el('span', 'o-qm', [md(sp.p.first || sp.p.date) ? `신고일 ${md(sp.p.first || sp.p.date)}` : '', sp.p.dong].filter(Boolean).join(' · ')));
-    t.title = `가상 시각 ${clock(sp.at)} 접수 (과거 신고 재생)`;
+    t.append(el('b', '', `${it.dong} 부근`), el('span', 'o-qm', `가상 위치 · ${clock(it.at)} · ${it.by.short}`));
+    t.title = `가상 시각 ${clock(it.at)} · ${it.by.name}이(가) 찍은 것으로 가정 · 사진은 실제 신고 사진을 다시 씀 (등급은 저장된 AI 판정) · 위치는 가상`;
     const st = el('span', 'o-st sim-st');
-    m.append(thumbOf(sp, 'sim-rthumb', ''), chip(gk(sp)), t, st);
+    m.append(thumbOf(it, 'sim-rthumb'), chip(it.key), t, st);
     li.appendChild(m);
     if (!reduced.matches) li.classList.add('sim-in');
-    sp.row = li; sp.stEl = st;
+    it.row = li; it.stEl = st;
     list.prepend(li);
-    paintPlace(sp);
+    paintItem(it);
   }
-  function paintPlace(sp) {
-    if (sp.mk) {
-      sp.mk.dataset.s = sp.status;
-      const tr = sp.status === 'go' || sp.status === 'work' ? S.run.trucks.find((x) => x.car === sp.car) : null;
-      sp.mk.dataset.tone = tr ? tr.tone : '';
-      const i = sp.mk.firstChild; i.textContent = sp.status === 'done' ? '✓' : '';
+  function paintItem(it) {
+    if (it.mk) {
+      it.mk.dataset.s = it.status;
+      const on = ['asg', 'go', 'work'].includes(it.status);
+      it.mk.dataset.tone = on ? it.tone : '';
+      it.mk.firstChild.textContent = it.status === 'done' ? '✓' : on ? String(it.ord) : '';
     }
-    if (sp.nowSt && ui && ui.nowSp === sp) {
-      sp.nowSt.className = `o-st sim-st st-${sp.status}`;
-      sp.nowSt.textContent = stText(sp);
+    if (it.nowSt && ui && ui.nowIt === it) {
+      it.nowSt.className = `o-st sim-st st-${it.status}`;
+      it.nowSt.textContent = stText(it);
     }
-    if (sp.stEl) {
-      sp.stEl.className = `o-st sim-st st-${sp.status}`;
-      sp.stEl.replaceChildren(stText(sp));
-      if (sp.status === 'done') { sp.stEl.title = '가상 운행 결과'; sp.stEl.appendChild(el('span', 'visually-hidden', ' (가상 운행 결과)')); }
-      else sp.stEl.removeAttribute('title');
-      sp.row.classList.toggle('s-done', sp.status === 'done');
+    if (it.stEl) {
+      it.stEl.className = `o-st sim-st st-${it.status}`;
+      it.stEl.replaceChildren(stText(it));
+      if (it.status === 'done') { it.stEl.title = '가상 운행 결과'; it.stEl.appendChild(el('span', 'visually-hidden', ' (가상 운행 결과)')); }
+      else it.stEl.removeAttribute('title');
+      it.row.classList.toggle('s-done', it.status === 'done');
+      it.row.classList.toggle('s-skip', it.status === 'skip');
+      const ds = it.row.dataset;
+      ds.s = it.status;
+      if (it.car) { ds.car = it.car; ds.batch = String(it.batch); ds.ord = String(it.ord); }
+      if (it.doneAt != null) ds.doneAt = String(Math.round(it.doneAt));
     }
   }
   let chipTxt = '';
@@ -433,26 +610,32 @@ export function initSim(ctx) {
   let kTxt = '';
   function paintKpis() {
     if (!ui) return;
-    const run = S.run, total = run.arr.length;
+    const run = S.run;
     const km = (run.trucks.reduce((t, tr) => t + tr.m + (tr.leg ? tr.leg.d : 0), 0) / 1000).toFixed(1);
     const moving = run.trucks.filter((tr) => tr.state === 'drive').length, working = run.trucks.filter((tr) => tr.state === 'work').length;
-    const sig = [run.nNew, run.nDone, km, moving, working, clock(run.t), !!run.end].join('|');
+    const wait = run.items.filter((it) => it.status === 'wait').length;
+    const sig = [run.nDet, run.nNeed, run.nDone, run.nBatch, wait, km, moving, working, clock(run.t), !!run.end].join('|');
     if (sig === kTxt) return;
     kTxt = sig;
     const val = (k, v, unit) => { k.v.replaceChildren(v); if (unit) k.v.appendChild(el('em', '', unit)); };
-    val(ui.kIn, `${run.nNew} / ${total}`, '곳');
-    val(ui.kDone, `${run.nDone} / ${total}`, '곳');
-    ui.fill.style.width = `${total ? (100 * run.nDone / total).toFixed(2) : 0}%`;
+    val(ui.kIn, `${run.nDet}`, '곳');
+    ui.kIn.s.textContent = `청소 필요(상·중) ${run.nNeed} · 그 밖 ${run.items.filter((it) => it.status === 'skip').length}`;
+    val(ui.kDone, `${run.nDone} / ${run.nNeed}`, '곳');
+    ui.fill.style.width = `${run.nNeed ? (100 * run.nDone / run.nNeed).toFixed(2) : 0}%`;
+    ui.kDone.s.textContent = `배정 ${run.nBatch}회 · 대기 ${wait}곳`;
     val(ui.kCar, `${run.trucks.length}`, '대');
     ui.kCar.s.textContent = run.end ? `이동 ${km}km · 평균 ${SPEED_KMH}km/h 가정` : `이동 중 ${moving} · 청소 중 ${working} · ${km}km`;
     val(ui.kClk, clock(run.t), '');
-    ui.kClk.s.textContent = run.end ? `끝 · 걸린 시간 ${dur(run.end)} (가상)` : '시작 09:00';
+    ui.dfill.style.width = `${(100 * Math.min(1, run.t / DAY)).toFixed(2)}%`;
+    ui.kClk.s.textContent = run.end ? '하루 끝 (가상)' : '하루 00:00 → 24:00';
+    ui.rhN.textContent = `${run.nDet}곳 · 가상`;
   }
   function feed(text, kind) {
     if (!ui) return;
     const it = el('div', `sim-fi k-${kind}`);
     if (kind === 'done') it.appendChild(el('i', 'sim-fic', '✓'));
-    else if (kind === 'new') it.appendChild(el('i', 'sim-fic n'));
+    else if (kind === 'asg') it.appendChild(el('i', 'sim-fic a'));
+    else if (kind === 'det') { const c = el('i', 'sim-fic d'); c.innerHTML = CAM_SVG; it.appendChild(c); }
     it.append(text);
     ui.feed.appendChild(it);
     while (ui.feed.children.length > 3) ui.feed.firstChild.remove();

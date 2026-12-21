@@ -64,7 +64,7 @@ function hoverRows(list, items, text, host = list) {
 
 /** 사진 판정 분포: 누르는 원그래프. 조각이나 아래 범례를 누르면 그 조각이 조금 튀어나오고 가운데에 "상 · 많이 막힘 / 15.2% / 163장".
  *  다시 누르거나 바깥을 누르면 전체 수로 돌아간다. 숫자는 report 가 이미 센 counts 그대로 */
-function gradeDonut(counts, total) {
+export function gradeDonut(counts, total) {
   const wrap = el('div', 'rdn');
   wrap.setAttribute('role', 'group'); wrap.setAttribute('aria-label', `사진 판정 분포 원그래프, 모두 ${num(total)}장`);
   const fig = el('div', 'rdn-fig');
@@ -457,7 +457,7 @@ function renderAi(s, sd) {
     hoverRows(rates, [...rates.children], (d) => d._t);
   }
   const kv = (box, rows) => { box.replaceChildren(); for (const [k, v] of rows) { const d = el('div'); d.append(el('dt', '', k), el('dd', '', v)); box.appendChild(d); } };
-  kv($('#ai-items'), [['현재 모델', '7차 모델 · 2026-12-21 학습'], ['첫 학습', '2026-12-17'], ['학습 사진', '959장 (학습 823 · 검증 136)'], ['학습용 정답', 'Gemini가 매긴 등급'], ['시험 사진', `${num(h.n || 107)}장`], ['비교 기준', '팀 육안 판정'], ['사진 종류', '시민 신고 사진'], ['판단 불가', '어둡거나 흐리면 보류']]);
+  kv($('#ai-items'), [['현재 모델', MODEL_NOW], ['첫 학습', '2026-12-17'], ['학습 사진', '959장 (학습 823 · 검증 136)'], ['학습용 정답', 'Gemini가 매긴 등급'], ['시험 사진', `${num(h.n || 107)}장`], ['비교 기준', '팀 육안 판정'], ['사진 종류', '시민 신고 사진'], ['판단 불가', '어둡거나 흐리면 보류']]);
   const tbl = $('#ai-items').closest('section');
   if (tbl && !tbl.querySelector('.ai-limits')) {
     const lim = el('div', 'ai-limits');
@@ -489,7 +489,8 @@ const TRAIN_HIST = [
   { n: 6, d: '12월 21일', what: '학습 데이터 959장의 정답을 GPT·Claude로 다시 매김', all: [64, 107], jg: [56, 91], rec: [34, 54], prec: [35, 39], bin: [84, 107] },
   { n: 7, d: '12월 21일', what: '학습 데이터 959장의 정답을 Gemini로 다시 매김', all: [67, 107], jg: [62, 91], rec: [36, 54], prec: [33, 39], bin: [80, 107], flag: 'now' },
 ];
-const DECK_NEED = { found: 36, need: 54 };
+export const DECK_NEED = { found: 36, need: 54 }; // 관제 대시보드(ops-insights.js)도 이 값을 가져다 쓴다
+export const MODEL_NOW = '7차 모델 · 2026-12-21 학습';
 const TRAIN_COLS = [['all', '5등급 일치'], ['jg', '판단 가능 사진'], ['rec', '점검 필요 발견'], ['prec', '판정 일치'], ['bin', '필요 구분']];
 function renderTrainHistory() {
   const grid = document.querySelector('#rp-ai .ai-grid');

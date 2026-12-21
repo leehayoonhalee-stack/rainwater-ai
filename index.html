@@ -7,7 +7,7 @@
 <meta name="color-scheme" content="light">
 <meta name="description" content="비 오기 전, 막힌 빗물받이부터. 성동구 시민 신고 사진을 AI가 판정해 먼저 청소할 곳과 청소차 경로를 보여 주는 시연 사이트입니다.">
 <title>달빗 · 달리는 빗물받이</title>
-<meta name="claude:search" content="빗물받이 막힘을 AI가 상·중·하·덮개·판단 불가로 판정하는 시연 사이트. 홈, 청소 지도(막힘 현황과 추천 경로, 아래에서 끌어 올리는 장소 목록), AI 판정(내 사진·영상, 예시, 내 기록), 리포트(현황과 AI 성능) 네 탭. 밝은 화면 하나로 통일하고 카메라 화면만 어둡다.">
+<meta name="claude:search" content="빗물받이 막힘을 AI가 상·중·하·덮개·판단 불가로 판정하는 시연 사이트. 홈, AI 판정(내 사진·영상, 예시, 내 기록), 리포트(현황과 AI 성능) 세 탭. 장소 지도·추천 경로·차량 배정은 관제 대시보드(ops.html)에서 본다.">
 <link rel="icon" href="./icon.svg" type="image/svg+xml">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
@@ -34,10 +34,6 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10.5 12 4l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z"/></svg>
       <span>홈</span>
     </a>
-    <a href="#map" data-tab="map">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.5-6.1-6.5-11a6.5 6.5 0 0 1 13 0c0 4.9-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.4"/></svg>
-      <span>청소 지도</span>
-    </a>
     <a href="#judge" data-tab="judge">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h1.2l1-1.6A1 1 0 0 1 9.6 4h4.8a1 1 0 0 1 .9.4l1 1.6h1.2A2.5 2.5 0 0 1 20 8.5v8a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5z"/><circle cx="12" cy="12.5" r="3.2"/></svg>
       <span>AI 판정</span>
@@ -62,10 +58,6 @@
     </div>
     <div class="home-msg" id="home-msg" role="status" hidden></div>
     <nav class="launch" aria-label="화면 선택">
-      <a class="lc" href="#map">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.5-6.1-6.5-11a6.5 6.5 0 0 1 13 0c0 4.9-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.4"/></svg>
-        <span class="lc-t"><b>청소 지도</b><span>막힌 곳·청소 경로 보기</span></span>
-      </a>
       <a class="lc" href="#judge">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h1.2l1-1.6A1 1 0 0 1 9.6 4h4.8a1 1 0 0 1 .9.4l1 1.6h1.2A2.5 2.5 0 0 1 20 8.5v8a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5z"/><circle cx="12" cy="12.5" r="3.2"/></svg>
         <span class="lc-t"><b>AI 판정</b><span>내 사진으로 막힘 확인</span></span>
@@ -73,10 +65,6 @@
       <a class="lc" href="#report">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V11M12 20V5M19 20v-7M3.5 20h17"/></svg>
         <span class="lc-t"><b>리포트</b><span>통계·AI 시험 결과</span></span>
-      </a>
-      <a class="lc lc-win" href="./dashboard.html" aria-label="예상 대시보드: 결과를 지도에 재생 (발표용)">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="7" height="6" rx="1"/><rect x="13.5" y="4.5" width="7" height="15" rx="1"/><rect x="3.5" y="13.5" width="7" height="6" rx="1"/></svg>
-        <span class="lc-t"><b>예상 대시보드</b><span>결과를 지도에 재생 (발표용)</span></span>
       </a>
       <a class="lc lc-win" href="./ops.html" aria-label="관제 대시보드: 구청 점검·배정 업무">
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="12" rx="1.5"/><path d="M8.5 20h7M12 16.5V20M7 12.5l3-3 2.5 2 4-4"/></svg>
@@ -86,7 +74,7 @@
     <div id="home-safety" hidden></div>
     <div class="home-sum">
       <div class="case" id="home-case">
-        <a class="case-link" id="home-case-link" href="#map-route">
+        <a class="case-link" id="home-case-link" href="./ops.html">
           <span class="case-ph" id="home-case-ph"></span>
           <span class="case-cap" id="home-case-cap"></span>
         </a>
@@ -96,7 +84,7 @@
       </div>
       <section class="route-card" aria-labelledby="h-route">
         <div class="rc-head">
-          <h2 id="h-route" class="t-card"><a class="rc-link" href="#map-route">추천 경로 예시</a></h2>
+          <h2 id="h-route" class="t-card"><a class="rc-link" href="./ops.html">추천 경로 예시</a></h2>
           <span class="rc-tag">지난 신고 기준</span>
         </div>
         <div class="mini-map" aria-hidden="true"><span class="mini-box" id="home-map"></span></div>
@@ -106,59 +94,7 @@
     </div>
   </section>
 
-  <!-- ───────────── 청소 지도 ───────────── -->
-  <section id="view-map" class="view mapview" aria-labelledby="h-map" hidden>
-    <h1 id="h-map" class="visually-hidden">청소 지도</h1>
-    <div class="mv-map" id="mv-map"></div>
-    <div class="mv-top">
-      <div class="seg mv-mode" role="group" aria-label="지도 보기">
-        <button type="button" data-mode="status" aria-pressed="true">막힘 현황</button>
-        <button type="button" data-mode="route" aria-pressed="false">추천 경로</button>
-      </div>
-      <button type="button" class="fab icon mv-find" id="mv-find" aria-label="주소·동 검색" title="주소·동 검색" aria-haspopup="dialog">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/></svg>
-      </button>
-      <div class="mv-side">
-        <button type="button" class="fab mv-lybtn" id="mv-lybtn" aria-expanded="false" aria-controls="mv-layers">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 4 8.5 4.5L12 13 3.5 8.5z"/><path d="m3.5 12.5 8.5 4.5 8.5-4.5"/><path d="m3.5 16.5 8.5 4.5 8.5-4.5"/></svg>
-          <span id="mv-lylab">지도 설정</span>
-        </button>
-        <button type="button" class="fab icon mv-cam" id="mv-cam" aria-label="청소차 주행 보기 (녹화 영상)" title="청소차 주행">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7.5h10.5v8H3zM13.5 10h4l3 3v2.5h-7z"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/></svg>
-          <span class="mv-cam-t">카메라</span>
-        </button>
-        <button type="button" class="fab mv-near" id="mv-near" aria-label="내 주변 300m 신고 보기 (누를 때만 현재 위치를 읽습니다)" title="내 주변">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><circle cx="12" cy="12" r="7.5"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2"/></svg>
-          <span>내 주변</span>
-        </button>
-        <button type="button" class="fab icon mv-up" id="mv-up" aria-label="서울 전체 보기" title="서울 전체 보기">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
-        </button>
-      </div>
-    </div>
-    <div class="mv-layers" id="mv-layers" role="dialog" aria-label="지도 설정" hidden></div>
-    <section class="sheet" id="mv-sheet" data-snap="peek" aria-label="장소 목록">
-      <div class="mv-search" id="mv-search"></div>
-      <div class="sh-grab" id="mv-grab">
-        <button type="button" class="sh-handle" id="mv-grabbtn" aria-expanded="false" aria-controls="mv-body" aria-label="목록 펼치기"><i aria-hidden="true"></i></button>
-        <div class="sh-head" id="mv-head"></div>
-      </div>
-      <div class="sh-body" id="mv-body"></div>
-    </section>
-    <div class="dmsg" id="mv-msg" role="status" hidden></div>
-    <div class="mv-nearcard" id="mv-nearcard" role="status" aria-live="polite" hidden></div>
-  </section>
-
-  <!-- 청소차 카메라 (어두운 화면: 휴대폰은 전체 화면, 데스크톱은 크게 보기) -->
-  <div class="camview" id="camview" role="dialog" aria-modal="true" aria-labelledby="h-cam" hidden>
-    <div class="cv-bar">
-      <h2 id="h-cam">녹화 영상 판독</h2>
-      <button type="button" class="cv-x" id="cv-x" aria-label="닫기">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
-      </button>
-    </div>
-    <div class="cv-body" id="cv-live"><p class="lf-load">불러오는 중…</p></div>
-  </div>
+  <!-- 지도 화면(#map · mapview.js)과 청소차 카메라 창은 빼 두었다. 장소 지도는 관제 대시보드(ops.html)에서 본다. 파일은 그대로 둔다 (backup/with-dashboard-and-map 브랜치). -->
 
   <!-- ───────────── AI 판정 ───────────── -->
   <section id="view-judge" class="view page judge" aria-labelledby="h-judge" hidden>

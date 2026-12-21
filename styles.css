@@ -241,9 +241,10 @@ button.pf:focus-visible { outline: none; box-shadow: var(--focus); }
 .tour-link:focus-visible { outline: none; box-shadow: var(--focus); border-radius: 6px; }
 .from-qr .tour-link { color: var(--primary); }
 /* 화면 고르기: 앱 안 세 화면(위 줄 세 칸) + 따로 된 창 두 대시보드(아래 줄 두 칸) */
+/* 화면 고르기: 작은 카드 두 장(AI 판정 · 리포트) 한 줄 + 관제 대시보드 한 줄 전체 */
 .launch { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--sp-2); }
-.launch > .lc { grid-column: span 2; position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; min-height: 112px; padding: 14px 12px 12px; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--surface); color: var(--text); text-decoration: none; }
-.launch > .lc-win { grid-column: span 3; min-height: 96px; background: var(--primary-soft); border-color: var(--primary-line); }
+.launch > .lc { grid-column: span 3; position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; min-height: 112px; padding: 14px 12px 12px; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--surface); color: var(--text); text-decoration: none; }
+.launch > .lc-win { grid-column: 1 / -1; min-height: 96px; background: var(--primary-soft); border-color: var(--primary-line); }
 .launch > .lc:hover { border-color: var(--line-strong); }
 .launch > .lc-win:hover { border-color: var(--primary); }
 .launch > .lc:active { background: var(--surface-2); }

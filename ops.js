@@ -22,6 +22,7 @@ import { modal, toast } from './ops-ui.js';
 import { downloadBackup, restoreBackup } from './ops-backup.js';
 import { mountViewToggle } from './viewmode.js';
 import { createJudge } from './ops-judge.js';
+import { regionPanel, monthChart, aiPanel, donutPanel } from './ops-insights.js';
 
 hubBack(document.getElementById('hub-back')); // 머리 맨 왼쪽 ‘← 달빗 홈’ (따로 된 창이면 ‘닫기’)
 
@@ -334,7 +335,7 @@ function recompute() {
 }
 function renderAll() {
   renderKpis(); renderQueue(); refreshMap(); renderAlerts(); renderRain(); renderDong();
-  renderAnalysis(); renderJudge();
+  renderAnalysis(); renderRegion(); renderJudge();
   if (drawer) renderDrawer();
   paintSave();
 }
@@ -856,9 +857,9 @@ function setMode(id) {
   if (id === 'route') Q.sort = 'route'; else if (Q.sort === 'route') Q.sort = 'pri';
   $('#q-sort').value = Q.sort;
   // 오른쪽 칸도 같이: 강수 대응 → 강수 대응 · 차량별 경로 → 차량·주기 (지도 때문에 바꾼 칸은 다른 보기로 가면 알림으로 돌린다)
-  const want = id === 'rain' ? 'rain' : id === 'route' ? 'dong' : '';
+  const want = id === 'rain' ? 'rain' : id === 'route' ? 'dong' : id === 'region' ? 'region' : '';
   if (want && tab !== want) { setTab(want, { from: 'map' }); tabAuto = true; }
-  else if (!want && tabAuto) { if (tab === 'rain' || tab === 'dong') setTab('alert', { from: 'map' }); tabAuto = false; }
+  else if (!want && tabAuto) { if (tab === 'rain' || tab === 'dong' || tab === 'region') setTab('alert', { from: 'map' }); tabAuto = false; }
   refreshMap(); renderLegend(); paintMapNote(); renderQueue(); paintRainChip();
 }
 /** 강수 대응 지도 위 상태 칩: 비가 없으면 ‘비 없음 · 24h 0mm’ (기본 지도와 똑같아 보이지 않게) */
@@ -1011,7 +1012,7 @@ function hotSpotsF() {
 }
 
 // ───────────── 상황 칸: 탭 ─────────────
-const TABS = ['alert', 'rain', 'dong'];
+const TABS = ['alert', 'rain', 'dong', 'region'];
 let tabAuto = false; // 지도 보기 때문에 오른쪽 칸을 바꿨으면 true
 /** o.from === 'map': 지도 보기에서 부른 것 (다시 지도를 바꾸지 않는다) */
 function setTab(id, o = {}) {
@@ -1020,6 +1021,7 @@ function setTab(id, o = {}) {
     tabAuto = false;
     // 오른쪽 ‘강수 대응’을 고르면 지도도 강수 대응으로
     if (id === 'rain' && mode !== 'rain' && rmap) setMode('rain');
+    if (id === 'region' && mode !== 'region' && rmap) setMode('region'); // 오른쪽 ‘지역 분석’ ↔ 지도 ‘지역 분석’
   }
   for (const t of TABS) {
     const b = $('#t-' + t), on = t === id;
@@ -1336,6 +1338,15 @@ async function scheduleCarLoad() {
   }
   LOAD.res = res; LOAD.busy = false;
   renderDong();
+}
+/** 오른쪽 ‘지역 분석’: 누적 요약 + 동별 순위 (ops-insights.js). 예전 예상 대시보드와 같은 기준 (위치 확인된 신고 당시 사진, 내 사진 제외) */
+function renderRegion() {
+  const box = $('#p-region'); if (!box || !sd || !D) return;
+  regionPanel(box, {
+    recs: D.recs, sgg: SD_SGG, dongs, grades: F.grades, dong: F.dong, dongName,
+    scope: (D.all ? '전체 기간' : '기간 적용') + (F.grades.size < ORDER.length ? ' · 선택 등급' : '') + ' · 성동구',
+    onDong: (code) => setDong(code, true),
+  });
 }
 function renderDong() {
   const box = $('#p-dong');
@@ -1725,26 +1736,11 @@ function renderAnalysis() {
   const ms = monthStats(items);
   const mb = $('#mo-body'); mb.replaceChildren();
   $('#mo-sub').textContent = ms.length ? `${ymText(ms[0].ym)}${ms.length > 1 ? '–' + ymText(ms[ms.length - 1].ym) : ''} · 사진 ${num(items.length)}장` : '';
-  if (ms.length) {
-    const max = Math.max(...ms.map((m) => m.n));
-    const ch = el('div', 'o-mchart'); ch.style.setProperty('--n', String(ms.length));
-    ch.setAttribute('role', 'img');
-    ch.setAttribute('aria-label', `월별 판정 사진 수와 등급 구성 ${ms.length}개월: ` + ms.map((m) => `${ymText(m.ym)} ${m.n}장(상 ${m.c.high}, 중 ${m.c.mid})`).join(', '));
-    for (const m of ms) {
-      const col = el('div', 'mc');
-      col.title = `${ymText(m.ym)} ${num(m.n)}장 · ` + ORDER.map((k) => `${GRADES[k].name} ${m.c[k]}`).join(' · ');
-      col.appendChild(el('span', 'mt', num(m.n)));
-      const well = el('div', 'mw'), bar = el('div', 'mb'); bar.style.height = Math.max(2, 100 * m.n / max) + '%';
-      for (const k of ['unknown', 'capped', 'low', 'mid', 'high']) { if (!m.c[k]) continue; const sg = el('i', 'c-' + k); sg.style.flex = `${m.c[k]} 1 0`; bar.appendChild(sg); }
-      well.appendChild(bar); col.appendChild(well);
-      const mon = Number(m.ym.slice(4));
-      const lb = el('span', 'ml', String(mon)); if (mon === 1 || m === ms[0]) lb.appendChild(el('small', '', `’${m.ym.slice(2, 4)}`));
-      col.appendChild(lb);
-      ch.appendChild(col);
-    }
-    mb.appendChild(ch);
-    mb.appendChild(gradeLegend());
-  } else mb.appendChild(el('p', 'o-none', '사진 없음'));
+  mb.appendChild(ms.length ? monthChart(ms) : el('p', 'o-none', '사진 없음')); // ops-insights.js: 막대 위 장수 · 아래 상·중 비율 · 올리면 등급별 장수·%
+
+  // 사진 판정 분포: 리포트의 원그래프 (지금 거르기 범위의 사진)
+  $('#dn-sub').textContent = `사진 ${num(items.length)}장 · ${scope}`;
+  donutPanel($('#dn-body'), gradeCount(items), items.length);
 
   // 신고 전후 비교: 상·중·하끼리 직접 비교 + 덮개·판단 불가 포함은 따로
   const P = pairStats(items);
@@ -1778,27 +1774,10 @@ function renderAnalysis() {
     ub.appendChild(el('p', 'o-fine', `판단 불가 ${pct(gc.unknown, items.length, 1)}% · 어둡거나 흐리면 보류 · ${ACTION.unknown.action}`));
   } else ub.appendChild(el('p', 'o-none', '판단 불가 사진 없음'));
 
+  // AI 성능: 리포트와 같은 숫자·순서 (ops-insights.js aiPanel · 대표 값은 report.js DECK_NEED). 혼동행렬은 그대로
   const A = aiStats(sd.items);
-  const ab = $('#ai-body'); ab.replaceChildren();
   $('#ai-sub').textContent = `시험 사진 ${num(A.n)}장 · 팀 판정 기준`;
-  if (A.n) {
-    const row = el('div', 'o-ainums');
-    const n1 = el('div', 'o-ai main'); n1.appendChild(el('span', 'k', '점검 필요 찾음 (재현율)'));
-    const b1 = el('b', '', pct(A.needFound, A.need, 1)); b1.appendChild(el('em', '', '%')); n1.appendChild(b1);
-    n1.appendChild(el('span', 's', `${A.needFound} / ${A.need}장`));
-    const mt = el('span', 'o-meter'); const mi = el('i'); mi.style.width = pct(A.needFound, A.need, 2) + '%'; mt.appendChild(mi); n1.appendChild(mt);
-    row.appendChild(n1);
-    const small = (k, a, b) => { const d = el('div', 'o-ai'); d.appendChild(el('span', 'k', k)); const bb = el('b', '', pct(a, b, 1)); bb.appendChild(el('em', '', '%')); d.appendChild(bb); d.appendChild(el('span', 's', `${a} / ${b}장`)); row.appendChild(d); };
-    small('점검 필요 판정 정확 (정밀도)', A.predOk, A.pred);
-    small('5등급 일치', A.same, A.n);
-    ab.appendChild(row);
-    ab.appendChild(matrix(A.m, '팀 판정', 'AI 판정', '팀 판정(행)과 AI 판정(열)'));
-  } else ab.appendChild(el('p', 'o-none', '시험 사진 없음'));
-}
-function gradeLegend() {
-  const ul = el('ul', 'o-glg'); ul.setAttribute('aria-hidden', 'true');
-  for (const k of ORDER) { const li = el('li', 'c-' + k); li.appendChild(el('i')); li.append(GRADES[k].name); ul.appendChild(li); }
-  return ul;
+  aiPanel($('#ai-body'), sd, A.n ? matrix(A.m, '팀 판정', 'AI 판정', '팀 판정(행)과 AI 판정(열)') : null);
 }
 /** 5×5 표: 행 a, 열 b. 대각선(같은 등급)은 굵게 */
 function matrix(m, rowName, colName, caption) {

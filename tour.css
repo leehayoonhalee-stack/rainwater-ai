@@ -1,5 +1,5 @@
 /* 1분 둘러보기 (tour.js): 실제 화면 위 강조 상자 · 포인터 · 설명 말풍선 · 조작 막대.
-   홈·예상 대시보드·관제 대시보드(어두운 화면) 어디서나 같은 모양이라 색을 여기서 정한다.
+   홈·관제 대시보드(어두운 화면) 어디서나 같은 모양이라 색을 여기서 정한다.
    --wt-k: 화면을 축소해 보여 주는 쪽(휴대폰의 관제 대시보드 등)에서 둘러보기를 제 크기로 되돌리는 배율 (tour.js fit) */
 .wt-on { scroll-behavior: auto; }
 .wt-ui { box-sizing: border-box; font-family: "Pretendard Variable", "Pretendard", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", system-ui, sans-serif; }
