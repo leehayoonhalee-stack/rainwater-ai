@@ -176,23 +176,22 @@ body[data-tab="home"] .top .tour-pill { display: inline-flex; }
 #rp-now.rp-single > .rp-col { display: block !important; }
 #rp-now.rp-single > .rp-col > .card { margin: 0; }
 
-/* 홈 카드 3장: 흰색 팔레트 (반사·그라데이션 없음). 올리면 살짝 떠오르고 파란 기운이 돈다 */
+/* 홈 카드 3장: 흰색, 테두리 없음. 평소엔 경계가 거의 안 보이고, 올리면 안쪽으로 눌린 모양(안쪽 그림자)으로 경계가 드러난다 */
 .home .launch > .lc,
-.home .launch > .lc-win { background: #ffffff; border: 1px solid #e0e3eb; color: #1c2033; box-shadow: 0 1px 2px #1824580a; transition: translate .2s, background .2s, border-color .2s, box-shadow .2s, scale .15s; }
-.home .launch > .lc:hover { background: #fbfcff; border-color: #c7cffc; box-shadow: 0 10px 22px #2639ed1c; }
-.home .launch > .lc:active { background: #f3f5fd; scale: .97; }
-.home .launch > .lc:focus-visible { outline: 2px solid #2639ed; outline-offset: 3px; box-shadow: none; }
-.home .launch > .lc > svg { background: #f1f3fa; stroke: #2639ed; border-radius: 13px; transition: background .2s, scale .2s; }
-.home .launch > .lc:hover > svg { background: #e6eaff; scale: 1.06; }
+.home .launch > .lc-win { background: #ffffff; border: 0; color: #1c2033; box-shadow: none; transition: background .18s, box-shadow .18s, scale .15s; }
+.home .launch > .lc:hover,
+.home .launch > .lc:focus-visible { background: #f4f6fc; box-shadow: inset 0 3px 9px #2639ed22, inset 0 0 0 1px #2639ed1f; scale: .975; }
+.home .launch > .lc:active { background: #eceffa; box-shadow: inset 0 4px 12px #2639ed30, inset 0 0 0 1px #2639ed2a; scale: .96; }
+.home .launch > .lc:hover, .home .launch > .lc:focus-visible, .home .launch > .lc:active { translate: none; }
+.home .launch > .lc:focus-visible { outline: none; }
+.home .launch > .lc > svg { background: #f1f3fa; stroke: #2639ed; border-radius: 13px; transition: background .18s, scale .18s; }
+.home .launch > .lc:hover > svg { background: #e6eaff; scale: .96; }
 .city { isolation: isolate; }
 .home .launch { position: relative; z-index: 2; }
 
-/* 홈 양옆 그림: 버스(왼쪽)·우비 입은 아이(오른쪽). 배경을 지운 컷아웃이라 지도 판 바닥선에 맞춰 세운다 */
-.district { grid-template-columns: minmax(0, 21%) minmax(0, 1fr) minmax(0, 20%); gap: 14px; align-items: end; }
+/* 홈 양옆 배너: 세로 직사각형으로 자른 사진(버스 · 우비 입은 아이). 지도와 같은 높이·같은 모서리 */
+.district { grid-template-columns: minmax(0, 20%) minmax(0, 1fr) minmax(0, 20%); gap: 14px; align-items: stretch; }
 .district .city { align-self: stretch; }
-.side { margin: 0; align-self: end; position: relative; pointer-events: none; user-select: none; }
-.side img { display: block; width: 100%; height: auto; position: relative; z-index: 1; filter: drop-shadow(0 8px 10px #1c274a26); }
-.side::after { content: ''; position: absolute; left: 6%; right: 6%; bottom: -2%; height: 7%; border-radius: 50%; background: radial-gradient(closest-side, #1c274a40, transparent); z-index: 0; }
-.side-l { margin-right: -6px; }
-.side-r { margin-left: -6px; }
+.side { margin: 0; position: relative; overflow: hidden; border-radius: 23px; background: #dcd9d3; pointer-events: none; user-select: none; }
+.side img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; }
 @media (max-width: 899px) { .side { display: none; } .district { grid-template-columns: minmax(0, 1fr); } }

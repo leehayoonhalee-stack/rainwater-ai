@@ -102,5 +102,5 @@ function starBorder(control) {
   control.addEventListener('focusin', start);
 }
 
-document.querySelectorAll('.inspect, #home-tour, .launch .lc, #btn-camera, #btn-pick, #f-reset, .o-btn:is(summary)')
+document.querySelectorAll('.inspect, #home-tour, #btn-camera, #btn-pick, #f-reset, .o-btn:is(summary)')
   .forEach(starBorder);
