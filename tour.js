@@ -159,6 +159,16 @@ async function opsDown() {
   requestAnimationFrame(tick);
   await sleep(200);
 }
+/** 대시보드 화면에서 지금 보이는 영역(아래 탭 줄 위까지): 화면이 내려가는 동안 강조를 이 영역에 둔다 */
+function opsView() {
+  const f = q('iframe.ops'); if (!f) return null;
+  let p = q('#wt-pv');
+  if (!p) { p = document.createElement('div'); p.id = 'wt-pv'; p.setAttribute('aria-hidden', 'true'); p.style.cssText = 'position:fixed;pointer-events:none;'; document.body.appendChild(p); }
+  const fr = f.getBoundingClientRect(), nav = q('.app > nav'), bot = nav ? nav.getBoundingClientRect().top : innerHeight;
+  const top = Math.max(8, fr.top + 8), l = Math.max(8, fr.left + 8), r = Math.min(innerWidth - 8, fr.right - 8);
+  p.style.left = l + 'px'; p.style.top = top + 'px'; p.style.width = (r - l) + 'px'; p.style.height = Math.max(120, bot - 150 - top) + 'px';
+  return p;
+}
 const M_STEPS = [
   { pg: 'm', t: '.rail', cap: '안녕하세요, 푸리예요! 관심 동네의 빗물받이 상태를 여기서 바로 봐요', prep: mTab(0),
     tap: [{ el: () => mNav(1), name: '지도', see: '신고된 빗물받이를 지도에서 볼게요' }] },
@@ -177,7 +187,7 @@ const M_STEPS = [
         after: async () => { await opsMapMid(); await sleep(1200); } }, // 누른 뒤 지도가 잘 보이게 내리고 잠깐 본 다음 3배속
       { el: () => inOps('.sim-spd button[data-v="3"]'), ms: 6000, name: '3×', see: '조금 빠르게 돌려 볼게요' }] },
   { pg: 'm', t: '.mapwrap', cap: '달리는 차량이 빗물받이를 찍으면 AI가 판정하고, 청소차가 가서 치워요', hold: 9000, prep: mTab(4, opsMapMid) },
-  { pg: 'm', t: '', cap: '지도 아래로 쭉 내리면 급한 곳 목록 같은 여러 자료도 볼 수 있어요', hold: 7600, prep: mTab(4, opsDown),
+  { pg: 'm', t: opsView, cap: '지도 아래로 쭉 내리면 급한 곳 목록 같은 여러 자료도 볼 수 있어요', hold: 7600, prep: mTab(4, opsDown),
     tap: [{ el: () => mNav(0), name: '홈', see: '처음 화면으로 돌아갈게요' }] },
   { pg: 'm', t: '.promos', cap: '여기 배너는 옆으로 밀면 넘어가요. 둘러보기와 리포트, 두 장이 있어요', prep: mTab(0) },
   { pg: 'm', t: '.promos', cap: '끝! 이 배너를 누르면 제 설명을 언제든 다시 들을 수 있어요', prep: mTab(0), end: true },
