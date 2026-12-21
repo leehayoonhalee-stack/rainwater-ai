@@ -271,21 +271,19 @@ function analysis() {
   out += '</div>' + '<small>모델은 처음 한 번 약 55MB를 받아요. 판정은 참고용이며 현장 확인이 필요해요.</small>';
   return out + refsHtml();
 }
-// 참고 사진 15장: 시험 사진 107장 가운데 이 모델(7차)의 판정이 사람 판정과 같았던 사진만 골랐다 (mobile/ref/)
-// 처음에는 3장만 보이고 ‘전체 보기’로 펼친다. 한 장씩 받기 · 올려 보기 · 15장 묶음 받기
-const REFS = ['high', 'mid', 'low', 'capped', 'high', 'mid', 'low', 'high', 'mid', 'low', 'high', 'mid', 'low', 'high', 'high'];
+// 시험해 볼 사진 15장 (mobile/ref/): 시험 사진 107장 가운데 이 모델(7차)의 판정이 사람 판정과 같았던 사진만 골랐다.
+// 화면에는 등급을 적지 않는다 (직접 올려 보며 확인하도록). 처음에는 3장, ‘전체 보기’로 15장. 누르면 크게 보고, 올려 보기 · 받기 · 15장 묶음 받기
+const REF_N = 15;
 let refAll = false;
 const refNo = (i) => String(i + 1).padStart(2, '0');
+const refFile = (i) => './ref/ref-' + refNo(i) + '.jpg';
+const refActs = (i) => `${action('reftry', '올려 보기', '', i)}<a href="${refFile(i)}" download="달빗_시험사진_${refNo(i)}.jpg" aria-label="시험 사진 ${i + 1} 내려받기">받기</a>`;
 function refsHtml() {
-  const card = (k, i) => {
-    const n = refNo(i), file = './ref/ref-' + n + '-' + k + '.jpg', dl = `달빗_참고사진_${n}_${NAME[k]}.jpg`;
-    return `<figure class="ref"><img src="${'./ref/t' + n + '.jpg'}" alt="참고 사진 ${i + 1}: ${NAME[k]}" loading="lazy">${chip(k)}
-      <figcaption>${action('reftry', '올려 보기', '', i)}<a href="${file}" download="${dl}" aria-label="참고 사진 ${i + 1} 내려받기">받기</a></figcaption></figure>`;
-  };
-  return heading('참고 사진', 'refall', refAll ? '접기' : '전체 보기 (15장)') +
-    '<p class="refnote">이 모델이 사람 판정과 똑같이 맞힌 시험 사진이에요. 받아서 올려 보거나, 찍을 때 참고하세요.</p>' +
-    `<div class="refs">${REFS.slice(0, refAll ? REFS.length : 3).map(card).join('')}</div>` +
-    '<a class="primary ghost" href="./ref/dalbit-ref-15.zip" download="달빗_참고사진_15장.zip">15장 한꺼번에 받기 (3.6MB)</a>';
+  const card = (_, i) => `<figure class="ref"><button type="button" data-key="refview" data-id="${i}" aria-label="시험 사진 ${i + 1} 크게 보기"><img src="${'./ref/t' + refNo(i) + '.jpg'}" alt="" loading="lazy"></button><figcaption>${refActs(i)}</figcaption></figure>`;
+  return '<div class="heading"><h2>이 사진으로 시험해 보세요</h2></div>' +
+    `<div class="refs">${Array.from({ length: refAll ? REF_N : 3 }, card).join('')}</div>` +
+    action('refall', refAll ? '접기' : `사진 ${REF_N}장 전체 보기`, 'primary ghost') +
+    `<a class="primary ghost" href="./ref/dalbit-ref-15.zip" download="달빗_시험사진_15장.zip">${REF_N}장 한꺼번에 받기 (3.6MB)</a>`;
 }
 async function runJudge(file) {
   if (lastJudge && lastJudge.url) URL.revokeObjectURL(lastJudge.url);
@@ -363,9 +361,10 @@ document.addEventListener('click', (e) => {
   else if (key === 'tour') import('../tour.js').then((m) => m.startTour({ opener: b })).catch((err) => console.warn(err));
   else if (key === 'pg') { const r = $('.promos'); r.scrollTo({ left: +id ? r.scrollWidth : 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }
   else if (key === 'refall') { refAll = !refAll; const y = scrollY; render(); scrollTo(0, y); }
-  else if (key === 'reftry') { // 참고 사진을 그대로 판정에 올려 본다
-    const k = REFS[+id], n = refNo(+id);
-    fetch('./ref/ref-' + n + '-' + k + '.jpg').then((r) => { if (!r.ok) throw new Error(r.status); return r.blob(); }).then((bl) => { scrollTo(0, 0); runJudge(bl); }).catch(() => modal('참고 사진', '<p>사진을 불러오지 못했어요. 네트워크를 확인해 주세요.</p>'));
+  else if (key === 'refview') modal('시험 사진 ' + (+id + 1), `<img class="big" src="${refFile(+id)}" alt="시험 사진 ${+id + 1}"><div class="refacts">${refActs(+id)}</div>`);
+  else if (key === 'reftry') { // 이 사진을 그대로 판정에 올려 본다
+    if (dialog.open) dialog.close();
+    fetch(refFile(+id)).then((r) => { if (!r.ok) throw new Error(r.status); return r.blob(); }).then((bl) => { scrollTo(0, 0); runJudge(bl); }).catch(() => modal('시험 사진', '<p>사진을 불러오지 못했어요. 네트워크를 확인해 주세요.</p>'));
   }
   else if (key === 'rtab') { rtab = +id; render(); scrollTo(0, 0); }
   else if (key === 'filter') { filter.has(id) ? filter.delete(id) : filter.add(id); b.classList.toggle('on', filter.has(id)); drawPins(); }

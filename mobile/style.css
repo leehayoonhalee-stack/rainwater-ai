@@ -165,12 +165,13 @@ dialog{max-height:85svh}
 .promos .promo>strong{font-size:clamp(19px,5.4vw,25px)}
 .promos .p-tour em{color:inherit}
 
-/* ── AI 분석: 참고 사진 (3장 먼저, 전체 보기로 15장) ── */
-.refnote{margin:2px 0 10px;color:#5d6478;font-size:13.5px;line-height:1.5}
-.refs{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px}
-.ref{position:relative;margin:0;border-radius:12px;overflow:hidden;background:#fff;box-shadow:0 0 0 1px #e3e7f0}
+/* ── AI 분석: 시험해 볼 사진 (3장 먼저, 전체 보기로 15장 · 누르면 크게) ── */
+.refs{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:4px 0 4px}
+.ref{margin:0;border-radius:12px;overflow:hidden;background:#fff;box-shadow:0 0 0 1px #e3e7f0}
+.ref>button{display:block;width:100%;padding:0}
 .ref img{display:block;width:100%;aspect-ratio:1;object-fit:cover;background:#eef1f7}
-.ref .chip{position:absolute;left:6px;top:6px;box-shadow:0 1px 3px #0004}
-.ref figcaption{display:flex}
-.ref figcaption>*{flex:1;min-height:40px;display:flex;align-items:center;justify-content:center;font-size:12.5px;font-weight:600;color:var(--blue);text-decoration:none}
+.ref figcaption,.refacts{display:flex}
+.ref figcaption>*,.refacts>*{flex:1;min-height:40px;display:flex;align-items:center;justify-content:center;font-size:12.5px;font-weight:600;color:var(--blue);text-decoration:none}
 .ref figcaption>*+*{border-left:1px solid #e3e7f0}
+.refacts{gap:8px;margin-top:10px}
+.refacts>*{min-height:46px;border-radius:12px;background:#eff3ff;font-size:14.5px}
