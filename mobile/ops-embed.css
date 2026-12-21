@@ -1,0 +1,23 @@
+/* 모바일 앱 안(iframe)에서 열린 관제 대시보드 전용 덧입히기. ops.html 원본과 데스크톱 화면은 그대로 둔다.
+   점검 목록·지도·알림 탭(#mt-*)과 지도 위 차량 표시(.lym-grp), 시연 사진(.oj-stage), 알림 칸의 밑줄 탭([role=tab])은 그대로 둔다.
+   나머지 버튼·선택 상자·입력칸의 테두리(와 테두리처럼 보이는 1px 안쪽 선)만 없앤다. 테두리 자리는 그대로 두어 크기는 변하지 않는다 */
+html body :is(button, select, summary, input.o-inp, a.hub-back):not(#mt-queue, #mt-map, #mt-side, .lym-grp, .oj-stage, [role="tab"]) {
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+
+/* 점검 목록 칸의 입력·선택 상자(주소·동 검색 / 우선순위 / 모든 차량): 상자 높이에 맞춰 글자 크기를 키우고,
+   기본 화살표 대신 같은 높이 비율의 화살표를 오른쪽 안쪽 여백에 두어 글자와 위아래 가운데가 맞게 한다 */
+html body .o-qtools :is(.o-inp, .o-sel) {
+  min-height: 48px; font-size: 14px; line-height: 1.2; padding-top: 0; padding-bottom: 0; padding-left: 13px; border-radius: 12px;
+}
+html body .o-qtools .o-sel {
+  -webkit-appearance: none; appearance: none; text-align: left; text-align-last: left; padding-right: 30px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23424a5c' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9.5l6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 10px center; background-size: 14px 14px;
+}
+
+/* 점검 목록·지도·알림 탭: 뒤 배경 상자를 꽉 채우도록 안쪽 여백·간격을 없애고 버튼과 글자를 키운다 */
+html body .o-mtabs { padding: 0 !important; gap: 0 !important; overflow: hidden; }
+html body .o-mtabs [role="tab"] { min-height: 56px !important; font-size: 17px !important; border-radius: 0 !important; }
+html body .o-mtabs [role="tab"] .o-badge { font-size: 14px; min-width: 22px; height: 22px; }
