@@ -4,8 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <script>
-/* QR 로 들어오면(#qr) 휴대폰용 5탭 화면(mobile/)을 보여 준다. 거기서 1분 둘러보기가 바로 시작된다 */
-if (location.hash === '#qr') location.replace('./mobile/#qr');
+/* QR 로 들어오면(#qr) 휴대폰용 5탭 화면(mobile/)을 보여 준다. 거기서 1분 둘러보기가 바로 시작된다.
+   첫 화면 주소만 열어도(#qr 없는 QR 포함, 기기 구분 없이) 같은 5탭 화면으로 보낸다. 예전 홈은 ?view=desk 로 본다. ?view= 가 붙은 주소는 그대로 둔다 */
+(function () {
+  try {
+    var h = location.hash;
+    if (h === '#qr') { location.replace('./mobile/#qr'); return; }
+    if ((h === '' || h === '#' || h === '#home') && !/[?&]view=/.test(location.search)) location.replace('./mobile/');
+  } catch (e) { /* 무시 */ }
+})();
 </script>
 <script>
 /* 보기 전환 (머리줄 오른쪽 위 단추, home-view.js): 휴대폰·태블릿에서 '데스크톱 보기'를 고르면 1280 배치를 축소해 본다.
