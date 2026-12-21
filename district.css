@@ -224,3 +224,6 @@ body[data-tab="home"] .partners { display: block; }
 
 /* 버튼은 양옆 사진 배너와 포개지지 않게 가로를 줄인다 (지도는 사진 위로 올라가도 된다) */
 @media (min-width: 1640px) { .home .launch { box-sizing: border-box; padding-inline: max(0px, calc(var(--bw) + 14px - var(--m))); } }
+
+/* 상단 로고 1cm(약 38px) 왼쪽으로 */
+@media (min-width: 1280px) { .top .brand { margin-left: -38px; } }
