@@ -504,39 +504,46 @@ function renderTrainHistory() {
   if (!grid || grid.querySelector('.ai-hist')) return;
   const sec = el('section', 'card ai-hist'); sec.setAttribute('aria-labelledby', 'h-ai-hist');
   const h2 = el('h2', 't-card', '학습 단계 · 1차부터 7차까지'); h2.id = 'h-ai-hist'; sec.appendChild(h2);
-  sec.appendChild(el('p', 'ai-hist-lead', '등급 분류 모델을 지금까지 7번 학습했습니다. 숫자는 시험 사진 107장에서 팀 육안 판정과 비교한 값이고, 비율 아래 작은 숫자는 맞은 장수와 전체 장수입니다.'));
-  const wrap = el('div', 'ai-hist-wrap'); wrap.tabIndex = 0; wrap.setAttribute('role', 'region'); wrap.setAttribute('aria-labelledby', 'h-ai-hist');
-  const tb = el('table', 'ai-hist-t');
-  const hr = el('tr'); for (const t of ['학습', '바꾼 것', ...TRAIN_COLS.map((c) => c[1])]) { const th = el('th', '', t); th.scope = 'col'; hr.appendChild(th); }
-  const th0 = el('thead'); th0.appendChild(hr); tb.appendChild(th0);
-  const bd = el('tbody');
+  sec.appendChild(el('p', 'ai-hist-lead', '등급 분류 모델을 지금까지 7번 학습했습니다. 같은 기준으로 잰 3차부터 7차까지, 5등급 일치는 학습할 때마다 올랐습니다 (59 → 62 → 64 → 67장). 숫자는 시험 사진 107장에서 팀 육안 판정과 비교한 값이고, 비율 아래 작은 숫자는 맞은 장수와 전체 장수입니다.'));
   const base = TRAIN_HIST.find((r) => r.n === 3);
-  for (const r of TRAIN_HIST) {
-    const tr = el('tr', r.flag === 'now' ? 'now' : (r.flag === 'ref' ? 'ref' : ''));
-    const th = el('th', '', `${r.n}차`); th.scope = 'row'; if (r.flag === 'now') th.appendChild(el('small', '', '현재')); tr.appendChild(th);
-    const td = el('td', 'what'); td.appendChild(el('b', '', r.what)); td.appendChild(el('small', '', r.how)); tr.appendChild(td);
-    for (const [k] of TRAIN_COLS) {
-      const v = r[k]; const c = el('td', 'num');
-      if (!v) c.appendChild(el('span', 'na', '–'));
-      else {
-        c.appendChild(el('b', '', pct1(v[0], v[1]) + '%')); c.appendChild(el('small', '', `${v[0]}/${v[1]}`));
-        if (!r.flag || r.flag === 'now') { const b0 = base[k]; if (r.n > 3 && b0 && b0[1] === v[1]) { const dlt = v[0] - b0[0]; c.appendChild(el('small', 'dl ' + (dlt > 0 ? 'up' : dlt < 0 ? 'dn' : ''), dlt === 0 ? '3차와 같음' : `3차보다 ${dlt > 0 ? '+' : '−'}${Math.abs(dlt)}장`)); } }
+  const table = (rows, id, cap) => {
+    const wrap = el('div', 'ai-hist-wrap'); wrap.tabIndex = 0; wrap.setAttribute('role', 'region'); wrap.setAttribute('aria-labelledby', id);
+    const tb = el('table', 'ai-hist-t'); tb.appendChild(el('caption', 'visually-hidden', cap));
+    const hr = el('tr'); for (const t of ['학습', '바꾼 것', ...TRAIN_COLS.map((c) => c[1])]) { const th = el('th', '', t); th.scope = 'col'; hr.appendChild(th); }
+    const th0 = el('thead'); th0.appendChild(hr); tb.appendChild(th0);
+    const bd = el('tbody');
+    for (const r of rows) {
+      const tr = el('tr', r.flag === 'now' ? 'now' : (r.flag === 'ref' ? 'ref' : ''));
+      const th = el('th', '', `${r.n}차`); th.scope = 'row'; if (r.flag === 'now') th.appendChild(el('small', '', '현재')); tr.appendChild(th);
+      const td = el('td', 'what'); td.appendChild(el('b', '', r.what)); td.appendChild(el('small', '', r.how)); tr.appendChild(td);
+      for (const [k] of TRAIN_COLS) {
+        const v = r[k]; const c = el('td', 'num');
+        if (!v) c.appendChild(el('span', 'na', '–'));
+        else {
+          c.appendChild(el('b', '', pct1(v[0], v[1]) + '%')); c.appendChild(el('small', '', `${v[0]}/${v[1]}`));
+          const b0 = base[k];
+          if (r.flag !== 'ref' && r.n > 3 && b0 && b0[1] === v[1]) { const dlt = v[0] - b0[0]; c.appendChild(el('small', 'dl ' + (dlt > 0 ? 'up' : dlt < 0 ? 'dn' : ''), dlt === 0 ? '3차와 같음' : `3차보다 ${dlt > 0 ? '+' : '−'}${Math.abs(dlt)}장`)); }
+        }
+        tr.appendChild(c);
       }
-      tr.appendChild(c);
+      bd.appendChild(tr);
     }
-    bd.appendChild(tr);
-  }
-  tb.appendChild(bd); wrap.appendChild(tb); sec.appendChild(wrap);
+    tb.appendChild(bd); wrap.appendChild(tb); return wrap;
+  };
+  const h3a = el('h3', 'sub-h', '같은 기준으로 잰 학습 (3차 · 5차 · 6차 · 7차)'); h3a.id = 'h-ai-hist-a'; sec.appendChild(h3a);
+  sec.appendChild(table(TRAIN_HIST.filter((r) => r.flag !== 'ref'), 'h-ai-hist-a', '같은 기준으로 잰 학습별 시험 결과'));
   const ul = el('ul', 'rp-notes');
   for (const t of [
-    '3차부터 7차까지는 사이트와 같은 판정 과정으로 잰 값이라 서로 비교할 수 있습니다. 1차·2차·4차는 조건이 달라 참고용입니다.',
-    '3차 → 7차: 5등급 일치 59장 → 67장, 판단 가능한 사진의 5등급 55장 → 62장, 점검 필요 발견 32장 → 33장, 필요·불필요 구분 75장 → 80장.',
+    '3차 → 7차: 5등급 일치 59장 → 67장, 판단 가능한 사진의 5등급 55장 → 62장, 점검 필요 발견 32장 → 33장, 점검 필요 판정 일치 76.2% → 84.6%, 필요·불필요 구분 75장 → 80장. 다섯 지표 모두 3차보다 높습니다.',
+    '중간에 내려간 곳도 있습니다. 점검 필요 발견은 6차(35장)가 7차(33장)보다 높고, 판단 가능한 사진의 5등급은 6차(56장)가 5차(57장)보다 낮았습니다.',
     '발표자료와 같은 방식(사진 전체를 바로 분류)으로 잰 점검 필요 발견: 3차 35/54 (64.8%) → 6차 34/54 (63.0%) → 7차 36/54 (66.7%). 같은 방식의 5등급 일치는 57장 → 59장 → 63장입니다.',
-    '점검 필요 발견은 6차(35장)가 7차(33장)보다 높습니다. 7차는 등급을 정확히 맞히는 쪽이 좋아진 모델입니다.',
     '5차·6차·7차는 같은 시험 사진 107장으로 차례로 확인했습니다. 여러 번 본 뒤 고른 결과라 새 사진에서는 이보다 낮게 나올 수 있습니다.',
     '3차부터는 시험 사진 107장과 같은 신고의 사진을 학습에 넣지 않았고, 모델을 고를 때도 쓰지 않았습니다. 학습용 정답은 사람이 아니라 AI가 매긴 등급입니다.',
   ]) ul.appendChild(el('li', '', t));
   sec.appendChild(ul);
+  const h3b = el('h3', 'sub-h ai-hist-ref-h', '조건이 달라 따로 적는 학습 (1차 · 2차 · 4차)'); h3b.id = 'h-ai-hist-b'; sec.appendChild(h3b);
+  sec.appendChild(el('p', 'ai-hist-lead', '아래 숫자는 위 표와 바로 비교할 수 없습니다. 1차는 시험 사진을 보고 모델을 골라 실제보다 높게 나왔고, 2차는 시험 사진이 다르며, 4차는 상·중·하 3등급만 구분하고 판단 불가 16장을 뺀 시험입니다. 4차와 같은 조건으로 세면 7차는 3등급 일치 62/91 (68.1%), 점검 필요 판정 일치 33/34 (97.1%)입니다.'));
+  sec.appendChild(table(TRAIN_HIST.filter((r) => r.flag === 'ref'), 'h-ai-hist-b', '조건이 다른 학습의 시험 결과'));
   grid.appendChild(sec);
 }
 
