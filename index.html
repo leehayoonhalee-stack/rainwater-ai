@@ -4,6 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <script>
+/* QR 로 들어오면(#qr) 휴대폰용 5탭 화면(mobile/)을 보여 준다. 거기서 1분 둘러보기가 바로 시작된다 */
+if (location.hash === '#qr') location.replace('./mobile/#qr');
+</script>
+<script>
 /* 보기 전환 (머리줄 오른쪽 위 단추, home-view.js): 휴대폰·태블릿에서 '데스크톱 보기'를 고르면 1280 배치를 축소해 본다.
    CSS 보다 먼저 적용해 깜빡임을 막는다. 컴퓨터의 '휴대폰 보기'는 바로 아래 viewmode-boot.js 가 맡는다 */
 (function () {

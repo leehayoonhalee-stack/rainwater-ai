@@ -433,4 +433,6 @@ addEventListener('scroll', () => { $('header').style.transform = 'translateY(' +
 render();
 loadSd().then((d) => {
   sd = d; places = d.places.filter((p) => p.lat != null); buildDongs(); render();
+  // QR 로 들어오면(#qr) 1분 둘러보기를 바로 한 번 시작한다. 주소의 #qr 은 지워, 새로 고칠 때 또 시작하지 않게 한다
+  if (location.hash === '#qr') { history.replaceState(null, '', location.pathname + location.search); setTimeout(() => import('../tour.js').then((m) => m.startTour()).catch((err) => console.warn(err)), 700); }
 }, (err) => { $('main').innerHTML = `<p class="err">자료를 불러오지 못했어요: ${esc(err.message)}</p>`; });
