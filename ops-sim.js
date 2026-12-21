@@ -1,10 +1,15 @@
 // 관제 대시보드 · 가상 운행 (가상의 하루 00:00 → 24:00)
-// 구청이 이미 굴리는 차량(노면 청소차 · 포트홀 AI 탐지 차량)이 성동구 도로를 달리며 빗물받이 사진을 찍으면
+// 구청이 이미 굴리는 차량(노면 청소차 · 포트홀 AI 탐지 차량)이 강서구 도로를 달리며 빗물받이 사진을 찍으면
 // → AI 판정 → 점검 목록에 한 줄 → 몇 시간마다(또는 쌓이면) 청소 차량에 묶어서 배정 → 차량이 배정받은 곳을 한 번에 쭉 돌며 청소.
 //  - 모두 가상이다. 시각은 ‘가상 시각’, 결과는 ‘가상 운행 결과’로 적는다. 실제 차량 위치·실제 처리 결과가 아니다.
 //  - 사진은 data/seongdong.json 의 실제 신고 사진을 다시 쓰고, 등급·상자는 저장된 AI 판정 그대로다 (새로 판정하지 않는다).
 //  - 탐지 위치는 가상이다: 탐지 차량이 지나는 실제 도로(예시 동선) 위의 점이고, 주소 대신 ‘가상 위치 · ○○동 부근’으로만 적는다.
-//  - 탐지 차량 동선: data/route/11200_sweep.json 예시 코스(OSM 도로). 청소 차량 길: 같은 도로망의 최단 경로.
+//  - 무대는 강서구다 (차량 노선 자료를 강서구청에서 받았기 때문). 실제 관제 화면(성동구 신고 자료)은 그대로 두고, 가상 운행 동안만 지도를 강서구로 옮긴다.
+//  - 탐지 차량 동선: data/route/11500_sweep.json
+//      · 노면 청소차: 강서구청 자원순환과가 준 작업노선도(2026.4.27 기준) 그림의 색 선(빨강·파랑·남색·보라·점선)을 OSM 도로에 맞춰 옮긴 것. 색마다 차량 한 대, 하루 3회(구청 자료의 운행 횟수).
+//        어느 색이 몇 번 차량인지·출발 시각은 자료에 없어 가정이다.
+//      · 포트홀 AI 차량: 강서구 마을버스 7개 노선(강서01~07 · OSM 노선 정보). 노선마다 한 대가 하루 세 번 오간다고 가정.
+//  - 청소 차량 길: 강서구 도로망(data/route/11500_graph.json)의 최단 경로. 출발점은 강서구청(예시 · 실제 차고지 아님).
 //  - 실제 작업 기록(ops-state.js · localStorage · 백업)에는 아무것도 쓰지 않는다. 모든 상태는 이 모듈 메모리에만 있다.
 //  - 끝내기를 누르면 덧붙인 화면을 모두 걷고 원래 화면(지표·목록·지도)으로 돌아간다.
 //  - 시간: 1× = 실제 1초에 가상 6분 (하루 = 실제 4분). 차량 속도는 routes.js 의 SPEED_KMH(가정), 장소마다 작업 시간(건당 분, 화면 설정)만큼 머문다.
@@ -21,7 +26,7 @@ const SPEEDS = [1, 4, 16];
 const BATCH_EVERY = 2 * 3600; // 2시간마다 배정
 const BATCH_N = 6;          // 또는 배정 대기가 6곳 쌓이면 바로
 const LAST_BATCH = 23 * 3600; // 23시 넘어 들어온 곳은 다음 날로 넘긴다
-const GAP_M = 5200;         // 탐지 사이 평균 간격 (m, 가정)
+const GAP_M = 8500;         // 탐지 사이 평균 간격 (m, 가정)
 const DEDUP_M = 60;         // 오늘 이미 찍은 곳에서 이만큼 안이면 다시 올리지 않는다
 const CLEAN = ['high', 'mid']; // 청소 배정: 상 · 중 (관제 추천 경로와 같은 기준)
 const TONES = ['c1', 'c2', 'c3'];
@@ -30,17 +35,11 @@ const CARD_MS = 1300;       // 카드 하나를 이만큼은 보여 준다. 그 
 const MPS = SPEED_KMH / 3.6;
 const ROOT = 'o-sim';
 const SEED = 20261219;
-// 탐지 차량 (가상): 구청이 굴리는 차량에 카메라가 달렸다고 가정
-const DETS = [
-  { id: 's1', name: '노면 청소차 1', tag: '노면1', short: '노면 청소차 1', kind: 'sweep' },
-  { id: 's2', name: '노면 청소차 2', tag: '노면2', short: '노면 청소차 2', kind: 'sweep' },
-  { id: 'ai', name: '포트홀 AI 탐지 차량', tag: 'AI', short: '포트홀 AI', kind: 'pot' },
-];
-// 근무: [차량, 코스, 출발 시각(시), 거꾸로]. 같은 차량은 겹치지 않는다 (코스 길이 ÷ 15km/h)
-const SHIFTS = [
-  [0, 'A', 0, false], [1, 'C', 0.5, false], [2, 'B', 6, false], [0, 'C', 9, true],
-  [2, 'A', 10, true], [1, 'B', 13, true], [2, 'C', 16.5, false], [1, 'A', 18, false], [0, 'B', 21.5, true],
-];
+// 무대: 강서구
+const SIM_SGG = '11500', SIM_SIDO = '11', SIM_NAME = '강서구';
+// 탐지 차량 (가상): 구청이 굴리는 차량에 카메라가 달렸다고 가정. 차량·근무는 동선 파일의 코스에서 만든다 (prepare)
+const SWEEP_AT = [5, 10, 15];        // 노면 청소차: 하루 3회 (출발 시각은 가정)
+const BUS_AT = [6.5, 11.5, 16.5];    // 마을버스: 하루 세 번 오간다고 가정 (갔다가 바로 돌아온다)
 const SVGNS = 'http://www.w3.org/2000/svg';
 const svg = (tag, attrs = {}) => { const e = document.createElementNS(SVGNS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
 const btn = (cls, text, attrs = {}) => { const b = el('button', cls, text); b.type = 'button'; for (const k in attrs) b.setAttribute(k, attrs[k]); return b; };
@@ -108,33 +107,48 @@ export function initSim(ctx) {
 
   // ── 준비: 도로망 · 탐지 차량 코스 · 사진 묶음 · 동 경계 ──
   async function prepare() {
-    const [G, sw, sd, dl] = await Promise.all([loadGraph(), loadSweep(), loadSd(), loadDong('11200').catch(() => null)]);
-    const st = (ctx.start && ctx.start()) || DEPOT;
+    const [G, sw, sd, dl] = await Promise.all([loadGraph(SIM_SGG), loadSweep(SIM_SGG), loadSd(), loadDong(SIM_SGG).catch(() => null)]);
+    const st = sw.depot || DEPOT; // 강서구청(예시). 관제 화면에서 고른 출발점(성동구)은 쓰지 않는다
     const rnd = rngOf(SEED);
     // 사진: 실제 신고 당시 사진 + 저장된 판정 (섞어서 차례로, 다 쓰면 다시 섞는다)
     const pool = sd.recs.filter((r) => r.src === 'sd' && r.k === '신고당시' && r.thumb && GRADES[r.key]);
     if (!pool.length) throw new Error('신고 사진이 없습니다');
-    // 코스: 투영 점 → 경위도 · 누적 거리
+    // 코스: 투영 점 → 경위도 · 누적 거리. 코스마다 탐지 차량 한 대
+    const DETS = [], SHIFTS = [];
     const course = new Map();
+    let ns = 0;
     for (const c of sw.courses) {
       const ll = c.pts.map(([x, y]) => { const q = unproject(x, y); return [q.lng, q.lat]; });
       const cum = [0];
       for (let i = 1; i < ll.length; i++) cum.push(cum[i - 1] + metres(ll[i - 1], ll[i]));
-      course.set(c.id, { id: c.id, name: c.name, xy: c.pts, ll, cum, len: cum[cum.length - 1] });
+      const len = cum[cum.length - 1];
+      course.set(c.id, { id: c.id, name: c.name, xy: c.pts, ll, cum, len, kind: c.kind });
+      const vi = DETS.length, hrs = len / MPS / 3600;
+      if (c.kind === 'bus') {
+        DETS.push({ id: c.id, name: `포트홀 AI 차량 (마을버스 ${c.ref})`, tag: c.ref.replace('강서', ''), short: `포트홀 AI ${c.ref}`, kind: 'pot' });
+        for (const h of BUS_AT) { SHIFTS.push([vi, c.id, h, false, '']); SHIFTS.push([vi, c.id, h + hrs + 0.1, true, ' (돌아오는 길)']); }
+      } else {
+        ns++;
+        DETS.push({ id: c.id, name: `노면 청소차 ${ns}`, tag: `청소${ns}`, short: `노면 청소차 ${ns}`, kind: 'sweep' });
+        // 같은 차량의 다음 회차는 앞 회차가 끝난 뒤에만 (긴 노선은 조금 밀린다). 차량마다 20분씩 어긋나게 출발
+        let free = 0;
+        SWEEP_AT.forEach((h, k) => { const at = Math.max(h + (ns - 1) / 3, free); free = at + hrs + 0.25; SHIFTS.push([vi, c.id, at, k % 2 === 1, ` (${k + 1}회차)`]); });
+      }
     }
     const shifts = [];
-    for (const [vi, cid, h, rev] of SHIFTS) {
+    for (const [vi, cid, h, rev, note] of SHIFTS) {
       const c0 = course.get(cid); if (!c0) continue;
       const c = rev ? { ...c0, xy: c0.xy.slice().reverse(), ll: c0.ll.slice().reverse(), cum: c0.cum.map((d) => c0.len - d).reverse() } : c0;
       // 찍을 자리: 출발 뒤 0.4~0.9km 에 첫 장, 그다음은 평균 GAP_M 간격 (고정 씨앗 → 매번 같은 하루)
       const caps = [];
       for (let d = 400 + rnd() * 500; d < c.len - 150; d += GAP_M * (0.35 + rnd() * 1.3)) caps.push(d);
-      shifts.push({ vi, c, at: h * 3600, end: h * 3600 + c.len / MPS, caps, ci: 0, rev });
+      if (h * 3600 + c.len / MPS > DAY) continue; // 자정을 넘기는 근무는 뺀다
+      shifts.push({ vi, c, at: h * 3600, end: h * 3600 + c.len / MPS, caps, ci: 0, rev, note });
     }
     const dep = snap(G, st.lat, st.lng);
     const trucks = CARS.map((car, i) => ({ car, n: i + 1, tone: TONES[i % TONES.length], queue: [], v: dep.v, ll: [st.lng, st.lat], xy: project(st.lng, st.lat), state: 'idle', leg: null, target: null, workLeft: 0, m: 0, done: 0, trail: '', el: null, gTrail: null, gLeg: null, gPlan: null }));
     const dets = DETS.map((d) => ({ ...d, sh: null, k: 0, str: '', el: null, gTrail: null, xy: null }));
-    return { G, pool, pi: 0, order: [], rnd, shifts, trucks, dets, st, dong: dl, dj: new Map(), items: [] };
+    return { G, pool, pi: 0, order: [], rnd, shifts, trucks, dets, st, dong: dl, dj: new Map(), items: [], courses: [...course.values()], src: sw };
   }
 
   async function start() {
@@ -155,13 +169,13 @@ export function initSim(ctx) {
     document.documentElement.classList.add(ROOT);
     ctx.refresh(); // 실제 점·표식은 가상 운행 동안 지도에서 뺀다 (ops.js mapPoints)
     buildUi();
-    // 서울·전국 화면이면 성동구로 들어가서 보여 준다 (끝내면 원래 단계로)
+    // 지도를 강서구로 옮겨서 보여 준다 (끝내면 원래 보던 자리로)
     S.prevCodes = null;
-    if (rmap.level < 2) { S.prevCodes = rmap.state().codes; rmap.go(['11', '11200']); }
+    { const c = rmap.state().codes; if (c[1] !== SIM_SGG) { S.prevCodes = c; rmap.go([SIM_SIDO, SIM_SGG]); } }
     paintGo();
     S.last = performance.now();
     S.raf = requestAnimationFrame(frame);
-    flash('가상의 하루 시작 · 00:00');
+    flash(`가상의 하루 시작 · 00:00 · ${SIM_NAME}`);
     go.focus({ preventScroll: true });
   }
 
@@ -177,6 +191,8 @@ export function initSim(ctx) {
     const li = (cls, node, text) => { const x = el('li', cls); if (node) x.appendChild(node); x.append(text); leg.appendChild(x); };
     const cam = el('i', 'sim-ldv'); cam.innerHTML = CAM_SVG;
     li('', cam, '탐지 차량');
+    li('', el('i', 'sim-lrt k-sweep'), '청소차 노선');
+    li('', el('i', 'sim-lrt k-pot'), '마을버스 노선');
     li('', el('i', 'sim-lnew'), '새 탐지');
     li('', el('i', 'sim-ldone', '✓'), '청소 완료');
     for (const tr of run.trucks) li('sim-lcar', el('i', `sim-lcar-i ${tr.tone}`, String(tr.n)), tr.car);
@@ -186,6 +202,8 @@ export function initSim(ctx) {
     // 지도 선(투영 좌표 · 확대해도 굵기 그대로)
     const g = svg('g', { class: 'sim-g' });
     rmap.gExtra.appendChild(g);
+    // 받은 자료의 노선을 옅게 깔아 둔다 (청소차: 강서구청 작업노선도 · 마을버스: 7개 노선)
+    for (const c of run.courses) g.appendChild(svg('path', { class: `droute k-${c.kind === 'bus' ? 'pot' : 'sweep'}`, d: pathD(c.xy) }));
     for (const d of run.dets) {
       d.gTrail = svg('path', { class: `dtrail k-${d.kind}`, d: '' });
       g.appendChild(d.gTrail);
@@ -224,7 +242,7 @@ export function initSim(ctx) {
     // 목록: 탐지된 곳이 위로 쌓인다
     const qReal = document.getElementById('q-list');
     const note = el('p', 'sim-lnote');
-    note.append(el('b', 'sim-mode', '가상 운행'), el('span', 'sim-lsub', '사진·판정: 실제 신고 사진과 저장된 AI 판정 재사용 · 위치: 가상'));
+    note.append(el('b', 'sim-mode', '가상 운행'), el('span', 'sim-lsub', `${SIM_NAME} · 노선: 강서구청 작업노선도(2026.4.27)·마을버스 7개 노선 · 사진·판정: 성동구 신고 사진과 저장된 AI 판정 재사용 · 위치·시각: 가상`));
     // 방금 찍은 사진: 사진 카드 → ‘판정 중…’ → 저장된 AI 판정 등급
     const now = el('section', 'sim-now'); now.setAttribute('aria-label', '방금 탐지한 곳');
     now.hidden = true;
@@ -293,7 +311,7 @@ export function initSim(ctx) {
     if (t < sh.at || sh.done) return;
     const d = Math.min(sh.c.len, (t - sh.at) * MPS);
     const dv = run.dets[sh.vi];
-    if (dv.sh !== sh) { dv.sh = sh; dv.k = 0; dv.str = ''; feed(`${dv.name} 출발 · ${sh.c.name}${sh.rev ? ' (거꾸로)' : ''}`, 'det'); }
+    if (dv.sh !== sh) { dv.sh = sh; dv.k = 0; dv.str = ''; feed(`${dv.name} 출발${sh.c.kind === 'bus' ? '' : ` · ${sh.c.name}`}${sh.note || ''}`, 'det'); }
     while (sh.ci < sh.caps.length && sh.caps[sh.ci] <= d) capture(dv, sh, sh.caps[sh.ci++]);
     if (d >= sh.c.len) { sh.done = true; dv.sh = null; dv.done = sh; }
   }
@@ -311,12 +329,12 @@ export function initSim(ctx) {
     const p = posAt(sh.c, dist);
     if (run.items.some((it) => metres(it.ll, p.ll) < DEDUP_M)) return; // 오늘 이미 찍은 곳
     const f = run.dong ? findFeature(run.dong, p.xy[0], p.xy[1], 0.03) : null;
-    if (run.dong && !f) return; // 성동구 밖 (경계 도로)
+    if (run.dong && !f) return; // 강서구 밖 (경계 도로)
     const r = nextPhoto(run);
     const sn = snap(run.G, p.ll[1], p.ll[0]);
     const it = {
       id: `v${run.items.length + 1}`, n: run.items.length + 1, ll: p.ll, xy: p.xy, lat: p.ll[1], lng: p.ll[0], v: sn.v,
-      dong: f ? f.name : '성동구', r, key: r.key, by: dv, at: run.t, status: 'judge', car: '', ord: 0, batch: 0,
+      dong: f ? f.name : SIM_NAME, r, key: r.key, by: dv, at: run.t, status: 'judge', car: '', ord: 0, batch: 0,
     };
     it.addr = it.id; // splitByArea 정렬용
     run.items.push(it); run.nDet++;
