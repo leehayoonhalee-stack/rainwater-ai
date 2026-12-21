@@ -59,8 +59,14 @@ function home() {
 }
 
 // ───────── 지도 ─────────
+// 시 → 구 → 동 순으로 들어간다. region = { gu: 구 코드(5자리) | null, dong: 동 코드(10자리) | null }
+let region = { gu: null, dong: null };
+const SEOUL_SGG = '11';
+const jget = (p) => fetch(new URL('../data/map/' + p, import.meta.url)).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); });
+const bounds = {}; let guList = null; const dongCache = {};
 function mapView() {
-  return `<div class="filters" role="group" aria-label="등급 거르기">${ORDER.map((k) => action('filter', `<i class="dot g-${k}"></i>${NAME[k]}`, filter.has(k) ? 'on' : '', k)).join('')}</div>
+  return `<div class="crumb" role="navigation" aria-label="지역 단계"></div>
+  <div class="filters" role="group" aria-label="등급 거르기">${ORDER.map((k) => action('filter', `<i class="dot g-${k}"></i>${NAME[k]}`, filter.has(k) ? 'on' : '', k)).join('')}</div>
   <div class="mapwrap"><div id="leaf" aria-label="빗물받이 위치 지도"></div>
   ${action('locate', icon(5), 'locate')}
   <div class="sheet" hidden></div></div>`;
@@ -68,39 +74,112 @@ function mapView() {
 function pinIcon(k, on) {
   return L.divIcon({ className: '', html: `<span class="pin g-${k}${on ? ' on' : ''}">${STAR}</span>`, iconSize: [30, 30], iconAnchor: [15, 15] });
 }
+// 시 단계에서는 핀 대신 구별 숫자만 보여 준다 (구를 눌러 들어가면 핀이 나온다)
+const inRegion = (p) => !!region.gu && p.codes.sgg === region.gu && (!region.dong || p.codes.dong === region.dong);
+const guName = (c) => (guList && guList.find((g) => g.properties.code === c)?.properties.name) || c;
+function crumbHtml() {
+  const parts = [action('region', '서울특별시', !region.gu ? 'here' : '', '')];
+  if (region.gu) parts.push(action('region', esc(guName(region.gu)), !region.dong ? 'here' : '', region.gu));
+  if (region.dong) { const d = (dongCache[region.gu] || []).find((f) => f.properties.code === region.dong); parts.push(action('region', esc(d ? d.properties.name : '동'), 'here', region.dong)); }
+  return parts.join('<span class="sep" aria-hidden="true">›</span>');
+}
+const NEED_OF = (list) => list.filter((p) => NEED(p.key)).length;
+let pins = null, regionLayer = null, mapSeq = 0;
 function mountMap() {
   if (!window.L) { $('#leaf').innerHTML = '<p class="err">지도 라이브러리를 불러오지 못했어요. 네트워크를 확인해 주세요.</p>'; return; }
-  // 서울시 범위로 제한: 밖으로 끌거나 더 줄이지 못한다
-  map = L.map('leaf', { zoomControl: false, tap: true, maxBounds: seoul(), maxBoundsViscosity: 1, minZoom: 10, maxZoom: 18 }).setView([37.553, 127.04], 14);
+  const seq = ++mapSeq;
+  map = L.map('leaf', { zoomControl: false, tap: true, maxBounds: seoul(), maxBoundsViscosity: 1, minZoom: 10, maxZoom: 18, zoomSnap: 0.25 }).setView([37.553, 127.04], 14);
   addBase(map);
   L.control.zoom({ position: 'topright' }).addTo(map);
-  const group = L.markerClusterGroup({
+  map.createPane('region').style.zIndex = 450;
+  pins = L.markerClusterGroup({
     showCoverageOnHover: false, maxClusterRadius: 38, spiderfyOnMaxZoom: true,
     iconCreateFunction: (c) => L.divIcon({ className: '', html: `<span class="cl">${c.getChildCount()}</span>`, iconSize: [30, 30] }),
   });
-  const shown = places.filter((p) => filter.has(p.key));
-  for (const p of shown) {
-    const m = L.marker([p.lat, p.lng], { icon: pinIcon(p.key, p.id === focusId), title: p.addr, keyboard: true, riseOnHover: true });
-    m.on('click', () => { focusId = p.id; group.eachLayer((x) => x.setIcon(pinIcon(x.options.k, x.options.pid === focusId))); showSheet(p); map.panTo([p.lat, p.lng]); });
-    m.options.k = p.key; m.options.pid = p.id;
-    group.addLayer(m);
+  map.addLayer(pins);
+  map.on('click', () => { const sh = $('.sheet'); if (sh) sh.hidden = true; });
+  const f = places.find((p) => p.id === focusId);
+  if (f) { region = { gu: f.codes.sgg, dong: f.codes.dong || null }; }
+  drawPins();
+  setRegion(region.gu, region.dong, { fit: !f, seq });
+  if (f) {
+    const m = pins.getLayers().find((x) => x.options.pid === f.id);
+    if (m) pins.zoomToShowLayer(m, () => map.setView([f.lat, f.lng], 17));
+    showSheet(f);
   }
-  map.addLayer(group);
-  const f = shown.find((p) => p.id === focusId);
-  if (f) { group.zoomToShowLayer(group.getLayers().find((m) => m.options.pid === f.id), () => map.setView([f.lat, f.lng], 17)); showSheet(f); }
-  else if (shown.length) map.fitBounds(L.latLngBounds(shown.map((p) => [p.lat, p.lng])), { padding: [30, 30] });
-  map.on('click', () => { $('.sheet').hidden = true; });
+}
+function drawPins() {
+  if (!pins) return;
+  pins.clearLayers();
+  for (const p of places.filter((x) => filter.has(x.key) && inRegion(x))) {
+    const m = L.marker([p.lat, p.lng], { icon: pinIcon(p.key, p.id === focusId), title: p.addr, keyboard: true, riseOnHover: true });
+    m.on('click', () => { focusId = p.id; pins.eachLayer((x) => x.setIcon(pinIcon(x.options.k, x.options.pid === focusId))); showSheet(p); map.panTo([p.lat, p.lng]); });
+    m.options.k = p.key; m.options.pid = p.id;
+    pins.addLayer(m);
+  }
+}
+const SGG_STYLE = { pane: 'region', weight: 1.6, color: '#2d4a9a', opacity: 0.75, fillColor: '#2d4a9a', fillOpacity: 0.05 };
+async function setRegion(gu, dong, { fit = true, seq = mapSeq } = {}) {
+  region = { gu: gu || null, dong: dong || null };
+  const cb = $('.crumb'); if (cb) cb.innerHTML = crumbHtml();
+  const sh = $('.sheet'); if (sh && fit) sh.hidden = true; // 사용자가 구·동을 바꾸면 열린 카드는 닫는다
+  drawPins();
+  try {
+    if (!guList) guList = (await jget(`sgg/${SEOUL_SGG}.json`)).features;
+    if (gu && !dongCache[gu]) dongCache[gu] = (await jget(`dong/${gu}.json`)).features;
+  } catch { /* 경계를 못 받으면 핀·배경 지도만 쓴다 */ }
+  if (seq !== mapSeq || !map) return;
+  if (regionLayer) { map.removeLayer(regionLayer); regionLayer = null; }
+  const cb2 = $('.crumb'); if (cb2) cb2.innerHTML = crumbHtml();
+  if (!guList) return;
+  const lay = L.layerGroup();
+  const label = (poly, text, n, cls, go) => {
+    poly.bindTooltip(`<b>${esc(text)}</b>${n ? `<em>${n}</em>` : ''}`, { permanent: true, direction: 'center', className: 'rg ' + cls, opacity: 1, interactive: true });
+    // 이름표를 눌러도 그 구·동으로 들어간다 (핀이 이름표를 가려도 영역을 누르면 되고, 이름표를 눌러도 된다)
+    poly.on('tooltipopen', (e) => { const el = e.tooltip.getElement(); if (el && !el._rg) { el._rg = 1; L.DomEvent.on(el, 'click', (ev) => { L.DomEvent.stopPropagation(ev); go(); }); } });
+  };
+  if (!gu) {
+    // 시 단계: 25개 구를 칠하고 구 이름 + 점검 필요 곳 수를 보여 준다. 탭하면 그 구로 들어간다
+    for (const g of guList) {
+      const code = g.properties.code, ps = places.filter((p) => p.codes.sgg === code), has = ps.length > 0;
+      const poly = L.geoJSON(g, { style: { ...SGG_STYLE, fillColor: has ? '#d0479a' : '#8b91a1', fillOpacity: has ? 0.1 + Math.min(0.12, NEED_OF(ps) / 100) : 0, weight: has ? 2.2 : 1, dashArray: has ? null : '3 4' } });
+      poly.on('click', (e) => { L.DomEvent.stopPropagation(e); setRegion(code, null); });
+      label(poly, g.properties.name.replace(/구$/, ''), has ? NEED_OF(ps) : 0, has ? 'has' : 'none', () => setRegion(code, null));
+      lay.addLayer(poly);
+    }
+    regionLayer = lay.addTo(map);
+    if (fit) map.flyToBounds(seoul(), { padding: [10, 10], duration: 0.6 });
+    return;
+  }
+  const gf = guList.find((g) => g.properties.code === gu);
+  // 구 단계: 이 구의 동을 칠하고 동 이름 + 곳 수. 선택한 동은 강조
+  const dl = dongCache[gu] || [];
+  const outline = L.geoJSON(gf, { style: { ...SGG_STYLE, fill: false, weight: 3, opacity: 0.9, interactive: false } }); lay.addLayer(outline);
+  for (const d of dl) {
+    const code = d.properties.code, ps = places.filter((p) => p.codes.dong === code), sel = code === dong;
+    const poly = L.geoJSON(d, { style: { ...SGG_STYLE, weight: sel ? 3.2 : 1.2, color: sel ? '#152e7d' : '#5b6fb5', fillColor: '#d0479a', fillOpacity: sel ? 0 : ps.length ? 0.03 + Math.min(0.06, NEED_OF(ps) / 100) : 0 } });
+    poly.on('click', (e) => { L.DomEvent.stopPropagation(e); setRegion(gu, code); });
+    if (!dong || sel) label(poly, d.properties.name, ps.length ? NEED_OF(ps) : 0, sel ? 'sel' : ps.length ? 'has' : 'none', () => setRegion(gu, code));
+    lay.addLayer(poly);
+  }
+  regionLayer = lay.addTo(map);
+  if (fit) {
+    const target = dong && dl.find((d) => d.properties.code === dong) || gf;
+    map.flyToBounds(L.geoJSON(target).getBounds(), { padding: [24, 24], duration: 0.6, maxZoom: dong ? 17 : 15 });
+  }
 }
 const seoul = () => L.latLngBounds([37.41, 126.76], [37.70, 127.19]); // 지도 범위: 서울시
-// 배경 지도: OpenFreeMap(키 불필요) 벡터 지도에서 건물·건물 이름·장소 표시(아파트 포함) 레이어를 뺀다.
+// 배경 지도: OpenFreeMap liberty(색이 살아 있는 벡터 지도, 키 불필요). 건물·건물 이름·장소 표시(아파트 포함)는 레이어에서 뺀다.
 // 받지 못하면 OpenStreetMap 이미지 타일로 대신한다 (이 경우 건물 표시가 보인다)
-const HIDE = /building|poi|housenumber/;
+const HIDE = /building|housenumber|^poi/; // 정류장·역 표시(poi_transit)에도 아파트 이름이 붙어 있어 함께 뺀다
 const ATTR = '<a href="https://openfreemap.org">OpenFreeMap</a> © <a href="https://www.openmaptiles.org/">OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
 function addBase(m) {
   const osm = () => L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { minZoom: 10, maxZoom: 18, keepBuffer: 1, updateWhenIdle: true, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' }).addTo(m);
   if (!(L.maplibreGL && window.maplibregl)) return osm();
-  fetch('https://tiles.openfreemap.org/styles/positron').then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }).then((st) => {
+  fetch('https://tiles.openfreemap.org/styles/liberty').then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }).then((st) => {
     st.layers = st.layers.filter((l) => !HIDE.test(l.id));
+    // 글자는 한글 이름 먼저 (영문 병기 줄임)
+    for (const l of st.layers) { const tf = l.layout && l.layout['text-field']; if (tf && JSON.stringify(tf).includes('name') && !/shield/.test(l.id)) l.layout['text-field'] = ['coalesce', ['get', 'name:ko'], ['get', 'name']]; }
     if (!m._container.isConnected) return;
     L.maplibreGL({ style: st, attribution: ATTR }).addTo(m).getContainer().classList.add('vbase');
   }).catch(() => { if (m._container.isConnected) osm(); });
@@ -222,7 +301,8 @@ document.addEventListener('click', (e) => {
   } else if (key === 'place' || key === 'detail') { if (dialog.open) dialog.close(); placeDetail(places.find((p) => p.id === id)); }
   else if (key === 'show') { focusId = id; go(1); }
   else if (key === 'rtab') { rtab = +id; render(); scrollTo(0, 0); }
-  else if (key === 'filter') { filter.has(id) ? filter.delete(id) : filter.add(id); render(); }
+  else if (key === 'filter') { filter.has(id) ? filter.delete(id) : filter.add(id); b.classList.toggle('on', filter.has(id)); drawPins(); }
+  else if (key === 'region') { const lv = !id ? [null, null] : id.length === 5 ? [id, null] : [region.gu, id]; setRegion(lv[0], lv[1]); const sh = $('.sheet'); if (sh) sh.hidden = true; }
   else if (key === 'locate') {
     if (!navigator.geolocation || !map) return;
     navigator.geolocation.getCurrentPosition((pos) => { const ll = [pos.coords.latitude, pos.coords.longitude]; if (!seoul().contains(ll)) { modal('내 위치', '<p>지금 계신 곳은 서울 밖이라 이 지도에 표시할 수 없어요. 이 지도는 서울시만 보여 줘요.</p>'); return; } L.circleMarker(ll, { radius: 8, color: '#fff', weight: 3, fillColor: '#2a6cf6', fillOpacity: 1 }).addTo(map); map.setView(ll, 16); }, () => alert('현재 위치를 가져오지 못했어요.'), { timeout: 8000 });
