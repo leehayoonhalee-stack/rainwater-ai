@@ -262,7 +262,7 @@ function analysis() {
   const st = r && r.stage, bx = r && r.res && r.res.bbox, pc = (v) => Math.round(v * 100);
   const gk = r && r.res ? r.res.gradeKey || 'unknown' : '';
   const tag = bx ? (st === 'scan' ? `빗물받이 ${pc(r.res.detConf || 0)}%` : `빗물받이 · ${NAME[gk]}${gk !== 'unknown' ? ` (${esc(ACTION[gk].label)})` : ''}`) : '';
-  if (r && r.url) out += `<div class="shot"><img src="${r.url}" alt="올린 사진">${st === 'find' ? '<i class="seek"></i>' : ''}${bx && st !== 'find' ? `<i class="box${st === 'scan' ? ' scan' : ''}${bx[1] < 0.09 ? ' in' : ''}" style="left:${bx[0] * 100}%;top:${bx[1] * 100}%;width:${(bx[2] - bx[0]) * 100}%;height:${(bx[3] - bx[1]) * 100}%"><span>${r.marks ? `<img class="marks" src="${r.marks}" alt="">` : ''}</span><u></u><u></u><u></u><u></u><b>${tag}</b></i>` : ''}</div>`;
+  if (r && r.url) out += `<div class="shot"><img src="${r.url}" alt="올린 사진">${st === 'find' ? '<i class="seek"></i>' : ''}${bx && st !== 'find' ? `<i class="box${st === 'scan' ? ' scan' : ''}${bx[1] < 0.09 ? ' in' : ''}" style="left:${bx[0] * 100}%;top:${bx[1] * 100}%;width:${(bx[2] - bx[0]) * 100}%;height:${(bx[3] - bx[1]) * 100}%"><span>${r.marks ? marksSvg(r.marks) : ''}</span><u></u><u></u><u></u><u></u><b>${tag}</b></i>` : ''}</div>`;
   if (r && r.busy) out += `<p class="status">${esc(r.busy)}</p>`;
   else if (st === 'find') out += '<p class="status">빗물받이 위치를 찾는 중이에요…</p>';
   else if (st === 'scan') out += '<p class="status">막힘 정도를 살펴보는 중이에요…</p>';
@@ -273,7 +273,7 @@ function analysis() {
      <p>권장 행동: <b>${esc(ACTION[k].action)}</b>${r.res.prob != null ? `<br>모델 확신 ${pc(r.res.prob)}%` : ''}${r.res.risk ? ` · 위험 점수 ${r.res.risk.score}` : ''}</p>
      ${pr ? `<div class="probs" aria-label="등급별 확률">${['high', 'mid', 'low', 'capped'].map((g) => `<div class="g-${g}${g === k ? ' top' : ''}"><span>${NAME[g]}</span><i><b style="width:${pc(pr[g] || 0)}%"></b></i><em>${pc(pr[g] || 0)}%</em></div>`).join('')}</div>` : ''}
      ${bx ? `<small>빗물받이 위치 확신 ${pc(r.res.detConf || 0)}% · 칸 안만 잘라서 등급을 매겼어요</small>
-     ${r.marks ? '<small>외곽선은 색으로 추린 낙엽·이물질 후보예요 (참고 표시이고, 등급은 모델이 따로 매겨요)</small>' : ''}` : ''}
+     ${r.marks ? `<small>이물질 외곽선 ${r.marks.length}곳은 테스트 이미지에 미리 따 둔 표시예요 · 등급은 모델이 방금 매겼어요</small>` : ''}` : ''}
      ${(r.res.reasons || []).length ? `<small>${r.res.reasons.map(esc).join(' · ')}</small>` : ''}
      ${r.mock ? '<small>개발용 가짜 판정(?mock)이에요.</small>' : ''}`;
   }
@@ -294,59 +294,19 @@ function refsHtml() {
 }
 const refAllModal = () => modal(`테스트 이미지 ${REF_N}장`, `<div class="refs">${Array.from({ length: REF_N }, refCard).join('')}</div>` +
   `<a class="primary ghost" href="./ref/dalbit-ref-15.zip" download="달빗_테스트이미지_15장.zip">${REF_N}장 한꺼번에 받기 (3.6MB)</a>`);
-// 네모 칸 안에서 낙엽·이물질로 보이는 덩어리를 색으로 추려 외곽선을 딴다 (갈색·주황·노랑·초록 계열이고 회색 철망·아스팔트가 아닌 곳).
-// 등급 모델과는 별개인 참고 표시다. 작은 격자에서 고른 뒤 부드럽게 키워, 덩어리마다 어두운 외곽선과 옅은 속 칠을 한 투명 그림을 돌려준다
-async function debrisMarks(url, bx) {
-  try {
-    const im = new Image(); im.src = url; await im.decode();
-    const W = im.naturalWidth, H = im.naturalHeight, w = (bx[2] - bx[0]) * W, h = (bx[3] - bx[1]) * H;
-    const cols = 72, rows = Math.max(8, Math.min(110, Math.round((cols * h) / w))), U = 5;
-    const c = document.createElement('canvas'); c.width = cols; c.height = rows;
-    const g = c.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high';
-    g.drawImage(im, bx[0] * W, bx[1] * H, w, h, 0, 0, cols, rows);
-    const d = g.getImageData(0, 0, cols, rows);
-    let m = new Float32Array(cols * rows);
-    for (let i = 0; i < cols * rows; i++) {
-      const R = d.data[i * 4] / 255, G = d.data[i * 4 + 1] / 255, B = d.data[i * 4 + 2] / 255;
-      const mx = Math.max(R, G, B), mn = Math.min(R, G, B), df = Math.max(mx - mn, 1e-6), sat = mx ? (mx - mn) / mx : 0;
-      const hue = 60 * (mx === R ? (((G - B) / df) % 6 + 6) % 6 : mx === G ? (B - R) / df + 2 : (R - G) / df + 4);
-      const paint = sat > 0.55 && mx > 0.6 && hue > 30 && hue < 62; // 도로의 노란 선은 뺀다
-      m[i] = sat > 0.22 && mx > 0.2 && hue > 8 && hue < 165 && !paint ? 1 : 0;
-    }
-    for (let pass = 0; pass < 2; pass++) { // 흩어진 점은 지우고 덩어리는 잇는다 (3×3 평균 두 번)
-      const n = new Float32Array(cols * rows);
-      for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
-        let t = 0, k = 0;
-        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const yy = y + dy, xx = x + dx; if (yy >= 0 && yy < rows && xx >= 0 && xx < cols) { t += m[yy * cols + xx]; k++; } }
-        n[y * cols + x] = t / k;
-      }
-      m = n;
-    }
-    for (let i = 0; i < cols * rows; i++) { d.data[i * 4] = d.data[i * 4 + 1] = d.data[i * 4 + 2] = 255; d.data[i * 4 + 3] = Math.round(255 * m[i]); }
-    g.putImageData(d, 0, 0);
-    const OW = cols * U, OH = rows * U, o = document.createElement('canvas'); o.width = OW; o.height = OH;
-    const og = o.getContext('2d', { willReadFrequently: true }); og.imageSmoothingEnabled = true; og.imageSmoothingQuality = 'high';
-    og.drawImage(c, 0, 0, OW, OH); // 부드럽게 키운 뒤 절반을 기준으로 안·밖을 가른다
-    const od = og.getImageData(0, 0, OW, OH), A = od.data, inn = new Uint8Array(OW * OH);
-    let n = 0;
-    for (let i = 0; i < OW * OH; i++) if (A[i * 4 + 3] > 118) { inn[i] = 1; n++; }
-    if (n < OW * OH * 0.004) return null;
-    const at = (x, y) => x >= 0 && y >= 0 && x < OW && y < OH && inn[y * OW + x];
-    for (let y = 0; y < OH; y++) for (let x = 0; x < OW; x++) {
-      const i = (y * OW + x) * 4, me = inn[y * OW + x];
-      const near = (r) => at(x - r, y) && at(x + r, y) && at(x, y - r) && at(x, y + r) && at(x - r, y - r) && at(x + r, y + r) && at(x - r, y + r) && at(x + r, y - r);
-      if (me && !near(3)) { A[i] = 12; A[i + 1] = 26; A[i + 2] = 74; A[i + 3] = 245; }                 // 외곽선: 어두운 남색
-      else if (me) { A[i] = 255; A[i + 1] = 255; A[i + 2] = 255; A[i + 3] = 46; }                       // 속: 아주 옅게
-      else if (at(x - 2, y) || at(x + 2, y) || at(x, y - 2) || at(x, y + 2)) { A[i] = A[i + 1] = A[i + 2] = 255; A[i + 3] = 170; } // 바깥 테두리: 어두운 바닥에서도 보이게 흰 선
-      else A[i + 3] = 0;
-    }
-    og.putImageData(od, 0, 0);
-    return o.toDataURL('image/png');
-  } catch { return null; }
-}
+// 테스트 이미지의 이물질 외곽선 (mobile/ref/outlines.json): 보는 사람이 알아보기 쉽게 GPT로 미리 따 둔 표시다.
+// 좌표는 그 사진에서 모델이 찾는 네모 칸 안의 비율(0~1)이라, 모델이 방금 찾은 칸에 그대로 얹는다. 등급은 언제나 모델이 그 자리에서 매긴다.
+// 직접 올린 사진에는 외곽선이 없다 (모델의 네모 칸과 등급만 보여 준다)
+let outlinesP = null;
+const refOutlines = (i) => (outlinesP || (outlinesP = fetch('./ref/outlines.json').then((r) => (r.ok ? r.json() : {})).catch(() => ({}))))
+  .then((o) => { const p = o[refNo(i)]; return p && p.length ? p : null; });
+const marksSvg = (polys) => {
+  const d = polys.map((p) => 'M' + p.map(([x, y]) => (x * 1000).toFixed(0) + ' ' + (y * 1000).toFixed(0)).join('L') + 'Z').join('');
+  return `<svg class="marks" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true"><path class="h" d="${d}"/><path d="${d}"/></svg>`;
+};
 let judgeSeq = 0;
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
-async function runJudge(file) {
+async function runJudge(file, refIdx = -1) {
   const my = ++judgeSeq;
   if (lastJudge && lastJudge.url) URL.revokeObjectURL(lastJudge.url);
   const url = URL.createObjectURL(file);
@@ -364,10 +324,10 @@ async function runJudge(file) {
     let marks = null;
     if (!calm) {
       await pause(Math.max(0, 3200 - (performance.now() - t0))); if (my !== judgeSeq) return;
-      marks = res.bbox ? await debrisMarks(url, res.bbox) : null; if (my !== judgeSeq) return;
+      marks = res.bbox && refIdx >= 0 ? await refOutlines(refIdx) : null; if (my !== judgeSeq) return;
       if (res.bbox) { lastJudge = { url, res, marks, mock: eng.mock, stage: 'scan' }; if (tab === 2) render(); await pause(3200); if (my !== judgeSeq) return; }
     }
-    if (calm && res.bbox) marks = await debrisMarks(url, res.bbox);
+    if (calm && res.bbox && refIdx >= 0) marks = await refOutlines(refIdx);
     if (my !== judgeSeq) return;
     lastJudge = { url, res, marks, mock: eng.mock, stage: 'done' };
   } catch (e) {
@@ -440,7 +400,7 @@ document.addEventListener('click', (e) => {
   else if (key === 'refview') modal('테스트 이미지 ' + (+id + 1), `<img class="big" src="${refFile(+id)}" alt="테스트 이미지 ${+id + 1}"><div class="refacts">${refActs(+id)}</div>` + action('refall', `${REF_N}장 목록으로`, 'primary ghost'));
   else if (key === 'reftry') { // 이 사진을 그대로 판정에 올려 본다
     if (dialog.open) dialog.close();
-    fetch(refFile(+id)).then((r) => { if (!r.ok) throw new Error(r.status); return r.blob(); }).then((bl) => { scrollTo(0, 0); runJudge(bl); }).catch(() => modal('테스트 이미지', '<p>사진을 불러오지 못했어요. 네트워크를 확인해 주세요.</p>'));
+    fetch(refFile(+id)).then((r) => { if (!r.ok) throw new Error(r.status); return r.blob(); }).then((bl) => { scrollTo(0, 0); runJudge(bl, +id); }).catch(() => modal('테스트 이미지', '<p>사진을 불러오지 못했어요. 네트워크를 확인해 주세요.</p>'));
   }
   else if (key === 'rtab') { rtab = +id; render(); scrollTo(0, 0); }
   else if (key === 'filter') { filter.has(id) ? filter.delete(id) : filter.add(id); b.classList.toggle('on', filter.has(id)); drawPins(); }
