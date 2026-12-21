@@ -52,7 +52,7 @@ while (queue.length) {
     for (const m of src.matchAll(/url\(\s*["']?([^"')]+)["']?\s*\)/g)) refs.push(m[1]);
     for (const m of src.matchAll(/@import\s+["']([^"']+)["']/g)) refs.push(m[1]);
   } else {
-    for (const m of src.matchAll(/\bimport\s+(?:[\w*{}\s,$]+?\s+from\s+)?["']([^"']+)["']/g)) refs.push(m[1]);
+    for (const m of src.matchAll(/\bimport\s*(?:[\w*{}\s,$]+?\s*from\s*)?["']([^"']+)["']/g)) refs.push(m[1]);
     for (const m of src.matchAll(/\bimport\(\s*["']([^"']+)["']\s*\)/g)) refs.push(m[1]);
     for (const m of src.matchAll(/new URL\(\s*(["'])([^"'`$]+)\1\s*,\s*import\.meta\.url\s*\)/g)) refs.push(m[2]);
   }

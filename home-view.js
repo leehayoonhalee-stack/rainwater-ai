@@ -9,7 +9,7 @@ function setDesk(on) {
   try { localStorage.setItem(KEY, on ? '1' : '0'); } catch { return; } // 저장하지 못하면 바꾸지 않는다
   location.reload();
 }
-mountViewToggle(btn, { isDesk: () => document.documentElement.classList.contains('desk'), onSwitch: setDesk });
+if (btn) mountViewToggle(btn, { isDesk: () => document.documentElement.classList.contains('desk'), onSwitch: setDesk });
 if (EMBED) {
   // 컴퓨터의 휴대폰 배치 안에서 관제 대시보드로 갈 때는 바깥 화면이 옮겨 간다 (안쪽 틀에만 열리지 않게)
   addEventListener('click', (e) => {

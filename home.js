@@ -210,11 +210,17 @@ function autoTour() {
   setTimeout(() => { if (location.hash === '#qr' && !window.__dalbitTourUi) startTour($('#home-tour')); }, 700);
 }
 
+// 도시 모형: 홈이 처음 보일 때 한 번만 그린다 (실패하면 기존 그림이 남는다)
+let miniDone = false;
+function startMiniature() {
+  if (miniDone) return; miniDone = true;
+  import('./miniature.js').then(({ drawMiniature }) => drawMiniature($('.city'))).catch((e) => { miniDone = false; console.warn(e); });
+}
 export function initHome() {}
 export function showHome() {
   // QR 로 들어오면(#qr) 둘러보기 단추를 파란 큰 단추로 하고, 둘러보기를 바로 한 번 시작한다
   const qr = location.hash === '#qr';
   $('#view-home').classList.toggle('from-qr', qr);
-  start(); fillRain();
+  startMiniature(); fillRain(); // 홈 하단 요약(판정 사례·추천 경로)은 뺐다
   if (qr) autoTour();
 }

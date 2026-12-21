@@ -1,0 +1,49 @@
+.hm { position: absolute; inset: 0; overflow: hidden; background: radial-gradient(120% 90% at 50% 40%, #ecebe8, #d9d6d0); touch-action: none; cursor: grab; outline: none; user-select: none; -webkit-user-select: none; }
+.hm.dragging { cursor: grabbing; }
+.hm:focus-visible { outline: 2px solid #2639ed; outline-offset: -2px; }
+.hm-plane { position: absolute; left: 50%; top: 50%; }
+.hm-over { position: absolute; inset: 0; pointer-events: none; }
+.hm-over > * { pointer-events: auto; }
+.hm-over > .hm-lbl { pointer-events: none; }
+.hm-svg { position: absolute; inset: 0; display: block; }
+.hm-lbl { position: absolute; pointer-events: none; white-space: nowrap; translate: -50% -50%; font: 650 11px/1 var(--font, system-ui); color: #6e6a63; letter-spacing: -.02em; text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 2px #fff; }
+.hm-dong { font-size: 12px; color: #55524c; opacity: .92; }
+.hm-road { font-size: 10px; font-weight: 600; color: #7d7970; }
+.hm-lm { font-size: 12px; font-weight: 750; color: #26304f; display: inline-flex; gap: 5px; align-items: center; }
+.hm-lm i { width: 7px; height: 7px; border-radius: 50%; background: #2639ed; box-shadow: 0 0 0 3px #fff; }
+.hm-pinwrap { position: absolute; width: 0; height: 0; }
+.hm-pin { position: absolute; translate: -50% -50%; width: 38px; height: 38px; border: 0; border-radius: 999px; display: grid; place-items: center; color: #171719; cursor: pointer; box-shadow: 0 3px 8px #0003, 0 1px 2px #0002; outline-offset: 2px; transition: scale .18s; }
+.hm-pin:hover, .hm-pin.on { scale: 1.13; }
+.hm-pin.on { box-shadow: 0 0 0 3px #19191b, 0 3px 8px #0003; }
+.hm-pin:focus-visible { outline: 1px solid #000a; }
+.hm-ctl { position: absolute; right: 12px; top: 12px; z-index: 60; display: flex; flex-direction: column; gap: 6px; }
+.hm-ctl button { width: 36px; height: 36px; border: 0; border-radius: 12px; display: grid; place-items: center; background: #19191b; color: #fafafa; cursor: pointer; box-shadow: 0 3px 10px #0003; transition: scale .15s, background .15s; }
+.hm-ctl button:hover { background: #34343a; }
+.hm-ctl button:active { scale: .92; }
+.hm-ctl button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.hm-hint { position: absolute; left: 14px; top: 14px; z-index: 60; margin: 0; padding: 7px 11px; border-radius: 10px; background: #19191bcc; color: #fafafa; font-size: 12px; pointer-events: none; }
+.hm-detail { position: absolute; z-index: 70; left: 50%; bottom: 14px; translate: -50% 0; box-sizing: border-box; width: 330px; max-width: calc(100% - 24px); padding: 12px; border-radius: 16px; background: #19191b; color: #fafafa; box-shadow: 0 8px 26px #0004; display: grid; gap: 9px; cursor: default; letter-spacing: -.012em; animation: hm-in .16s ease-out; }
+@keyframes hm-in { from { opacity: 0; translate: -50% 8px; } }
+.hm-d-head { display: grid; gap: 3px; padding-right: 24px; position: relative; }
+.hm-d-head b { font-size: 14px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hm-d-head span { font-size: 11px; opacity: .68; }
+.hm-d-x { position: absolute; right: -4px; top: -4px; width: 26px; height: 26px; border: 0; border-radius: 8px; background: transparent; color: inherit; cursor: pointer; display: grid; place-items: center; }
+.hm-d-x:hover { background: #ffffff1a; }
+.hm-d-row { display: grid; grid-template-columns: 28px 66px 1fr; align-items: center; gap: 8px; font-size: 13px; }
+.hm-d-ic { width: 28px; height: 28px; border-radius: 999px; display: grid; place-items: center; color: #171719; background: #96c5ff; }
+.hm-d-risk { background: #ffcf69; }
+.hm-d-k { font-size: 11.5px; opacity: .72; }
+.hm-d-v { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.hm-d-v small { opacity: .7; font-size: 11px; }
+.hm-meter { width: 74px; height: 6px; border-radius: 999px; background: #ffffff26; overflow: hidden; flex: none; }
+.hm-meter i { display: block; height: 100%; border-radius: inherit; }
+.hm-d-photo { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px 6px 6px; border: 0; border-radius: 12px; background: #ffffff14; color: inherit; cursor: pointer; font: inherit; font-size: 13px; text-align: left; transition: background .15s, scale .15s; }
+.hm-d-photo:hover { background: #ffffff26; }
+.hm-d-photo:active { scale: .98; }
+.hm-d-photo:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.hm-d-photo img { margin-left: auto; width: 44px; height: 33px; object-fit: cover; border-radius: 7px; }
+.hm::before, .hm::after { content: ''; position: absolute; left: 0; right: 0; z-index: 50; pointer-events: none; backdrop-filter: blur(5px); transition: opacity .35s; }
+.hm::before { top: 0; height: 16%; -webkit-mask-image: linear-gradient(#000, transparent); mask-image: linear-gradient(#000, transparent); }
+.hm::after { bottom: 0; height: 18%; -webkit-mask-image: linear-gradient(transparent, #000); mask-image: linear-gradient(transparent, #000); }
+.hm.flat::before, .hm.flat::after { opacity: 0; }
+@media (prefers-reduced-motion: reduce) { .hm-detail { animation: none; } }

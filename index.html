@@ -36,84 +36,71 @@
 <link rel="stylesheet" href="./styles.css">
 <link rel="stylesheet" href="./judge-extra.css">
 <link rel="stylesheet" href="./map-theme.css">
+<link rel="stylesheet" href="./district.css">
+<script type="module" src="./district.js"></script>
 </head>
 <body>
 <a class="skip" href="#main">본문으로 건너뛰기</a>
 
 <header class="top">
   <a class="brand" href="#home" aria-label="달빗 홈">
-    <img src="./icon.svg" alt="" width="28" height="28">
-    <strong>달빗</strong>
+    <svg class="wordmark" viewBox="0 0 170 66" role="img" aria-label="달빗" stroke-linecap="round" stroke-linejoin="round" fill="none">
+      <defs>
+        <linearGradient id="lg-y" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="66"><stop offset="0" stop-color="#ffe27a"/><stop offset=".55" stop-color="#f7c53f"/><stop offset="1" stop-color="#eda92a"/></linearGradient>
+        <path id="lg-sp" d="M0-6C.8-1.8 1.8-.8 6 0 1.8.8.8 1.8 0 6-.8 1.8-1.8.8-6 0-1.8-.8-.8-1.8 0-6z"/>
+        <g id="lg-glyphs">
+          <!-- 달: ㄷ + ㅏ + ㄹ -->
+          <path d="M34 12H13v17h21"/><path d="M50 7v26M50 20h8"/><path d="M15 41h22v8H15v9h22"/>
+          <!-- 빗: ㅂ(ㅁ 모양) + ㅣ + ㅅ -->
+          <path d="M82 9v19M104 9v19M82 18h22M82 28h22"/><path d="M122 7v26"/><path d="M98 41q-1 11-15 16M98 46q4 7 16 11"/>
+        </g>
+      </defs>
+      <use href="#lg-glyphs" stroke="#1d2b4f" stroke-width="15"/>
+      <use href="#lg-glyphs" stroke="url(#lg-y)" stroke-width="8.5"/>
+      <use href="#lg-glyphs" stroke="#fff6cf" stroke-width="2.2" opacity=".75" transform="translate(-1.6 -1.8)"/>
+      <use href="#lg-sp" x="6" y="30" fill="#f7c53f" transform="scale(.8)"/>
+      <use href="#lg-sp" x="150" y="12" fill="#f7c53f"/>
+      <use href="#lg-sp" x="160" y="50" fill="#f7c53f" transform="scale(.7)"/>
+    </svg>
   </a>
+  <div class="partners" aria-label="협력 기관">
+    <ul class="pt-track">
+      <li class="pt-moee"><img src="./home/partners/moee.svg" alt="기후에너지환경부" loading="eager" decoding="async"></li><li class="pt-kwater"><img src="./home/partners/kwater.svg" alt="한국수자원공사" loading="eager" decoding="async"></li><li class="pt-keco"><img src="./home/partners/keco.png" alt="한국환경공단" loading="eager" decoding="async"></li><li class="pt-keiti"><img src="./home/partners/keiti.svg" alt="한국환경산업기술원" loading="eager" decoding="async"></li>
+      <li aria-hidden="true" class="pt-moee"><img src="./home/partners/moee.svg" alt="" loading="eager" decoding="async"></li><li aria-hidden="true" class="pt-kwater"><img src="./home/partners/kwater.svg" alt="" loading="eager" decoding="async"></li><li aria-hidden="true" class="pt-keco"><img src="./home/partners/keco.png" alt="" loading="eager" decoding="async"></li><li aria-hidden="true" class="pt-keiti"><img src="./home/partners/keiti.svg" alt="" loading="eager" decoding="async"></li>
+    </ul>
+  </div>
   <span class="top-where" id="top-where" aria-hidden="true"></span>
-  <nav class="tabs" aria-label="화면 이동">
-    <a href="#home" data-tab="home">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10.5 12 4l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z"/></svg>
-      <span>홈</span>
-    </a>
-    <a href="#judge" data-tab="judge">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h1.2l1-1.6A1 1 0 0 1 9.6 4h4.8a1 1 0 0 1 .9.4l1 1.6h1.2A2.5 2.5 0 0 1 20 8.5v8a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5z"/><circle cx="12" cy="12.5" r="3.2"/></svg>
-      <span>AI 판정</span>
-    </a>
-    <a href="#report" data-tab="report">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V11M12 20V5M19 20v-7M3.5 20h17"/></svg>
-      <span>리포트</span>
-    </a>
-  </nav>
-  <button type="button" class="top-view" id="top-view" aria-label="휴대폰 보기" title="휴대폰 보기">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="2.5" width="11" height="19" rx="2.4"/><path d="M11 18.3h2"/></svg>
-    <span>휴대폰 보기</span>
-  </button>
+<button type="button" class="tour-pill" id="home-tour" aria-haspopup="dialog">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg><span>1분 둘러보기</span></button>
 </header>
 
 <main id="main" tabindex="-1">
 
   <!-- ───────────── 홈 ───────────── -->
   <section id="view-home" class="view page home" aria-labelledby="h-home" hidden>
-    <div class="home-head has-puri">
-      <span class="home-puri" aria-hidden="true"></span>
-      <h1 id="h-home" class="t-title">비 오기 전, 막힌 빗물받이부터</h1>
-      <p class="home-sub"><span id="home-sub">지난 신고 사진 분석</span><button type="button" class="info-btn" id="home-basis" aria-label="자료 기준: 어떤 자료를 사용했나요?" aria-haspopup="dialog">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.2M12 7.8v.2"/></svg></button></p>
-      <button type="button" class="tour-pill" id="home-tour" aria-haspopup="dialog">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg><span>1분 둘러보기</span></button>
+    <div class="district">
+    <h1 id="h-home" class="visually-hidden">달빗 홈</h1>
+    <div class="city" role="group" aria-label="도시 모형에서 화면 선택">
+      <img src="./district.webp" alt="" width="1536" height="1024" fetchpriority="high">
+    </div>
     </div>
     <div class="home-msg" id="home-msg" role="status" hidden></div>
     <nav class="launch" aria-label="화면 선택">
-      <a class="lc" href="#judge">
+      <a class="lc" href="#judge" aria-label="AI 판정: 사진·영상">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h1.2l1-1.6A1 1 0 0 1 9.6 4h4.8a1 1 0 0 1 .9.4l1 1.6h1.2A2.5 2.5 0 0 1 20 8.5v8a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5z"/><circle cx="12" cy="12.5" r="3.2"/></svg>
-        <span class="lc-t"><b>AI 판정</b><span>내 사진으로 막힘 확인</span></span>
+        <span class="lc-t"><b>AI 판정</b><span>사진·영상</span></span>
       </a>
-      <a class="lc" href="#report">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V11M12 20V5M19 20v-7M3.5 20h17"/></svg>
-        <span class="lc-t"><b>리포트</b><span>통계·AI 시험 결과</span></span>
+      <a class="lc" href="#report" aria-label="리포트: 현황·성능">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><g style="fill:#2639ed;stroke:none"><rect x="3.5" y="11" width="4.2" height="9" rx="1.2"/><rect x="9.9" y="4" width="4.2" height="16" rx="1.2"/><rect x="16.3" y="8" width="4.2" height="12" rx="1.2"/></g></svg>
+        <span class="lc-t"><b>리포트</b><span>현황·성능</span></span>
       </a>
       <a class="lc lc-win" href="./ops.html" aria-label="관제 대시보드: 구청 점검·배정 업무">
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="12" rx="1.5"/><path d="M8.5 20h7M12 16.5V20M7 12.5l3-3 2.5 2 4-4"/></svg>
-        <span class="lc-t"><b>관제 대시보드</b><span>구청 점검·배정 업무</span></span>
+        <span class="lc-t"><b>관제 대시보드</b><span>점검·배정</span></span>
       </a>
     </nav>
     <div id="home-safety" hidden></div>
-    <div class="home-sum">
-      <div class="case" id="home-case">
-        <a class="case-link" id="home-case-link" href="./ops.html">
-          <span class="case-ph" id="home-case-ph"></span>
-          <span class="case-cap" id="home-case-cap"></span>
-        </a>
-        <button type="button" class="case-zoom icon-btn" id="home-case-zoom" aria-label="사진 크게 보기">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/></svg>
-        </button>
-      </div>
-      <section class="route-card" aria-labelledby="h-route">
-        <div class="rc-head">
-          <h2 id="h-route" class="t-card"><a class="rc-link" href="./ops.html">추천 경로 예시</a></h2>
-          <span class="rc-tag">지난 신고 기준</span>
-        </div>
-        <div class="mini-map" aria-hidden="true"><span class="mini-box" id="home-map"></span></div>
-        <p class="rc-wait" id="home-route-wait" role="status">경로 계산 중…</p>
-        <dl class="rc-nums" id="home-route" hidden></dl>
-      </section>
-    </div>
+
   </section>
 
   <!-- 지도 화면(#map · mapview.js)과 청소차 카메라 창은 빼 두었다. 장소 지도는 관제 대시보드(ops.html)에서 본다. 파일은 그대로 둔다 (backup/with-dashboard-and-map 브랜치). -->

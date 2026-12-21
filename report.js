@@ -6,6 +6,7 @@
 import { $, el, GRADES, ORDER, NEED, num, share, photoFrame, chip } from './ui.js';
 import * as D from './data.js';
 import { downloadXlsx } from './xlsx.js';
+import './report-select.js';
 const { loadSd } = D;
 
 const ymText = (ym) => `${ym.slice(0, 4)}.${ym.slice(4)}`;
