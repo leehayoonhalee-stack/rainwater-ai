@@ -129,6 +129,8 @@ dialog{max-height:85svh}
 .rg em{font-style:normal;margin-left:3px;padding:0 4px;border-radius:8px;background:#d0479a;color:#fff;font-size:10px;font-weight:700}
 .rg.none{background:rgba(255,255,255,.7)}.rg.none b{font-weight:500;color:#5d6478}
 .rg.sel{background:#152e7d}.rg.sel b{color:#fff;font-size:12px}
+.rg.dim{background:rgba(255,255,255,.94);box-shadow:0 0 0 1px #c5cbe0}.rg.dim b{font-weight:600;color:#4a5578}
+.rg.sel{box-shadow:0 2px 6px #152e7d55}.rg.sel b{font-size:13px}
 
 .leaflet-tooltip-pane{z-index:590}
 

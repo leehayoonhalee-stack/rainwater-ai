@@ -95,6 +95,7 @@ function mountMap() {
   map = L.map('leaf', { zoomControl: false, tap: true, maxBounds: seoul(), maxBoundsViscosity: 1, minZoom: 10, maxZoom: 18, zoomSnap: 0.25 }).setView([37.553, 127.04], 14);
   addBase(map);
   L.control.zoom({ position: 'topright' }).addTo(map);
+  map.createPane('mask').style.zIndex = 440; map.getPane('mask').style.pointerEvents = 'none';
   map.createPane('region').style.zIndex = 450;
   pins = L.markerClusterGroup({
     showCoverageOnHover: false, maxClusterRadius: 38, spiderfyOnMaxZoom: true,
@@ -130,6 +131,7 @@ async function setRegion(gu, dong, { fit = true, seq = mapSeq } = {}) {
   drawPins();
   try {
     if (!guList) guList = (await jget(`sgg/${SEOUL_SGG}.json`)).features;
+    if (!sido) sido = await jget('sido.json').then((j) => j.features).catch(() => null);
     if (gu && !dongCache[gu]) dongCache[gu] = (await jget(`dong/${gu}.json`)).features;
   } catch { /* 경계를 못 받으면 핀·배경 지도만 쓴다 */ }
   if (seq !== mapSeq || !map) return;
@@ -142,36 +144,72 @@ async function setRegion(gu, dong, { fit = true, seq = mapSeq } = {}) {
     // 이름표를 눌러도 그 구·동으로 들어간다 (핀이 이름표를 가려도 영역을 누르면 되고, 이름표를 눌러도 된다)
     poly.on('tooltipopen', (e) => { const el = e.tooltip.getElement(); if (el && !el._rg) { el._rg = 1; L.DomEvent.on(el, 'click', (ev) => { L.DomEvent.stopPropagation(ev); go(); }); } });
   };
+  const line = (f, st) => L.geoJSON(f, { style: { pane: 'region', fill: false, interactive: false, ...st } });
+  // 선택한 곳 밖을 흐리게 덮는다 (도로가 거의 안 보이고, 그 위에 경계선과 이름만 남는다)
+  const dimOut = (f, op = 0.86, outer = [WORLD]) => lay.addLayer(L.polygon([...outer, ...ringsOf(f)], { pane: 'mask', stroke: false, fillColor: '#eef1f7', fillOpacity: op, interactive: false }));
+  const seoulF = sido && sido.find((f) => f.properties.code === SEOUL_SGG);
+  // 서울 밖 이웃 시·군의 경계선 (가늘게). 늦게 받아도 지금 그림에만 얹는다
+  const neighbors = () => Promise.all(['41', '28'].map((c) => nbr[c] ? nbr[c] : jget(`sgg/${c}.json`).then((j) => (nbr[c] = j.features)))).then((ls) => {
+    if (regionLayer !== lay) return;
+    for (const fs of ls) lay.addLayer(line({ type: 'FeatureCollection', features: fs }, { weight: 1, color: '#8a93aa', opacity: 0.85 }));
+  }).catch(() => {});
+  // 다른 구: 경계선과 이름만 (누르면 그 구로)
+  const otherGus = (skip) => {
+    for (const g of guList) {
+      const code = g.properties.code; if (code === skip) continue;
+      const poly = L.geoJSON(g, { style: { ...SGG_STYLE, weight: 1.4, color: '#66739c', opacity: 0.95, fillOpacity: 0 } });
+      poly.on('click', (e) => { L.DomEvent.stopPropagation(e); setRegion(code, null); });
+      label(poly, g.properties.name, 0, 'dim', () => setRegion(code, null));
+      lay.addLayer(poly);
+    }
+  };
   if (!gu) {
-    // 시 단계: 25개 구를 칠하고 구 이름 + 점검 필요 곳 수를 보여 준다. 탭하면 그 구로 들어간다
+    // 시 단계: 서울 밖은 흐리게, 서울 테두리는 굵게. 25개 구를 또렷한 선으로 나누고 구 이름 + 점검 필요 곳 수를 보여 준다. 탭하면 그 구로 들어간다
+    if (seoulF) dimOut(seoulF);
     for (const g of guList) {
       const code = g.properties.code, ps = places.filter((p) => p.codes.sgg === code), has = ps.length > 0;
-      const poly = L.geoJSON(g, { style: { ...SGG_STYLE, fillColor: has ? '#d0479a' : '#8b91a1', fillOpacity: has ? 0.1 + Math.min(0.12, NEED_OF(ps) / 100) : 0, weight: has ? 2.2 : 1, dashArray: has ? null : '3 4' } });
+      const poly = L.geoJSON(g, { style: { ...SGG_STYLE, color: '#5a6fb3', opacity: 0.9, weight: 1.1, fillColor: has ? '#d0479a' : '#2d4a9a', fillOpacity: has ? 0.12 + Math.min(0.12, NEED_OF(ps) / 100) : 0.03 } });
       poly.on('click', (e) => { L.DomEvent.stopPropagation(e); setRegion(code, null); });
       label(poly, g.properties.name.replace(/구$/, ''), has ? NEED_OF(ps) : 0, has ? 'has' : 'none', () => setRegion(code, null));
       lay.addLayer(poly);
     }
-    regionLayer = lay.addTo(map);
+    if (seoulF) lay.addLayer(line(seoulF, { weight: 4, color: '#152e7d', opacity: 1 }));
+    regionLayer = lay.addTo(map); neighbors();
     if (fit) map.flyToBounds(seoul(), { padding: [10, 10], duration: 0.6 });
     return;
   }
   const gf = guList.find((g) => g.properties.code === gu);
-  // 구 단계: 이 구의 동을 칠하고 동 이름 + 곳 수. 선택한 동은 강조
   const dl = dongCache[gu] || [];
-  const outline = L.geoJSON(gf, { style: { ...SGG_STYLE, fill: false, weight: 3, opacity: 0.9, interactive: false } }); lay.addLayer(outline);
+  const df = dong && dl.find((d) => d.properties.code === dong);
+  // 구·동 단계: 선택한 구(동) 밖은 흐리게 덮고, 다른 구·동은 경계선과 이름만 남긴다
+  dimOut(gf, 0.55); // 옆 구도 살짝만 흐리게
+  if (df) dimOut(df, 0.35, ringsOf(gf).slice(0, 1)); // 같은 구의 옆 동은 살짝만 흐리게 (도로가 은은하게 보인다)
+  otherGus(gu);
+  if (seoulF) lay.addLayer(line(seoulF, { weight: 2.2, color: '#152e7d', opacity: 0.9 }));
   for (const d of dl) {
     const code = d.properties.code, ps = places.filter((p) => p.codes.dong === code), sel = code === dong;
-    const poly = L.geoJSON(d, { style: { ...SGG_STYLE, weight: sel ? 3.2 : 1.2, color: sel ? '#152e7d' : '#5b6fb5', fillColor: '#d0479a', fillOpacity: sel ? 0 : ps.length ? 0.03 + Math.min(0.06, NEED_OF(ps) / 100) : 0 } });
+    if (sel) continue; // 선택한 동은 맨 위에 따로 그린다
+    const poly = L.geoJSON(d, { style: dong
+      ? { ...SGG_STYLE, weight: 1.5, color: '#4a5c96', opacity: 1, fillOpacity: 0 }
+      : { ...SGG_STYLE, weight: 1.2, color: '#5a6fb3', opacity: 0.95, fillColor: '#d0479a', fillOpacity: ps.length ? 0.04 + Math.min(0.07, NEED_OF(ps) / 100) : 0 } });
     poly.on('click', (e) => { L.DomEvent.stopPropagation(e); setRegion(gu, code); });
-    if (!dong || sel) label(poly, d.properties.name, ps.length ? NEED_OF(ps) : 0, sel ? 'sel' : ps.length ? 'has' : 'none', () => setRegion(gu, code));
+    label(poly, d.properties.name, ps.length ? NEED_OF(ps) : 0, dong ? 'dim' : ps.length ? 'has' : 'none', () => setRegion(gu, code));
+    lay.addLayer(poly);
+  }
+  lay.addLayer(line(gf, { weight: df ? 2.6 : 4, color: '#152e7d', opacity: 1 }));
+  if (df) {
+    const ps = places.filter((p) => p.codes.dong === dong);
+    const poly = L.geoJSON(df, { style: { ...SGG_STYLE, weight: 4, color: '#152e7d', opacity: 1, fillOpacity: 0 } });
+    label(poly, df.properties.name, ps.length ? NEED_OF(ps) : 0, 'sel', () => setRegion(gu, dong));
     lay.addLayer(poly);
   }
   regionLayer = lay.addTo(map);
-  if (fit) {
-    const target = dong && dl.find((d) => d.properties.code === dong) || gf;
-    map.flyToBounds(L.geoJSON(target).getBounds(), { padding: [24, 24], duration: 0.6, maxZoom: dong ? 17 : 15 });
-  }
+  if (fit) map.flyToBounds(L.geoJSON(df || gf).getBounds(), { padding: [24, 24], duration: 0.6, maxZoom: dong ? 17 : 15 });
 }
+// 경계 한 덩이의 바깥 테두리들 (위도·경도 순) · 덮개의 바깥 네모
+const ringsOf = (f) => (f.geometry.type === 'Polygon' ? [f.geometry.coordinates[0]] : f.geometry.coordinates.map((c) => c[0])).map((r) => r.map(([x, y]) => [y, x]));
+const WORLD = [[20, 110], [20, 145], [50, 145], [50, 110]];
+let sido = null; const nbr = {};
 const seoul = () => L.latLngBounds([37.41, 126.76], [37.70, 127.19]); // 지도 범위: 서울시
 // 배경 지도: OpenFreeMap liberty(색이 살아 있는 벡터 지도, 키 불필요). 건물·건물 이름·장소 표시(아파트 포함)는 레이어에서 뺀다.
 // 받지 못하면 OpenStreetMap 이미지 타일로 대신한다 (이 경우 건물 표시가 보인다)
