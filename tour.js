@@ -139,6 +139,26 @@ async function opsMapMid() {
   m.scrollIntoView({ block: 'center', behavior: reduce.matches ? 'auto' : 'smooth' });
   await sleep(reduce.matches ? 50 : 500);
 }
+/** 대시보드 아래쪽 자료 보여 주기: 안쪽 화면을 지도 아래로 천천히 내린다 (기다리지 않고 내리기 시작만 한다) */
+async function opsDown() {
+  const f = q('iframe.ops'); let d = null, w = null;
+  try { d = f && f.contentDocument; w = f && f.contentWindow; } catch { return; }
+  if (!d || !w) return;
+  const se = d.scrollingElement || d.documentElement, inner = se.scrollHeight - w.innerHeight > 40;
+  const top = () => (inner ? se.scrollTop : scrollY), max = inner ? se.scrollHeight - w.innerHeight : document.documentElement.scrollHeight - innerHeight;
+  const from = top(), dist = Math.min(max - from, 2600), my = tok;
+  if (dist < 40) return;
+  if (reduce.matches) { (inner ? w : window).scrollTo(0, from + dist); return; }
+  const t0 = performance.now(), dur = 5200;
+  const tick = (now) => {
+    if (my !== tok) return;
+    const k = Math.min(1, (now - t0) / dur);
+    (inner ? w : window).scrollTo(0, from + dist * (k < 0.5 ? 2 * k * k : 1 - 2 * (1 - k) * (1 - k)));
+    if (k < 1) requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+  await sleep(200);
+}
 const M_STEPS = [
   { pg: 'm', t: '.rail', cap: '안녕하세요, 푸리예요! 관심 동네의 빗물받이 상태를 여기서 바로 봐요', prep: mTab(0),
     tap: [{ el: () => mNav(1), name: '지도', see: '신고된 빗물받이를 지도에서 볼게요' }] },
@@ -155,7 +175,8 @@ const M_STEPS = [
       { el: () => { const b = inOps('.sim-go'); return b && !b._src.classList.contains('on') ? b : null; }, ms: 5000, name: '가상 운행', see: '도로 위 하루를 가상으로 돌려 볼게요',
         after: async () => { await opsMapMid(); await sleep(1200); } }, // 누른 뒤 지도가 잘 보이게 내리고 잠깐 본 다음 3배속
       { el: () => inOps('.sim-spd button[data-v="3"]'), ms: 6000, name: '3×', see: '조금 빠르게 돌려 볼게요' }] },
-  { pg: 'm', t: '.mapwrap', cap: '달리는 차량이 빗물받이를 찍으면 AI가 판정하고, 청소차가 가서 치워요', hold: 9000, prep: mTab(4, opsMapMid),
+  { pg: 'm', t: '.mapwrap', cap: '달리는 차량이 빗물받이를 찍으면 AI가 판정하고, 청소차가 가서 치워요', hold: 9000, prep: mTab(4, opsMapMid) },
+  { pg: 'm', t: '', cap: '지도 아래로 쭉 내리면 급한 곳 목록 같은 여러 자료도 볼 수 있어요', hold: 5600, prep: mTab(4, opsDown),
     tap: [{ el: () => mNav(0), name: '홈', see: '처음 화면으로 돌아갈게요' }] },
   { pg: 'm', t: '.promos', cap: '여기 배너는 옆으로 밀면 넘어가요. 둘러보기와 리포트, 두 장이 있어요', prep: mTab(0) },
   { pg: 'm', t: '.promos', cap: '끝! 이 배너를 누르면 제 설명을 언제든 다시 들을 수 있어요', prep: mTab(0), end: true },

@@ -39,7 +39,7 @@ const SEED = 20261219;
 const SIM_SGG = '11500', SIM_SIDO = '11', SIM_NAME = '강서구';
 // 탐지 차량 (가상): 구청이 굴리는 차량에 카메라가 달렸다고 가정. 차량·근무는 동선 파일의 코스에서 만든다 (prepare)
 const SWEEP_AT = [5, 10, 15];        // 노면 청소차: 하루 3회 (출발 시각은 가정)
-const BUS_N = 3;                     // 마을버스 노선마다 탐지 차량 3대 (가정)
+const BUS_N = 2;                     // 마을버스 노선마다 탐지 차량 2대 (가정)
 const BUS_AT = [6.5, 11.5, 16.5];    // 마을버스: 하루 세 번 오간다고 가정 (갔다가 바로 돌아온다)
 const SVGNS = 'http://www.w3.org/2000/svg';
 const svg = (tag, attrs = {}) => { const e = document.createElementNS(SVGNS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
