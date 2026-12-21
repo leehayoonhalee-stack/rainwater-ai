@@ -260,7 +260,9 @@ function analysis() {
   out += '<div class="judge">';
   // 판정 연출: find(위치 찾기, 훑는 선) → scan(네모 칸 + 칸 안을 훑는 선) → done(등급 표시). 판정 자체는 그 사이에 이미 끝나 있다
   const st = r && r.stage, bx = r && r.res && r.res.bbox, pc = (v) => Math.round(v * 100);
-  if (r && r.url) out += `<div class="shot"><img src="${r.url}" alt="올린 사진">${st === 'find' ? '<i class="seek"></i>' : ''}${bx && st !== 'find' ? `<i class="box${st === 'scan' ? ' scan' : ''}" style="left:${bx[0] * 100}%;top:${bx[1] * 100}%;width:${(bx[2] - bx[0]) * 100}%;height:${(bx[3] - bx[1]) * 100}%"><b>빗물받이${r.res.detConf ? ' ' + pc(r.res.detConf) + '%' : ''}</b>${r.marks ? `<img class="marks" src="${r.marks}" alt="">` : ''}</i>` : ''}</div>`;
+  const gk = r && r.res ? r.res.gradeKey || 'unknown' : '';
+  const tag = bx ? (st === 'scan' ? `빗물받이 ${pc(r.res.detConf || 0)}%` : `빗물받이 · ${NAME[gk]}${gk !== 'unknown' ? ` (${esc(ACTION[gk].label)})` : ''}`) : '';
+  if (r && r.url) out += `<div class="shot"><img src="${r.url}" alt="올린 사진">${st === 'find' ? '<i class="seek"></i>' : ''}${bx && st !== 'find' ? `<i class="box${st === 'scan' ? ' scan' : ''}${bx[1] < 0.09 ? ' in' : ''}" style="left:${bx[0] * 100}%;top:${bx[1] * 100}%;width:${(bx[2] - bx[0]) * 100}%;height:${(bx[3] - bx[1]) * 100}%"><span>${r.marks ? `<img class="marks" src="${r.marks}" alt="">` : ''}</span><u></u><u></u><u></u><u></u><b>${tag}</b></i>` : ''}</div>`;
   if (r && r.busy) out += `<p class="status">${esc(r.busy)}</p>`;
   else if (st === 'find') out += '<p class="status">빗물받이 위치를 찾는 중이에요…</p>';
   else if (st === 'scan') out += '<p class="status">막힘 정도를 살펴보는 중이에요…</p>';
@@ -270,8 +272,8 @@ function analysis() {
     out += `<div class="result">${chip(k)}<b>${esc(ACTION[k].label)}</b></div>
      <p>권장 행동: <b>${esc(ACTION[k].action)}</b>${r.res.prob != null ? `<br>모델 확신 ${pc(r.res.prob)}%` : ''}${r.res.risk ? ` · 위험 점수 ${r.res.risk.score}` : ''}</p>
      ${pr ? `<div class="probs" aria-label="등급별 확률">${['high', 'mid', 'low', 'capped'].map((g) => `<div class="g-${g}${g === k ? ' top' : ''}"><span>${NAME[g]}</span><i><b style="width:${pc(pr[g] || 0)}%"></b></i><em>${pc(pr[g] || 0)}%</em></div>`).join('')}</div>` : ''}
-     ${bx ? `<small>빗물받이 위치 확신 ${pc(r.res.detConf || 0)}% · 파란 칸 안만 잘라서 등급을 매겼어요</small>
-     ${r.marks ? '<small>청록 점은 색으로 추린 낙엽·이물질 후보예요 (참고 표시이고, 등급은 모델이 따로 매겨요)</small>' : ''}` : ''}
+     ${bx ? `<small>빗물받이 위치 확신 ${pc(r.res.detConf || 0)}% · 칸 안만 잘라서 등급을 매겼어요</small>
+     ${r.marks ? '<small>외곽선은 색으로 추린 낙엽·이물질 후보예요 (참고 표시이고, 등급은 모델이 따로 매겨요)</small>' : ''}` : ''}
      ${(r.res.reasons || []).length ? `<small>${r.res.reasons.map(esc).join(' · ')}</small>` : ''}
      ${r.mock ? '<small>개발용 가짜 판정(?mock)이에요.</small>' : ''}`;
   }
@@ -292,30 +294,54 @@ function refsHtml() {
 }
 const refAllModal = () => modal(`테스트 이미지 ${REF_N}장`, `<div class="refs">${Array.from({ length: REF_N }, refCard).join('')}</div>` +
   `<a class="primary ghost" href="./ref/dalbit-ref-15.zip" download="달빗_테스트이미지_15장.zip">${REF_N}장 한꺼번에 받기 (3.6MB)</a>`);
-// 네모 칸 안에서 낙엽·이물질로 보이는 자리를 색으로 추린다 (갈색·주황·노랑·초록 계열이고 회색 철망·아스팔트가 아닌 곳).
-// 등급 모델과는 별개인 참고 표시다. 칸을 30열 격자로 나눠 칸마다 평균색을 보고, 해당하는 칸에 점을 찍은 투명 그림을 돌려준다
+// 네모 칸 안에서 낙엽·이물질로 보이는 덩어리를 색으로 추려 외곽선을 딴다 (갈색·주황·노랑·초록 계열이고 회색 철망·아스팔트가 아닌 곳).
+// 등급 모델과는 별개인 참고 표시다. 작은 격자에서 고른 뒤 부드럽게 키워, 덩어리마다 어두운 외곽선과 옅은 속 칠을 한 투명 그림을 돌려준다
 async function debrisMarks(url, bx) {
   try {
     const im = new Image(); im.src = url; await im.decode();
     const W = im.naturalWidth, H = im.naturalHeight, w = (bx[2] - bx[0]) * W, h = (bx[3] - bx[1]) * H;
-    const cols = 30, rows = Math.max(4, Math.min(40, Math.round((cols * h) / w))), k = 4, S = 12;
-    const c = document.createElement('canvas'); c.width = cols * k; c.height = rows * k;
+    const cols = 72, rows = Math.max(8, Math.min(110, Math.round((cols * h) / w))), U = 5;
+    const c = document.createElement('canvas'); c.width = cols; c.height = rows;
     const g = c.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high';
-    g.drawImage(im, bx[0] * W, bx[1] * H, w, h, 0, 0, c.width, c.height);
-    const d = g.getImageData(0, 0, c.width, c.height).data;
-    const o = document.createElement('canvas'); o.width = cols * S; o.height = rows * S;
-    const og = o.getContext('2d'); og.fillStyle = 'rgba(47,230,200,.78)'; og.strokeStyle = 'rgba(255,255,255,.95)'; og.lineWidth = 1.2;
-    let n = 0;
-    for (let r = 0; r < rows; r++) for (let q = 0; q < cols; q++) {
-      let R = 0, G = 0, B = 0;
-      for (let y = 0; y < k; y++) for (let x = 0; x < k; x++) { const i = ((r * k + y) * c.width + q * k + x) * 4; R += d[i]; G += d[i + 1]; B += d[i + 2]; }
-      R /= 255 * k * k; G /= 255 * k * k; B /= 255 * k * k;
+    g.drawImage(im, bx[0] * W, bx[1] * H, w, h, 0, 0, cols, rows);
+    const d = g.getImageData(0, 0, cols, rows);
+    let m = new Float32Array(cols * rows);
+    for (let i = 0; i < cols * rows; i++) {
+      const R = d.data[i * 4] / 255, G = d.data[i * 4 + 1] / 255, B = d.data[i * 4 + 2] / 255;
       const mx = Math.max(R, G, B), mn = Math.min(R, G, B), df = Math.max(mx - mn, 1e-6), sat = mx ? (mx - mn) / mx : 0;
       const hue = 60 * (mx === R ? (((G - B) / df) % 6 + 6) % 6 : mx === G ? (B - R) / df + 2 : (R - G) / df + 4);
       const paint = sat > 0.55 && mx > 0.6 && hue > 30 && hue < 62; // 도로의 노란 선은 뺀다
-      if (sat > 0.22 && mx > 0.2 && hue > 8 && hue < 165 && !paint) { og.beginPath(); og.arc((q + 0.5) * S, (r + 0.5) * S, S * 0.27, 0, 7); og.fill(); og.stroke(); n++; }
+      m[i] = sat > 0.22 && mx > 0.2 && hue > 8 && hue < 165 && !paint ? 1 : 0;
     }
-    return n ? o.toDataURL('image/png') : null;
+    for (let pass = 0; pass < 2; pass++) { // 흩어진 점은 지우고 덩어리는 잇는다 (3×3 평균 두 번)
+      const n = new Float32Array(cols * rows);
+      for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
+        let t = 0, k = 0;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const yy = y + dy, xx = x + dx; if (yy >= 0 && yy < rows && xx >= 0 && xx < cols) { t += m[yy * cols + xx]; k++; } }
+        n[y * cols + x] = t / k;
+      }
+      m = n;
+    }
+    for (let i = 0; i < cols * rows; i++) { d.data[i * 4] = d.data[i * 4 + 1] = d.data[i * 4 + 2] = 255; d.data[i * 4 + 3] = Math.round(255 * m[i]); }
+    g.putImageData(d, 0, 0);
+    const OW = cols * U, OH = rows * U, o = document.createElement('canvas'); o.width = OW; o.height = OH;
+    const og = o.getContext('2d', { willReadFrequently: true }); og.imageSmoothingEnabled = true; og.imageSmoothingQuality = 'high';
+    og.drawImage(c, 0, 0, OW, OH); // 부드럽게 키운 뒤 절반을 기준으로 안·밖을 가른다
+    const od = og.getImageData(0, 0, OW, OH), A = od.data, inn = new Uint8Array(OW * OH);
+    let n = 0;
+    for (let i = 0; i < OW * OH; i++) if (A[i * 4 + 3] > 118) { inn[i] = 1; n++; }
+    if (n < OW * OH * 0.004) return null;
+    const at = (x, y) => x >= 0 && y >= 0 && x < OW && y < OH && inn[y * OW + x];
+    for (let y = 0; y < OH; y++) for (let x = 0; x < OW; x++) {
+      const i = (y * OW + x) * 4, me = inn[y * OW + x];
+      const near = (r) => at(x - r, y) && at(x + r, y) && at(x, y - r) && at(x, y + r) && at(x - r, y - r) && at(x + r, y + r) && at(x - r, y + r) && at(x + r, y - r);
+      if (me && !near(3)) { A[i] = 12; A[i + 1] = 26; A[i + 2] = 74; A[i + 3] = 245; }                 // 외곽선: 어두운 남색
+      else if (me) { A[i] = 255; A[i + 1] = 255; A[i + 2] = 255; A[i + 3] = 46; }                       // 속: 아주 옅게
+      else if (at(x - 2, y) || at(x + 2, y) || at(x, y - 2) || at(x, y + 2)) { A[i] = A[i + 1] = A[i + 2] = 255; A[i + 3] = 170; } // 바깥 테두리: 어두운 바닥에서도 보이게 흰 선
+      else A[i + 3] = 0;
+    }
+    og.putImageData(od, 0, 0);
+    return o.toDataURL('image/png');
   } catch { return null; }
 }
 let judgeSeq = 0;

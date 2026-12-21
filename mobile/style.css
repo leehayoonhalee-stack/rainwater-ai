@@ -95,7 +95,7 @@ header small{position:absolute;right:5%;top:calc(16px + env(safe-area-inset-top)
 .file{text-align:center;cursor:pointer}
 .shot{position:relative;margin-top:18px;border-radius:12px;overflow:hidden}
 .shot img{display:block;width:100%}
-.box{position:absolute;border:3px solid #3d8bff;border-radius:6px;box-shadow:0 0 0 1px #0006}
+.box{position:absolute;border:2px solid #9db4f2;border-radius:3px;background:#5f86e83d;box-shadow:0 0 0 1px #0b1b4d40}
 .result{display:flex;align-items:center;gap:10px;margin-top:18px;font-size:18px}
 .judge .status{display:block;text-align:center;margin-top:14px}
 /* 리포트·대시보드 */
@@ -180,11 +180,18 @@ dialog{max-height:85svh}
 .seek{position:absolute;inset:0;background:linear-gradient(#0000 0,#0000 calc(50% - 1px),#fff3 50%,#0000 calc(50% + 1px)) 0 0/100% 26px,linear-gradient(90deg,#0000 0,#0000 calc(50% - 1px),#fff3 50%,#0000 calc(50% + 1px)) 0 0/26px 100%,#0b1b4d33}
 .seek::after{content:"";position:absolute;left:0;right:0;top:0;height:22%;background:linear-gradient(#5fd0ff00,#5fd0ff66 82%,#e8fbff);border-bottom:2px solid #e8fbff;box-shadow:0 6px 14px #5fd0ff88;animation:seekY 1.6s ease-in-out infinite alternate}
 @keyframes seekY{from{transform:translateY(-100%)}to{transform:translateY(455%)}}
-.box{animation:boxIn .45s cubic-bezier(.2,.9,.3,1.2) both;overflow:hidden}
+.box.scan{animation:boxIn .45s cubic-bezier(.2,.9,.3,1.2) both}
 @keyframes boxIn{from{opacity:0;transform:scale(1.35)}}
-.box b{position:absolute;left:0;top:0;z-index:2;padding:1px 6px 2px;border-radius:0 0 6px 0;background:#3d8bff;color:#fff;font-size:11px;font-weight:700;line-height:1.4;white-space:nowrap}
-.box.scan{box-shadow:0 0 0 1px #0006,0 0 0 200vmax #0b1b4d55}
-.box.scan::after{content:"";position:absolute;top:0;bottom:0;left:0;width:3px;background:#eafffb;box-shadow:0 0 10px 4px #2fe6c8,-18px 0 26px 10px #2fe6c855;opacity:0;animation:scanOn .2s 1s both,scanX 2s linear 1s both}
+.box>span{position:absolute;inset:0;overflow:hidden;border-radius:2px}
+.box u{position:absolute;width:16px;height:16px;border:3px solid #fff;filter:drop-shadow(0 0 1px #0007)}
+.box u:nth-of-type(1){left:-6px;top:-6px;border-right:0;border-bottom:0;border-radius:5px 0 0 0}
+.box u:nth-of-type(2){right:-6px;top:-6px;border-left:0;border-bottom:0;border-radius:0 5px 0 0}
+.box u:nth-of-type(3){left:-6px;bottom:-6px;border-right:0;border-top:0;border-radius:0 0 0 5px}
+.box u:nth-of-type(4){right:-6px;bottom:-6px;border-left:0;border-top:0;border-radius:0 0 5px 0}
+.box b{position:absolute;left:50%;bottom:calc(100% + 9px);transform:translateX(-50%);padding:4px 11px 5px;border-radius:8px;background:#17307a;color:#fff;font-size:12.5px;font-weight:700;font-style:normal;line-height:1.3;white-space:nowrap;box-shadow:0 2px 6px #0b1b4d55}
+.box.in b{bottom:auto;top:8px}
+.box.scan{box-shadow:0 0 0 1px #0b1b4d40,0 0 0 200vmax #0b1b4d4d}
+.box.scan>span::after{content:"";position:absolute;top:0;bottom:0;left:0;width:3px;background:#eafffb;box-shadow:0 0 10px 4px #2fe6c8,-18px 0 26px 10px #2fe6c855;opacity:0;animation:scanOn .2s 1s both,scanX 2s linear 1s both}
 .marks{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .box.scan .marks{animation:marksIn 2s linear 1s both}
 @keyframes marksIn{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}
@@ -199,6 +206,6 @@ dialog{max-height:85svh}
 @keyframes barIn{from{width:0}}
 .probs em{font-style:normal;text-align:right;font-variant-numeric:tabular-nums}
 .probs .top{color:#1f2a4d;font-weight:700}
-@media(prefers-reduced-motion:reduce){.box.scan .marks,.seek::after,.box,.box.scan::after,.judge .result,.probs b{animation:none}}
+@media(prefers-reduced-motion:reduce){.box.scan .marks,.seek::after,.box.scan,.box.scan>span::after,.judge .result,.probs b{animation:none}}
 .ref figcaption>*{white-space:nowrap}
 dialog .refs{gap:6px}dialog .ref figcaption>*{font-size:11px;letter-spacing:-.3px}
