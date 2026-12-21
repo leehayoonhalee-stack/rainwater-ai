@@ -147,11 +147,13 @@ const M_STEPS = [
     tap: [{ el: () => mNav(4), name: '대시보드', see: '구청이 쓰는 관제 화면으로 갈게요' }] },
   { pg: 'm', t: '.mapwrap', cap: '관제 대시보드예요. 급한 곳부터 점검하고 차량을 배정해요', prep: mTab(4), wait: () => inOps('#mt-map'),
     tap: [{ el: () => inOps('#mt-map'), ms: 6000, name: '지도', see: '점검 지도로 갈게요' },
-      { el: () => { const b = inOps('.sim-go'); return b && !b._src.classList.contains('on') ? b : null; }, ms: 5000, name: '가상 운행', see: '도로 위 하루를 가상으로 돌려 볼게요' },
+      { el: () => { const b = inOps('.sim-go'); return b && !b._src.classList.contains('on') ? b : null; }, ms: 5000, name: '가상 운행', see: '도로 위 하루를 가상으로 돌려 볼게요',
+        after: async () => { await opsMapMid(); await sleep(1200); } }, // 누른 뒤 지도가 잘 보이게 내리고 잠깐 본 다음 3배속
       { el: () => inOps('.sim-spd button[data-v="3"]'), ms: 6000, name: '3×', see: '조금 빠르게 돌려 볼게요' }] },
   { pg: 'm', t: '.mapwrap', cap: '달리는 차량이 빗물받이를 찍으면 AI가 판정하고, 청소차가 가서 치워요', hold: 9000, prep: mTab(4, opsMapMid),
     tap: [{ el: () => mNav(0), name: '홈', see: '처음 화면으로 돌아갈게요' }] },
-  { pg: 'm', t: '.promos', cap: '끝! 이제 직접 눌러 보세요. 푸리가 응원할게요', prep: mTab(0), end: true },
+  { pg: 'm', t: '.promos', cap: '여기 배너는 옆으로 밀면 넘어가요. 둘러보기와 리포트, 두 장이 있어요', prep: mTab(0) },
+  { pg: 'm', t: '.promos', cap: '끝! 이 배너를 누르면 제 설명을 언제든 다시 들을 수 있어요', prep: mTab(0), end: true },
 ];
 const STEPS = MOB ? M_STEPS : D_STEPS;
 const N = STEPS.length;
@@ -594,6 +596,7 @@ async function runTaps(my, instant) {
     if (away) { leaving = true; save(k + 1); } // 누르면 쪽이 바뀔 수 있으니 먼저 다음 단계를 적어 둔다
     el.click();
     await sleep(instant ? 120 : 220); if (my !== tok) return;
+    if (tp.after && !instant) { await tp.after(); if (my !== tok) return; } // 누른 다음 할 일 (화면 내리기·잠깐 기다리기)
   }
   if (away) { // 누른 단추가 쪽을 옮긴다. 2.5초 안에 안 옮겨지면 직접 간다
     leaving = true; save(k + 1);

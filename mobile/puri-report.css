@@ -432,3 +432,60 @@
 .pr-tabs{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:14px;padding:4px;border-radius:12px;background:#f6f7fb}
 .pr-tabs button{padding:10px 6px;border-radius:9px;font-weight:700;font-size:15px;color:#707789}
 .pr-tabs button[aria-selected=true]{background:#fff;color:#152e7d;box-shadow:0 1px 6px #17265718}
+
+/* ── 접었다 펴기: 장면 제목만 보이고 누르면 아래로 펼쳐진다 ── */
+.pr .sc{padding:0;overflow:hidden}
+.pr .sc-h{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:58px;padding:14px 16px;text-align:left}
+.pr .sc-h .sc-no{flex:1;min-width:0;font-size:17px;line-height:1.35}
+.pr .sc-h .sc-no i{flex:none}
+.pr .chev{flex:none;width:22px;height:22px;fill:none;stroke:#9aa0ae;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;transition:transform .2s}
+.pr .sc.open .chev{transform:rotate(180deg);stroke:#152e7d}
+.pr .sc-b{padding:0 16px 18px;animation:pr-open .22s ease-out}
+.pr .sc-b[hidden]{display:none}
+.pr .sc-b > :last-child{margin-bottom:0}
+.pr .sc-b .say{margin-top:2px}
+@keyframes pr-open{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
+/* 탐지·분류 비율: 큰 숫자 + 설명 한 줄 */
+.pr .fl strong{display:flex;align-items:baseline;gap:8px;text-align:left;padding:8px 10px;margin-top:8px}
+.pr .fl strong em{flex:none;font-style:normal;font-size:20px;font-weight:800;color:#152e7d;line-height:1.1}
+.pr .fl strong span{display:inline;margin:0;font-size:13px;font-weight:600;color:#5d6476;line-height:1.35}
+.pr .flow .arr{padding:6px 0;font-size:13px}
+/* 탐지 1~3차: 한 줄에 차수 · 한 일 · 숫자, 아래에 막대 */
+.pr .steps{grid-template-columns:minmax(0,1fr);gap:8px}
+.pr .st{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;column-gap:10px;row-gap:8px;padding:12px 14px}
+.pr .st .n{font-size:14px;font-weight:800}
+.pr .st .w{margin:0;min-height:0;font-size:15px;font-weight:700;line-height:1.35}
+.pr .st .v{font-size:20px;line-height:1;white-space:nowrap;text-align:right}
+.pr .st .v em{display:inline;margin-left:3px;font-size:13px}
+.pr .st .b{grid-column:1 / -1;margin:0;height:8px}
+.pr u{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:20px;background:#152e7d;color:#fff;font-size:11.5px;font-weight:700;text-decoration:none;vertical-align:1px}
+/* 분류 3·5·6·7차 막대: 차수는 막대 아래, 숫자는 막대 위 */
+.pr .climb{height:176px;gap:12px;padding:26px 8px 28px;border-bottom:0;position:relative}
+.pr .climb::after{content:"";position:absolute;left:0;right:0;bottom:27px;border-bottom:1px solid #e3e6ef}
+.pr .cl i{border-radius:8px 8px 0 0}
+.pr .cl b{font-size:16px}
+.pr .cl span,.pr .cl.now span{bottom:-24px;font-size:14px;font-weight:700;color:#707789}
+.pr .cl.now span{color:#152e7d;font-weight:800}
+/* 찍는 요령: 같은 크기 세 칸, 그림 + 한 줄 */
+.pr .tips{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.pr .tips div{display:flex;flex-direction:column;align-items:center;gap:6px;padding:12px 4px;border-radius:12px;font-size:14px;font-weight:700;white-space:nowrap}
+.pr .tips svg{width:24px;height:24px;fill:none;stroke:#152e7d;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+/* 자세히 보기 (표) */
+.pr .more{margin-top:14px;border-radius:12px;background:#f6f7fb}
+.pr .more summary{display:flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:0 14px;font-size:14.5px;font-weight:700;color:#152e7d;cursor:pointer;list-style:none}
+.pr .more summary::-webkit-details-marker{display:none}
+.pr .more summary::after{content:"";width:8px;height:8px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg) translateY(-2px);transition:transform .2s}
+.pr .more[open] summary::after{transform:rotate(-135deg) translateY(-2px)}
+.pr .more[open] summary{border-bottom:1px solid #e7eaf2}
+.pr .tw{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.pr .tb{width:100%;min-width:0;border-collapse:collapse;font-size:13px;line-height:1.4;background:#fff}
+.pr .tb th,.pr .tb td{padding:9px 5px;border-bottom:1px solid #eff0f6;text-align:center;vertical-align:middle}
+.pr .tb thead th{background:#f6f7fb;font-size:12px;font-weight:700;color:#707789;white-space:nowrap}
+.pr .tb tbody th{font-weight:800;color:#152e7d;white-space:nowrap}
+.pr .tb td.w{text-align:left;min-width:96px;font-size:12.5px}
+.pr .tb b{font-weight:800}
+.pr .tb small{margin:1px 0 0;font-size:11.5px;font-weight:500;color:#8b91a1;white-space:nowrap}
+.pr .tb tr.ref td,.pr .tb tr.ref th{color:#9aa0ae}
+.pr .tb tr.now td,.pr .tb tr.now th{background:#eff3ff}
+.pr .more .note{margin:0;padding:10px 14px 12px;font-size:12.5px}
+@media(prefers-reduced-motion:reduce){.pr .sc-b{animation:none}.pr .chev{transition:none}}
