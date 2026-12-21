@@ -10,7 +10,7 @@
   try {
     var h = location.hash;
     if (h === '#qr') { location.replace('./mobile/#qr'); return; }
-    if ((h === '' || h === '#' || h === '#home') && !/[?&]view=/.test(location.search)) location.replace('./mobile/');
+    if ((h === '' || h === '#' || h === '#home') && !/[?&]view=/.test(location.search)) location.replace('./mobile/#qr'); // QR 에 담긴 주소가 첫 화면 주소라, 이 주소로 오면 둘러보기도 바로 시작한다
   } catch (e) { /* 무시 */ }
 })();
 </script>
