@@ -131,3 +131,23 @@ dialog{max-height:85svh}
 .rg.sel{background:#152e7d}.rg.sel b{color:#fff;font-size:12px}
 
 .leaflet-tooltip-pane{z-index:590}
+
+/* ── 홈 배너 두 장 (옆으로 밀어 넘김): 1 푸리의 1분 둘러보기 · 2 리포트 ── */
+.promos{display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;margin:12px -5.55% 0;padding:0 5.55%;scroll-padding:0 5.55%;scrollbar-width:none;overscroll-behavior-x:contain;outline:none}
+.promos::-webkit-scrollbar{display:none}
+.promos .promo{position:relative;flex:none;width:100%;margin:0;scroll-snap-align:center;scroll-snap-stop:always;overflow:hidden;background:linear-gradient(115deg,#f9d3c4,#f9dcd0 60%,#f5cfc1);min-height:150px}
+.promos .p-tour{background:linear-gradient(115deg,#cfe0ff,#e4edff 60%,#c8dafc);color:#17264d}
+.promos .p-tour em{color:var(--blue)}
+.promos .promo>strong,.promos .promo>span,.promos .promo>b{position:relative;z-index:1;max-width:60%}
+.promos .promo>b{display:inline-block}
+/* 푸리: 장면을 가로로 이어 붙인 그림을 한 칸씩 넘긴다 (그림 한 칸의 가운데 절반이 푸리) */
+.pp{position:absolute;right:-9%;bottom:-7%;width:62%;aspect-ratio:1;background-repeat:no-repeat;background-position:0 0;pointer-events:none;filter:drop-shadow(0 3px 4px #17264d2e)}
+.pp.wave{background-image:url(../media/puri/wave.webp);background-size:1600% 100%;animation:pp16 2.6s steps(16) infinite}
+.pp.point{background-image:url(../media/puri/point.webp);background-size:1200% 100%;animation:pp12 2.4s steps(12) infinite;transform:scaleX(-1)}
+@keyframes pp16{to{background-position-x:calc(100% * 16 / 15)}}
+@keyframes pp12{to{background-position-x:calc(100% * 12 / 11)}}
+.pdots{display:flex;justify-content:center;gap:2px;margin:2px 0 9px}
+.pdots button{width:24px;height:24px;display:flex;align-items:center;justify-content:center}
+.pdots button::before{content:"";width:7px;height:7px;border-radius:50%;background:#d5d9e6;transition:width .2s,background .2s}
+.pdots .on::before{width:18px;border-radius:4px;background:var(--blue)}
+@media(prefers-reduced-motion:reduce){.pp{animation:none}}

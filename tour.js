@@ -14,7 +14,9 @@
 //  · 푸리(달빗 캐릭터)가 설명 말풍선 왼쪽에 서서 말하고, 말풍선이 새 자리에 생기면 그리로 뛰어간다. 누를 때는 폴짝 뛰고 끝에서는 두 팔을 든다.
 //    그림은 media/puri/*.webp (가로로 이어 붙인 장면 묶음). 그림이 없어도 둘러보기는 그대로 돈다.
 //  · 동작 줄이기 설정이면 움직임 없이 바로 바뀐다. Esc 닫기 · ← → 이전/다음.
-const KEY = 'dalbit.tour';
+/** 휴대폰용 5탭 화면(mobile/)인지: 그 화면은 한 쪽 안에서 탭만 바꾸며 돈다 */
+const MOB = !!document.querySelector('.app > nav[aria-label="주 메뉴"]');
+const KEY = MOB ? 'dalbit.tour.m' : 'dalbit.tour'; // 5탭 화면 안의 관제 대시보드(ops.html)가 이 기록을 제 것으로 읽지 않게 칸을 나눈다
 const TTL = 10 * 60 * 1000; // 오래된 진행 기록으로 다시 시작하지 않는다
 const ANNOUNCE = 200; // 포인터가 도착한 뒤 누르기까지 (ms). “다음: …” 은 포인터가 움직이기 시작할 때 이미 보인다
 const reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -26,7 +28,7 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 const txtOf = (el, sel) => ((sel ? el.querySelector(sel) : el)?.textContent || '').replace(/\s+/g, ' ').trim();
 
 /** 지금 쪽: index(홈 앱) · ops(관제 대시보드) */
-const page = () => (q('#view-home') ? 'index' : q('#o-main') ? 'ops' : '');
+const page = () => (MOB ? 'm' : q('#view-home') ? 'index' : q('#o-main') ? 'ops' : '');
 const urlOf = (st) => (st.pg === 'ops' ? './ops.html' : `./#${st.hash || 'home'}`);
 
 // ───────────── 요소 찾기 ─────────────
@@ -54,7 +56,7 @@ const phoneOps = () => shown(q('#o-mtabs'));
 const opsTab = (id) => { const b = q('#mt-' + id); return b && b.getAttribute('aria-selected') === 'true'; };
 /** 화면 아래에 붙은 탭 막대 높이 (그 위에 설명을 놓는다) */
 function bottomInset() {
-  const t = q('nav.tabs');
+  const t = q('nav.tabs') || q('.app > nav');
   if (t && getComputedStyle(t).position === 'fixed') {
     const r = t.getBoundingClientRect();
     if (r.top > innerHeight / 2) return Math.max(0, innerHeight - r.top);
@@ -73,7 +75,7 @@ async function waitFor(sel, ms) {
 }
 
 // ───────────── 단계 ─────────────
-const STEPS = [
+const D_STEPS = [
   { pg: 'index', hash: 'home', t: '.launch', cap: '안녕하세요, 푸리예요! 여기 홈에서 세 화면으로 바로 갈 수 있어요',
     tap: [{ el: 'a.lc[href="#judge"]', name: 'AI 판정', see: '사진으로 막힘 정도를 판정해 드려요' }] },
   { pg: 'index', hash: 'judge', t: '.j-ex', cap: '내 사진이나 예시 사진으로 해 볼 수 있어요', wait: '#ex3 button',
@@ -101,6 +103,31 @@ const STEPS = [
     tap: [{ el: '#hub-back', name: '달빗 홈', see: '처음 화면으로 돌아갈게요' }] },
   { pg: 'index', hash: 'home', t: '.launch', cap: '끝! 이제 직접 눌러 보세요. 푸리가 응원할게요', end: true },
 ];
+// 휴대폰용 5탭 화면(mobile/): 홈 → 지도 → AI 분석 → 리포트(현황 · AI 성능) → 대시보드 → 홈
+const mNav = (i) => document.querySelectorAll('.app > nav button')[i] || null;
+/** i 번째 탭이 아니면 그 탭으로 (이전 단추 등으로 건너왔을 때) */
+const mTab = (i, more) => async () => {
+  const b = mNav(i);
+  if (b && !b.hasAttribute('aria-current')) { b.click(); await sleep(250); }
+  if (more) await more();
+};
+const mRtab = (n) => async () => { const b = q(`.pr-tabs [data-id="${n}"]`); if (b && b.getAttribute('aria-selected') !== 'true') { b.click(); await sleep(200); } };
+const M_STEPS = [
+  { pg: 'm', t: '.rail', cap: '안녕하세요, 푸리예요! 관심 동네의 빗물받이 상태를 여기서 바로 봐요', prep: mTab(0),
+    tap: [{ el: () => mNav(1), name: '지도', see: '신고된 빗물받이를 지도에서 볼게요' }] },
+  { pg: 'm', t: '#leaf', cap: '색깔이 막힘 정도예요. 숫자는 가까운 곳을 묶어 놓은 거예요', prep: mTab(1), wait: '#leaf .pin, #leaf .cl',
+    tap: [{ el: () => mNav(2), name: 'AI 분석', see: '사진으로 막힘을 판정해 볼게요' }] },
+  { pg: 'm', t: 'label.file', cap: '빗물받이 사진을 올리면 기기 안에서 바로 판정해요. 사진은 밖으로 보내지 않아요', prep: mTab(2),
+    tap: [{ el: () => mNav(3), name: '리포트', see: '전체 결과를 푸리가 설명해 드려요' }] },
+  { pg: 'm', t: '.pr:not([hidden]) .sc', cap: '리포트예요. 등급과 현황을 그림으로 하나씩 보여 드려요', prep: mTab(3, mRtab(0)),
+    tap: [{ el: '.pr-tabs [data-id="1"]', name: 'AI 성능', see: 'AI가 얼마나 잘 맞히는지 볼게요' }] },
+  { pg: 'm', t: '.pr:not([hidden]) .sc', cap: 'AI는 먼저 빗물받이를 찾고, 그다음 막힘 등급을 매겨요', prep: mTab(3, mRtab(1)),
+    tap: [{ el: () => mNav(4), name: '대시보드', see: '구청이 쓰는 관제 화면으로 갈게요' }] },
+  { pg: 'm', t: '.mapwrap', cap: '관제 대시보드예요. 급한 곳부터 점검하고 차량을 배정해요', prep: mTab(4), hold: 5500,
+    tap: [{ el: () => mNav(0), name: '홈', see: '처음 화면으로 돌아갈게요' }] },
+  { pg: 'm', t: '.promos', cap: '끝! 이제 직접 눌러 보세요. 푸리가 응원할게요', prep: mTab(0), end: true },
+];
+const STEPS = MOB ? M_STEPS : D_STEPS;
 const N = STEPS.length;
 
 // ───────────── 진행 기록 (이 탭 sessionStorage 한 칸) ─────────────
@@ -123,7 +150,7 @@ let sx0 = 0, sy0 = 0;                         // 지난 화면의 스크롤 자�
 let pAt = null, pMode = '', pFlip = false, pHopT = 0, pCheer = 0; // 푸리: 발 자리 [x, y] · 지금 동작 · 좌우 뒤집힘
 /** 푸리 동작별 장면 수 (media/puri/<이름>.webp) */
 const PURI = { run: 12, idle: 16, wave: 16, talk: 12, point: 12, cheer: 12 };
-const puW = () => (innerWidth / K < 768 ? 116 : 148) * K; // 푸리 그림 한 변 (푸리는 그 가운데 절반 폭)
+const puW = () => (MOB || innerWidth / K < 768 ? 116 : 148) * K; // 푸리 그림 한 변 (푸리는 그 가운데 절반 폭)
 
 function loadCss() {
   if (q('#wt-css')) return Promise.resolve();
@@ -148,7 +175,7 @@ function fit() {
   K = z > 0 && z < 0.95 ? 1 / z : 1;
   const de = document.documentElement;
   de.style.setProperty('--wt-k', String(K));
-  const narrow = innerWidth / K < 768;
+  const narrow = MOB || innerWidth / K < 768;
   // 휴대폰: 아래 탭 막대 바로 위 (탭 막대가 없는 쪽도 같은 높이) · 넓은 화면: 아래 가운데
   const bb = narrow ? Math.max(66 * K, bottomInset() + 8 * K) : 18 * K;
   de.style.setProperty('--wt-bb', bb + 'px');
@@ -230,7 +257,7 @@ function ringTo(el) {
   if (rOn && !reduce.matches) { ringHide(); const my = rSeq; setTimeout(() => { if (ui && my === rSeq) ringShow(el); }, 200); }
   else { rSeq++; ringShow(el); }
 }
-const TYPE_MS = 30; // 말풍선 글이 적히는 빠르기 (한 글자당)
+const TYPE_MS = MOB ? 50 : 30; // 5탭 화면은 천천히 · 말풍선 글이 적히는 빠르기 (한 글자당)
 let cHtml = '', typeTm = 0, typeEnd = 0;
 /** 말풍선 글을 푸리가 말하듯 한 글자씩 적는다. 크기는 처음부터 다 적힌 크기라 말풍선이 흔들리지 않는다 */
 function typeOut() {
@@ -533,7 +560,7 @@ async function runTaps(my, instant) {
       if (!(await moving)) return;
       // 도착 0.25초 뒤 누른다 → 0.3초 뒤 화면이 바뀐다
       // 푸리의 말이 다 적히고 조금 뒤에 누른다
-      if (!(await hold(reduce.matches ? 400 : ANNOUNCE + Math.max(0, typeEnd - performance.now()) + 350, my, st.t ? 0.5 : 0, 1))) return;
+      if (!(await hold(reduce.matches ? 400 : ANNOUNCE + Math.max(0, typeEnd - performance.now()) + (MOB ? 1300 : 350), my, st.t ? 0.5 : 0, 1))) return;
       press(fingAt);
       await sleep(reduce.matches ? 0 : 300); if (my !== tok) return;
     }
@@ -581,7 +608,7 @@ async function go(k) {
     if (st.end) {
       paint(); save(k); ui.bNext.focus({ preventScroll: true }); return;
     }
-    const hd = st.hold || clamp(1000 + st.cap.length * 32, 1500, 2600); // 새 화면 설명: 푸리가 말하는 글 길이에 맞춰 1.5~2.6초
+    const hd = st.hold || (MOB ? clamp(2200 + st.cap.length * 75, 3600, 6000) : clamp(1000 + st.cap.length * 32, 1500, 2600)); // 새 화면 설명: 푸리가 말하는 글 길이에 맞춰 1.5~2.6초
     if (!(await hold(hd, my, 0, 0.5))) return;
   }
   runTaps(my, false);
