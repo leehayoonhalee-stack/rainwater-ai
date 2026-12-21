@@ -151,3 +151,11 @@ dialog{max-height:85svh}
 .pdots button::before{content:"";width:7px;height:7px;border-radius:50%;background:#d5d9e6;transition:width .2s,background .2s}
 .pdots .on::before{width:18px;border-radius:4px;background:var(--blue)}
 @media(prefers-reduced-motion:reduce){.pp{animation:none}}
+
+/* 홈 배너 제목·버튼 글자: 주아(Jua, 배달의민족, SIL OFL 1.1). 배너에 쓰는 글자만 담은 부분집합이라 약 23KB. 없는 글자는 Pretendard 로 대신 나온다 */
+@font-face{font-family:"Jua";src:url(fonts/Jua-banner.woff2) format("woff2");font-weight:400;font-style:normal;font-display:swap}
+.promos .promo>strong,.promos .promo>b,.promos .promo em{font-family:"Jua","Pretendard","Apple SD Gothic Neo","Malgun Gothic",sans-serif;font-weight:400;letter-spacing:-.01em}
+.promos .promo>strong{line-height:1.28}
+.promos .promo>b{font-size:15px}
+.promos .promo>strong{font-size:clamp(19px,5.4vw,25px)}
+.promos .p-tour em{color:inherit}
