@@ -97,7 +97,7 @@ const STEPS = [
       { el: () => { if (phoneOps() && !opsTab('map')) return pick('#mt-map'); return null; }, ms: 0, name: '지도', see: '점검 지도로 갈게요' },
       { el: () => { const b = pick('.sim-go'); return b && !b.classList.contains('on') ? b : null; }, ms: 4000, name: '가상 운행', see: '강서구 도로에서 하루를 가상으로 돌려 볼게요' },
       { el: '.sim-spd button[data-v="6"]', ms: 6000, near: '#o-mapp', waitCap: '가상 운행을 준비하고 있어요. 잠깐만요!', name: '6×', see: '빠르게 돌려 볼게요' }] },
-  { pg: 'ops', t: '#o-mapp', cap: '가상 운행이에요. 달리는 차량이 빗물받이를 찍으면 AI가 판정하고, 청소차가 가서 청소를 마쳐요', hold: 5000,
+  { pg: 'ops', t: '#o-mapp', cap: '가상 운행이에요. 달리는 차량이 빗물받이를 찍으면 AI가 판정하고, 청소차가 가서 청소를 마쳐요', hold: 13000, // 6배속에서 첫 탐지·첫 청소 완료가 보일 때까지
     prep: async () => { if (phoneOps() && !opsTab('map')) { q('#mt-map').click(); await sleep(200); } },
     tap: [{ el: '#hub-back', name: '달빗 홈', see: '처음 화면으로 돌아갈게요' }] },
   { pg: 'index', hash: 'home', t: '.launch', cap: '끝! 이제 직접 눌러 보세요. 푸리가 응원할게요', end: true },
