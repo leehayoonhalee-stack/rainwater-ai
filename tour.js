@@ -187,7 +187,7 @@ const M_STEPS = [
         after: async () => { await opsMapMid(); await sleep(1200); } }, // 누른 뒤 지도가 잘 보이게 내리고 잠깐 본 다음 3배속
       { el: () => inOps('.sim-spd button[data-v="3"]'), ms: 6000, name: '3×', see: '조금 빠르게 돌려 볼게요' }] },
   { pg: 'm', t: '.mapwrap', cap: '달리는 차량이 빗물받이를 찍으면 AI가 판정하고, 청소차가 가서 치워요', hold: 9000, prep: mTab(4, opsMapMid) },
-  { pg: 'm', t: opsView, cap: '지도 아래로 쭉 내리면 급한 곳 목록 같은 여러 자료도 볼 수 있어요', hold: 7600, prep: mTab(4, opsDown),
+  { pg: 'm', t: opsView, cap: '지도 아래로 쭉 내리면 급한 곳 목록 같은 여러 자료도 볼 수 있어요', hold: 6600, prep: mTab(4, opsDown),
     tap: [{ el: () => mNav(0), name: '홈', see: '처음 화면으로 돌아갈게요' }] },
   { pg: 'm', t: '.promos', cap: '여기 배너는 옆으로 밀면 넘어가요. 둘러보기와 리포트, 두 장이 있어요', prep: mTab(0) },
   { pg: 'm', t: '.promos', cap: '끝! 이 배너를 누르면 제 설명을 언제든 다시 들을 수 있어요', prep: mTab(0), end: true },
