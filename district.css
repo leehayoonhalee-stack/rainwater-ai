@@ -176,14 +176,14 @@ body[data-tab="home"] .top .tour-pill { display: inline-flex; }
 #rp-now.rp-single > .rp-col { display: block !important; }
 #rp-now.rp-single > .rp-col > .card { margin: 0; }
 
-/* 홈 카드 3장: 브랜드 파랑 팔레트의 무광(반사·그라데이션 없음). 올리면 한 단계 짙어지고 떠오른다 */
+/* 홈 카드 3장: 흰색 팔레트 (반사·그라데이션 없음). 올리면 살짝 떠오르고 파란 기운이 돈다 */
 .home .launch > .lc,
-.home .launch > .lc-win { background: #e6eaff; border: 1px solid #c7cffc; color: #1c2766; box-shadow: none; transition: translate .2s, background .2s, border-color .2s, box-shadow .2s, scale .15s; }
-.home .launch > .lc:hover { background: #d9dfff; border-color: #aab5f8; box-shadow: 0 10px 22px #2639ed26; }
-.home .launch > .lc:active { background: #cdd5fe; scale: .97; }
+.home .launch > .lc-win { background: #ffffff; border: 1px solid #e0e3eb; color: #1c2033; box-shadow: 0 1px 2px #1824580a; transition: translate .2s, background .2s, border-color .2s, box-shadow .2s, scale .15s; }
+.home .launch > .lc:hover { background: #fbfcff; border-color: #c7cffc; box-shadow: 0 10px 22px #2639ed1c; }
+.home .launch > .lc:active { background: #f3f5fd; scale: .97; }
 .home .launch > .lc:focus-visible { outline: 2px solid #2639ed; outline-offset: 3px; box-shadow: none; }
-.home .launch > .lc > svg { background: #d0d8ff; stroke: #2639ed; border-radius: 13px; transition: background .2s, scale .2s; }
-.home .launch > .lc:hover > svg { background: #bfc9ff; scale: 1.06; }
+.home .launch > .lc > svg { background: #f1f3fa; stroke: #2639ed; border-radius: 13px; transition: background .2s, scale .2s; }
+.home .launch > .lc:hover > svg { background: #e6eaff; scale: 1.06; }
 .city { isolation: isolate; }
 .home .launch { position: relative; z-index: 2; }
 
