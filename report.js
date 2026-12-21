@@ -458,7 +458,7 @@ function renderAi(s, sd) {
     hoverRows(rates, [...rates.children], (d) => d._t);
   }
   const kv = (box, rows) => { box.replaceChildren(); for (const [k, v] of rows) { const d = el('div'); d.append(el('dt', '', k), el('dd', '', v)); box.appendChild(d); } };
-  kv($('#ai-items'), [['현재 모델', '7차 · 2026-12-21 학습'], ['학습 사진', '959장 (학습 823 · 검증 136)'], ['학습용 정답', 'Gemini가 매긴 등급'], ['시험 사진', `${num(h.n || 107)}장`], ['비교 기준', '팀 육안 판정'], ['사진 종류', '시민 신고 사진'], ['판단 불가', '어둡거나 흐리면 보류']]);
+  kv($('#ai-items'), [['현재 모델', '7차 모델'], ['첫 학습', '2026-12-17'], ['학습 사진', '959장 (학습 823 · 검증 136)'], ['학습용 정답', 'Gemini가 매긴 등급'], ['시험 사진', `${num(h.n || 107)}장`], ['비교 기준', '팀 육안 판정'], ['사진 종류', '시민 신고 사진'], ['판단 불가', '어둡거나 흐리면 보류']]);
   const tbl = $('#ai-items').closest('section');
   if (tbl && !tbl.querySelector('.ai-limits')) {
     const lim = el('div', 'ai-limits');
@@ -486,7 +486,7 @@ const TRAIN_HIST = [
     all: [66, 107], jg: [65, 91], rec: [42, 54], prec: [42, 52], bin: [85, 107], flag: 'ref' },
   { n: 2, d: '12-17', what: '신고 사진 287장 · 5등급 · 5번 나눠 학습', how: '시험 사진이 달라(273장) 아래 숫자와 비교할 수 없음. 그 273장에서는 5등급 78.0%, 점검 필요 발견 84.5%',
     all: null, jg: null, rec: null, prec: null, bin: null, flag: 'ref' },
-  { n: 3, d: '12-17', what: '차량 시점 959장 · 5등급 · 시험 사진과 분리', how: '학습 사진의 일부로만 모델을 고름. 12월 21일까지 사이트에 쓴 모델',
+  { n: 3, d: '12-17', what: '차량 시점 959장 · 5등급 · 시험 사진과 분리', how: '학습 사진의 일부로만 모델을 고름. 7차 이전까지 사이트에 쓴 모델',
     all: [59, 107], jg: [55, 91], rec: [32, 54], prec: [32, 42], bin: [75, 107] },
   { n: 4, d: '12-18', what: '상·중·하 3등급으로 줄여 학습', how: '덮개는 상으로 합치고 판단 불가 16장은 뺌. 3등급 기준이라 5등급 칸은 비움. 3등급 일치 60/91 (65.9%)',
     all: null, jg: null, rec: [39, 54], prec: [39, 40], bin: [75, 91], flag: 'ref' },
@@ -513,7 +513,7 @@ function renderTrainHistory() {
   const base = TRAIN_HIST.find((r) => r.n === 3);
   for (const r of TRAIN_HIST) {
     const tr = el('tr', r.flag === 'now' ? 'now' : (r.flag === 'ref' ? 'ref' : ''));
-    const th = el('th', '', `${r.n}차`); th.scope = 'row'; th.appendChild(el('small', '', r.d + (r.flag === 'now' ? ' · 현재' : ''))); tr.appendChild(th);
+    const th = el('th', '', `${r.n}차`); th.scope = 'row'; if (r.flag === 'now') th.appendChild(el('small', '', '현재')); tr.appendChild(th);
     const td = el('td', 'what'); td.appendChild(el('b', '', r.what)); td.appendChild(el('small', '', r.how)); tr.appendChild(td);
     for (const [k] of TRAIN_COLS) {
       const v = r[k]; const c = el('td', 'num');
