@@ -37,7 +37,7 @@
       + '<p>차량이 찍은 사진을 AI가 판정하고, 급한 곳부터 목록과 지도에 올립니다. 아래로 스크롤하면 화면이 읽는 순서대로 하나씩 나타납니다.</p>'
       + '<ol class="flow"><li><b>1</b>상황 숫자</li><li><b>2</b>점검 목록</li><li><b>3</b>지도</li><li><b>4</b>알림</li><li><b>5</b>영상</li><li><b>6</b>거르기</li></ol>'
       + '<span class="dn"><i></i>아래로 스크롤</span>';
-    document.body.appendChild(hero);
+    // 첫 소개 화면은 쓰지 않는다: 처음부터 상황 숫자가 보이고, 스크롤하면 다음 칸이 나타난다
 
     var num = document.createElement('div'); num.className = 'sc-num'; num.setAttribute('aria-hidden', 'true'); document.body.appendChild(num);
 
@@ -62,7 +62,7 @@
     }
     function measure() {
       stepPx = Math.max(420, Math.round(window.innerHeight * 0.72));
-      space.style.height = (stepPx * (N + 1)) + 'px';
+      space.style.height = (stepPx * N) + 'px';
       d.style.setProperty('--sc-top', (top.offsetHeight + bar.offsetHeight + 10) + 'px');
       pinTop = pin.getBoundingClientRect().top + window.scrollY - (top.offsetHeight + bar.offsetHeight + 10);
     }
@@ -71,7 +71,7 @@
 
     function frame() {
       raf = 0;
-      var y = Math.max(0, window.scrollY - pinTop), t = y / stepPx;   // t: 0 = 첫 화면, 1..N = 각 칸, N+ = 끝
+      var y = Math.max(0, window.scrollY - pinTop), t = y / stepPx + 1;   // t: 0 = 첫 화면, 1..N = 각 칸, N+ = 끝
       // 첫 화면 문구: 칸보다 느리게 올라가며 사라진다
       var h = clamp(t / 0.8);
       hero.style.opacity = String(1 - h);
@@ -122,7 +122,7 @@
     var raf = 0, wasDone = null;
     function tick() { if (!raf) raf = requestAnimationFrame(frame); }
 
-    cap.querySelector('button').addEventListener('click', function () { window.scrollTo({ top: pinTop + stepPx * (N + 0.7), behavior: 'smooth' }); });
+    cap.querySelector('button').addEventListener('click', function () { window.scrollTo({ top: pinTop + stepPx * (N - 0.3), behavior: 'smooth' }); });
     again.addEventListener('click', function () { window.scrollTo({ top: 0, behavior: 'smooth' }); });
     window.addEventListener('scroll', tick, { passive: true });
     window.addEventListener('resize', function () { measure(); tick(); });

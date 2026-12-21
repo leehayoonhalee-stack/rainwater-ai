@@ -1787,7 +1787,7 @@ function renderAnalysis() {
   // AI 성능: 리포트와 같은 숫자·순서 (ops-insights.js aiPanel · 대표 값은 report.js DECK_NEED). 혼동행렬은 그대로
   const A = aiStats(sd.items);
   $('#ai-sub').textContent = '달빗 AI · 버전 7';
-  aiPanel($('#ai-body'), sd, A.n ? hitBars(A.m) : null); // 신고 전후 비교의 5×5 표와 헷갈리지 않게, 여기는 등급별 '맞힌 장수' 막대
+  aiPanel($('#ai-body'), sd, null); // 관제 화면은 성능 숫자만 (등급별 표·막대는 리포트 화면에)
 }
 /** AI 성능: 팀 판정 등급마다 한 줄. 막대 = 그 등급 사진 중 AI가 같은 등급으로 본 비율, 오른쪽 = 다르게 본 곳 (값은 5×5 표와 같다) */
 function hitBars(m) {

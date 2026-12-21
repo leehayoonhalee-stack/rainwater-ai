@@ -84,3 +84,7 @@ html[data-story]:not(.sc-off), html[data-story]:not(.sc-off) body { overflow-x: 
 [data-story]:not(.sc-off):not(.sc-ready) #o-ana { opacity: 0; }
 .sc-lead { margin: 2px 2px 4px; max-width: 60em; color: var(--tx2); font-size: var(--fs-md); line-height: 1.55; font-weight: 500; }
 [data-story] .o-anah { font-size: 22px; font-weight: 800; padding-top: 18px; }
+
+/* 설명 카드·큰 숫자·테두리·다시 보기 단추는 쓰지 않는다: 칸만 스크롤에 따라 나타난다 */
+.sc-cap, .sc-num, .sc-again, .sc-hero { display: none !important; }
+[data-story] .sc-cur { outline: none !important; }

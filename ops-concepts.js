@@ -16,7 +16,8 @@
     d.setAttribute('data-theme', on ? 'light' : 'dark');
     // 시안 6 은 예상 대시보드와 같은 밝은 화면을 그대로 쓰고(각진 업무 화면 규칙을 얹지 않는다), 스크롤 소개를 켠다
     if (on && v !== 'c6') d.setAttribute('data-concept', v); else d.removeAttribute('data-concept');
-    if (v === 'c6') d.setAttribute('data-story', '1'); else d.removeAttribute('data-story');
+    // 스크롤에 따라 칸이 나타나는 소개는 쓰지 않는다: 모든 칸이 처음부터 보인다 (검토용 ?story=1 일 때만 켠다)
+    if (v === 'c6' && /[?&]story=1(&|$)/.test(location.search)) d.setAttribute('data-story', '1'); else d.removeAttribute('data-story');
     var cs = document.querySelector('meta[name="color-scheme"]'); if (cs) cs.setAttribute('content', on ? 'light' : 'dark');
     var tc = document.querySelector('meta[name="theme-color"]'); if (tc) tc.setAttribute('content', on ? BG[v] : '#0B1119');
     var bs = document.querySelectorAll('.cc-sw button');
