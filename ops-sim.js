@@ -164,7 +164,9 @@ export function initSim(ctx) {
   // ── 화면: 지표 · 목록 · 지도 덧그림 ──
   let ui = null;
   function begin(run) {
-    S.run = Object.assign(run, { t: 0, end: null, nDet: 0, nNeed: 0, nDone: 0, nBatch: 0, nextBatch: BATCH_EVERY, vbKey: '' });
+    // 누르면 거의 바로 일이 시작되게: 가상 시각을 첫 차량이 출발하기 1분 전으로 맞추고(그 전의 빈 새벽은 건너뛴다), 첫 배정은 40분(가상) 뒤에 한다
+    const t0 = Math.max(0, Math.min(...run.shifts.map((sh) => sh.at)) - 60);
+    S.run = Object.assign(run, { t: Number.isFinite(t0) ? t0 : 0, t0: Number.isFinite(t0) ? t0 : 0, end: null, nDet: 0, nNeed: 0, nDone: 0, nBatch: 0, nextBatch: (Number.isFinite(t0) ? t0 : 0) + 2400, vbKey: '' });
     S.on = true;
     document.documentElement.classList.add(ROOT);
     ctx.refresh(); // 실제 점·표식은 가상 운행 동안 지도에서 뺀다 (ops.js mapPoints)
@@ -175,7 +177,7 @@ export function initSim(ctx) {
     paintGo();
     S.last = performance.now();
     S.raf = requestAnimationFrame(frame);
-    flash(`가상의 하루 시작 · 00:00 · ${SIM_NAME}`);
+    flash(`가상의 하루 시작 · ${clock(S.run.t0)} · ${SIM_NAME}`);
     go.focus({ preventScroll: true });
   }
 
@@ -645,7 +647,7 @@ export function initSim(ctx) {
     ui.kCar.s.textContent = run.end ? `이동 ${km}km · 평균 ${SPEED_KMH}km/h 가정` : `이동 중 ${moving} · 청소 중 ${working} · ${km}km`;
     val(ui.kClk, clock(run.t), '');
     ui.dfill.style.width = `${(100 * Math.min(1, run.t / DAY)).toFixed(2)}%`;
-    ui.kClk.s.textContent = run.end ? '하루 끝 (가상)' : '하루 00:00 → 24:00';
+    ui.kClk.s.textContent = run.end ? '하루 끝 (가상)' : `하루 ${clock(run.t0 || 0)} → 24:00`;
     ui.rhN.textContent = `${run.nDet}곳 · 가상`;
   }
   function feed(text, kind) {

@@ -1649,3 +1649,8 @@ html.desk.mob .top-view { zoom: 2; }
   .ais { grid-template-columns: 1fr 1fr; gap: 28px; }
   .ais-i + .ais-i::before { left: -28px; top: 50%; margin: -14px 0 0; transform: rotate(-90deg); }
 }
+/* ───────────── 1분 둘러보기 단추: 크게, 파란 바탕 (홈에서 가장 먼저 눈에 띄게) ───────────── */
+.tour-pill { height: 48px; padding: 0 22px 0 18px; gap: 8px; background: var(--primary); color: #FFFFFF; font-size: 17px; font-weight: var(--fw-bold); box-shadow: 0 4px 12px rgba(23, 92, 211, .28); }
+.tour-pill svg { width: 18px; height: 18px; }
+.tour-pill:hover { filter: brightness(1.08); }
+@media (min-width: 768px) { .tour-pill { height: 56px; padding: 0 28px 0 22px; font-size: 19px; } .tour-pill svg { width: 20px; height: 20px; } }
