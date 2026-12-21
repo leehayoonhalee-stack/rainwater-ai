@@ -321,6 +321,11 @@ addEventListener('message', (e) => {
   if (e.data.act === 'home') go(0);
   else if (e.data.act === 'desk') location.href = '../ops.html';
 });
+// 대시보드(ops.html)가 열리면 앱 안 전용 스타일(버튼 테두리 없앰)을 덧입힌다 (같은 출처라 가능)
+document.addEventListener('load', (e) => {
+  const f = e.target; if (!f || f.tagName !== 'IFRAME' || !f.classList.contains('ops')) return;
+  try { const d = f.contentDocument; if (!d || d.getElementById('app-embed')) return; d.getElementById('hub-back')?.remove(); /* 앱 하단 메뉴에 홈 탭이 있어 '달빗 홈' 버튼은 지운다 */ const l = d.createElement('link'); l.id = 'app-embed'; l.rel = 'stylesheet'; l.href = new URL('ops-embed.css', import.meta.url).href; d.head.appendChild(l); } catch { /* 무시 */ }
+}, true);
 document.addEventListener('change', (e) => { if (e.target.matches('input[type=file]') && e.target.files[0]) runJudge(e.target.files[0]); });
 // 배너를 옆으로 넘기면 아래 점이 따라 바뀐다 (scroll 은 위로 전해지지 않아 잡는 단계에서 듣는다)
 document.addEventListener('scroll', (e) => {
