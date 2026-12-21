@@ -21,8 +21,9 @@ const getJson = (name) => {
   return memo.get(name);
 };
 
-/** 예시 동선: 코스마다 투영 좌표 점 목록 */
-export const loadSweep = () => getJson(`${ROUTE_SGG}_sweep.json`).then((s) => {
+/** 예시 동선: 코스마다 투영 좌표 점 목록 (sgg: 시군구 코드, 기본은 성동구) */
+export const loadSweep = (sgg = ROUTE_SGG) => getJson(`${sgg}_sweep.json`).then((s) => {
+  if (s.ready) return s;
   const q = s.q || 1e5;
   for (const c of s.courses) {
     const pts = []; let X = 0, Y = 0;
@@ -32,14 +33,15 @@ export const loadSweep = () => getJson(`${ROUTE_SGG}_sweep.json`).then((s) => {
     }
     c.pts = pts;
   }
+  s.ready = true;
   return s;
 });
 
 /** 그래프 읽기 → 꼭짓점 좌표(경위도·투영), 이웃 목록(CSR), 길마다 모양 점 */
-let graphP = null;
-export function loadGraph() {
-  if (graphP) return graphP;
-  graphP = getJson(`${ROUTE_SGG}_graph.json`).then((g) => {
+const graphs = new Map();
+export function loadGraph(sgg = ROUTE_SGG) {
+  if (graphs.has(sgg)) return graphs.get(sgg);
+  const graphP = getJson(`${sgg}_graph.json`).then((g) => {
     const q = g.q || 1e5, [ox, oy] = g.o, N = g.n.length / 2;
     const lng = new Float64Array(N), lat = new Float64Array(N);
     for (let i = 0; i < N; i++) { lng[i] = (ox + g.n[2 * i]) / q; lat[i] = (oy + g.n[2 * i + 1]) / q; }
@@ -61,7 +63,8 @@ export function loadGraph() {
     }
     return { N, M, lng, lat, ea, eb, ew, shape, off: deg, nb, ne };
   });
-  graphP.catch(() => { graphP = null; });
+  graphP.catch(() => graphs.delete(sgg));
+  graphs.set(sgg, graphP);
   return graphP;
 }
 

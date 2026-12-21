@@ -209,3 +209,10 @@ html.o-sim .rm-marks, html.o-sim .rm-legend, html.o-sim .rm-clu, html.o-sim .rm-
 @media (prefers-reduced-motion: reduce) {
   .sim-nph.judging .sim-scan, .sim-judging::before { animation: none; }
 }
+
+/* 받은 자료의 노선 (가상 운행 무대: 강서구) — 청소차 노선은 실선, 마을버스 노선은 점선 */
+.sim-g .droute { stroke-width: 2.5px; opacity: .32; }
+.sim-g .droute.k-sweep { stroke: var(--dv); }
+.sim-g .droute.k-pot { stroke: #D9A3FF; stroke-dasharray: 3 4; opacity: .5; }
+.sim-lrt { display: inline-block; width: 18px; height: 0; border-top: 3px solid var(--dv); opacity: .7; }
+.sim-lrt.k-pot { border-top: 3px dotted #D9A3FF; opacity: .9; }
