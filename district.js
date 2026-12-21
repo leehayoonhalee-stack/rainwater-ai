@@ -84,7 +84,7 @@ function starBorder(control) {
       }
       const head = shape.total * (now - begin) / 1750;
       ctx.lineWidth = 2;
-      ctx.strokeStyle = control.matches('.inspect, #btn-camera') ? '#9dfaff' : (control.matches('.launch .lc') ? '#f7f6f3' : '#2639f0');
+      ctx.strokeStyle = control.matches('.inspect, #btn-camera') ? '#9dfaff' : '#2639f0';
       pointAt(shape, head, point);
       for (let step = 1; step <= 60; step++) {
         ctx.globalAlpha = (1 - step / 60) ** 2;

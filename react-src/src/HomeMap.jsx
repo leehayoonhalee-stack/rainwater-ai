@@ -26,7 +26,8 @@ function inv(M, x, y) {
 
 export default function HomeMap({ geo, pins, onPhoto, labels = {} }) {
   const hostRef = useRef(null);
-  const [size, setSize] = useState({ W: 800, H: 520 });
+  const [size, setSize] = useState(null); // 실제 크기를 잰 뒤에만 그린다 (잘못된 크기로 처음 배율을 정하지 않게)
+  const sz = size || { W: 800, H: 520 };
   const [view, setView] = useState(null); // {cx, cy, m}
   const [dragging, setDragging] = useState(false);
   const [openId, setOpenId] = useState(null);
@@ -40,7 +41,7 @@ export default function HomeMap({ geo, pins, onPhoto, labels = {} }) {
   const bb = geo.bbox;
   const bw = bb[2] - bb[0], bh = bb[3] - bb[1];
   const base = useMemo(() => {
-    const { W, H } = size;
+    const { W, H } = size || { W: 800, H: 520 };
     const m0 = Math.min((1.02 * W) / bw, (1.12 * H) / (bh * Math.cos(rad(TILT))));
     return { m0, cx: (bb[0] + bb[2]) / 2, cy: (bb[1] + bb[3]) / 2 };
   }, [size, bw, bh, bb]);
@@ -48,17 +49,18 @@ export default function HomeMap({ geo, pins, onPhoto, labels = {} }) {
   // 호스트 크기
   useEffect(() => {
     const el = hostRef.current;
-    const ro = new ResizeObserver(() => setSize({ W: el.clientWidth, H: el.clientHeight }));
+    const read = () => { if (el.clientWidth > 0 && el.clientHeight > 0) setSize((o) => (o && o.W === el.clientWidth && o.H === el.clientHeight ? o : { W: el.clientWidth, H: el.clientHeight })); };
+    const ro = new ResizeObserver(read);
     ro.observe(el);
-    setSize({ W: el.clientWidth, H: el.clientHeight });
+    read();
     return () => ro.disconnect();
   }, []);
-  useEffect(() => { if (!view) setView({ cx: base.cx, cy: base.cy, m: base.m0 }); }, [base, view]);
+  useEffect(() => { if (size && !view) setView({ cx: base.cx, cy: base.cy, m: base.m0 }); }, [size, base, view]);
 
   const s = view ? view.m / base.m0 : 1;
   const { a, b } = tiltOf(s);
   const M = mat(a, b);
-  const PW = size.W * 2.2, PH = size.H * 3;
+  const PW = (size?.W || 800) * 2.2, PH = (size?.H || 520) * 3;
 
   const limit = useCallback((v) => {
     const mm = clamp(v.m, base.m0 * 0.85, base.m0 * S_MAX);
@@ -68,7 +70,7 @@ export default function HomeMap({ geo, pins, onPhoto, labels = {} }) {
 
   const zoomAt = useCallback((factor, sx, sy, animate) => {
     const v = viewRef.current; if (!v) return;
-    const { W, H } = sizeRef.current;
+    const { W, H } = sizeRef.current || { W: 800, H: 520 };
     const m2 = clamp(v.m * factor, base.m0 * 0.85, base.m0 * S_MAX);
     const s1 = v.m / base.m0, s2 = m2 / base.m0;
     // 커서 아래의 지도 점을 고정한다 (기울기는 새 배율 기준으로 계산)
@@ -160,7 +162,7 @@ export default function HomeMap({ geo, pins, onPhoto, labels = {} }) {
 
   const keys = (e) => {
     if (e.target.closest('.pin-marker')) return;
-    const { W, H } = sizeRef.current;
+    const { W, H } = sizeRef.current || { W: 800, H: 520 };
     if (e.key === '+' || e.key === '=') { zoomAt(1.6, W / 2, H / 2, true); e.preventDefault(); }
     else if (e.key === '-') { zoomAt(1 / 1.6, W / 2, H / 2, true); e.preventDefault(); }
     else if (e.key === '0') { flyTo(base.cx, base.cy, base.m0); e.preventDefault(); }
@@ -194,7 +196,7 @@ export default function HomeMap({ geo, pins, onPhoto, labels = {} }) {
     const names = new Map(); // 같은 이름은 멀리 떨어져 있을 때만 다시 쓴다 (도로 하나가 여러 조각이라 이름이 겹쳐 나온다)
     const put = (kind, text, x, y, extra = {}) => {
       const [u, v] = toUV(x, y);
-      if (Math.abs(u) > size.W * 0.75 || Math.abs(v) > size.H * 1.1) return;
+      if (Math.abs(u) > sz.W * 0.75 || Math.abs(v) > sz.H * 1.1) return;
       const key = Math.round(u / 74) + ',' + Math.round(v / 20);
       if (grid.has(key)) return;
       if (kind === 'road') { const q = names.get(text) || []; if (q.some(([a2, b2]) => Math.hypot(a2 - u, b2 - v) < 260)) return; q.push([u, v]); names.set(text, q); }
@@ -215,7 +217,7 @@ export default function HomeMap({ geo, pins, onPhoto, labels = {} }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [geo, cx, cy, m, PW, PH, s]);
 
-  if (!view) return <div ref={hostRef} className="hm" />;
+  if (!view || !size) return <div ref={hostRef} className="hm" />;
 
   // SVG 뷰박스 (플레인 전체 = 지도 단위로 환산)
   const vbW = PW / m, vbH = PH / m;
@@ -225,8 +227,8 @@ export default function HomeMap({ geo, pins, onPhoto, labels = {} }) {
   const thick = clamp(5 * (1 - smooth(2, 5, s) * 0.6), 2, 5);
   for (let i = 4; i >= 1; i--) slab.push(i);
   // 라벨·핀은 3D 판 밖의 평면 위층에 둔다: 판 위 좌표 (u,v) 를 같은 사영으로 화면에 옮긴다 (똑바로 서 있고 판에 묻히지 않는다)
-  const at = (u, v) => ({ left: size.W / 2 + M.m11 * u + M.m12 * v, top: size.H / 2 + M.m21 * u + M.m22 * v });
-  const seen = (pos) => pos.left > -90 && pos.left < size.W + 90 && pos.top > -90 && pos.top < size.H + 90;
+  const at = (u, v) => ({ left: sz.W / 2 + M.m11 * u + M.m12 * v, top: sz.H / 2 + M.m21 * u + M.m22 * v });
+  const seen = (pos) => pos.left > -90 && pos.left < sz.W + 90 && pos.top > -90 && pos.top < sz.H + 90;
   const preview = peek ?? pins.find(p => p.id === selected) ?? null;
   const flat = a < 3;
 
@@ -303,8 +305,8 @@ export default function HomeMap({ geo, pins, onPhoto, labels = {} }) {
       </div>
 
       <div className="hm-ctl" role="group" aria-label="지도 조작">
-        <button type="button" aria-label="확대" onClick={() => zoomAt(1.7, size.W / 2, size.H / 2, true)}><HugeiconsIcon icon={Add01Icon} size={18} /></button>
-        <button type="button" aria-label="축소" onClick={() => zoomAt(1 / 1.7, size.W / 2, size.H / 2, true)}><HugeiconsIcon icon={MinusSignIcon} size={18} /></button>
+        <button type="button" aria-label="확대" onClick={() => zoomAt(1.7, sz.W / 2, sz.H / 2, true)}><HugeiconsIcon icon={Add01Icon} size={18} /></button>
+        <button type="button" aria-label="축소" onClick={() => zoomAt(1 / 1.7, sz.W / 2, sz.H / 2, true)}><HugeiconsIcon icon={MinusSignIcon} size={18} /></button>
         <button type="button" aria-label="처음 위치로" onClick={() => flyTo(base.cx, base.cy, base.m0)}><HugeiconsIcon icon={Target02Icon} size={18} /></button>
       </div>
       {!touched && <p className="hm-hint">휠·두 손가락으로 확대 · 끌어서 이동</p>}
