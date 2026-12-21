@@ -1,7 +1,7 @@
 // 달빗 모바일 화면: charging-home-ui 디자인(5탭) + 리포 본 앱의 자료·판정 엔진 연결
 // 자료: ../data.js loadSd() (data/seongdong.json · seongdong_loc.json · thumbs.json)
 // 판정: ../engine.js (onnxruntime-web, models/*.b64.txt). 주소에 ?mock=1 이면 가짜 판정
-// 지도: Leaflet + markercluster, 배경 지도 OpenStreetMap 표준 타일 (키 불필요)
+// 지도: Leaflet + markercluster, 배경 지도 OpenFreeMap 벡터(건물·장소 표시 제외, 키 불필요), 범위 서울시
 import { loadSd, ACTION, dateText, kakaoTo } from '../data.js';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -69,12 +69,9 @@ function pinIcon(k, on) {
 }
 function mountMap() {
   if (!window.L) { $('#leaf').innerHTML = '<p class="err">지도 라이브러리를 불러오지 못했어요. 네트워크를 확인해 주세요.</p>'; return; }
-  // 한국 범위(제주·울릉도·독도 포함)로 제한: 밖으로 끌거나 세계 지도로 줄이지 못해 받는 타일이 줄어든다
-  const KOREA = L.latLngBounds([32.8, 124.0], [38.9, 132.0]);
-  map = L.map('leaf', { zoomControl: false, tap: true, maxBounds: KOREA, maxBoundsViscosity: 1, minZoom: 7, maxZoom: 18 }).setView([37.553, 127.04], 14);
-  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    minZoom: 7, maxZoom: 18, bounds: KOREA, noWrap: true, keepBuffer: 1, updateWhenIdle: true, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-  }).addTo(map);
+  // 서울시 범위로 제한: 밖으로 끌거나 더 줄이지 못한다
+  map = L.map('leaf', { zoomControl: false, tap: true, maxBounds: seoul(), maxBoundsViscosity: 1, minZoom: 10, maxZoom: 18 }).setView([37.553, 127.04], 14);
+  addBase(map);
   L.control.zoom({ position: 'topright' }).addTo(map);
   const group = L.markerClusterGroup({
     showCoverageOnHover: false, maxClusterRadius: 38, spiderfyOnMaxZoom: true,
@@ -92,6 +89,20 @@ function mountMap() {
   if (f) { group.zoomToShowLayer(group.getLayers().find((m) => m.options.pid === f.id), () => map.setView([f.lat, f.lng], 17)); showSheet(f); }
   else if (shown.length) map.fitBounds(L.latLngBounds(shown.map((p) => [p.lat, p.lng])), { padding: [30, 30] });
   map.on('click', () => { $('.sheet').hidden = true; });
+}
+const seoul = () => L.latLngBounds([37.41, 126.76], [37.70, 127.19]); // 지도 범위: 서울시
+// 배경 지도: OpenFreeMap(키 불필요) 벡터 지도에서 건물·건물 이름·장소 표시(아파트 포함) 레이어를 뺀다.
+// 받지 못하면 OpenStreetMap 이미지 타일로 대신한다 (이 경우 건물 표시가 보인다)
+const HIDE = /building|poi|housenumber/;
+const ATTR = '<a href="https://openfreemap.org">OpenFreeMap</a> © <a href="https://www.openmaptiles.org/">OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
+function addBase(m) {
+  const osm = () => L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { minZoom: 10, maxZoom: 18, keepBuffer: 1, updateWhenIdle: true, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' }).addTo(m);
+  if (!(L.maplibreGL && window.maplibregl)) return osm();
+  fetch('https://tiles.openfreemap.org/styles/positron').then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }).then((st) => {
+    st.layers = st.layers.filter((l) => !HIDE.test(l.id));
+    if (!m._container.isConnected) return;
+    L.maplibreGL({ style: st, attribution: ATTR }).addTo(m).getContainer().classList.add('vbase');
+  }).catch(() => { if (m._container.isConnected) osm(); });
 }
 function showSheet(p) {
   const s = $('.sheet'); if (!s) return;
@@ -228,7 +239,7 @@ document.addEventListener('click', (e) => {
   else if (key === 'filter') { filter.has(id) ? filter.delete(id) : filter.add(id); render(); }
   else if (key === 'locate') {
     if (!navigator.geolocation || !map) return;
-    navigator.geolocation.getCurrentPosition((pos) => { const ll = [pos.coords.latitude, pos.coords.longitude]; L.circleMarker(ll, { radius: 8, color: '#fff', weight: 3, fillColor: '#2a6cf6', fillOpacity: 1 }).addTo(map); map.setView(ll, 16); }, () => alert('현재 위치를 가져오지 못했어요.'), { timeout: 8000 });
+    navigator.geolocation.getCurrentPosition((pos) => { const ll = [pos.coords.latitude, pos.coords.longitude]; if (!seoul().contains(ll)) { modal('내 위치', '<p>지금 계신 곳은 서울 밖이라 이 지도에 표시할 수 없어요. 이 지도는 서울시만 보여 줘요.</p>'); return; } L.circleMarker(ll, { radius: 8, color: '#fff', weight: 3, fillColor: '#2a6cf6', fillOpacity: 1 }).addTo(map); map.setView(ll, 16); }, () => alert('현재 위치를 가져오지 못했어요.'), { timeout: 8000 });
   }
 });
 // 관제 대시보드(ops.html)가 안쪽 화면에서 보내는 신호: ‘달빗 홈’ → 홈 탭, ‘데스크톱 보기’ → ops.html 전체 화면
