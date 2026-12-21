@@ -95,6 +95,7 @@ function mountMap() {
   map = L.map('leaf', { zoomControl: false, tap: true, maxBounds: seoul(), maxBoundsViscosity: 1, minZoom: 10, maxZoom: 18, zoomSnap: 0.25 }).setView([37.553, 127.04], 14);
   addBase(map);
   L.control.zoom({ position: 'topright' }).addTo(map);
+  map.createPane('mask').style.zIndex = 440; map.getPane('mask').style.pointerEvents = 'none';
   map.createPane('region').style.zIndex = 450;
   pins = L.markerClusterGroup({
     showCoverageOnHover: false, maxClusterRadius: 38, spiderfyOnMaxZoom: true,
@@ -130,6 +131,7 @@ async function setRegion(gu, dong, { fit = true, seq = mapSeq } = {}) {
   drawPins();
   try {
     if (!guList) guList = (await jget(`sgg/${SEOUL_SGG}.json`)).features;
+    if (!sido) sido = await jget('sido.json').then((j) => j.features).catch(() => null);
     if (gu && !dongCache[gu]) dongCache[gu] = (await jget(`dong/${gu}.json`)).features;
   } catch { /* 경계를 못 받으면 핀·배경 지도만 쓴다 */ }
   if (seq !== mapSeq || !map) return;
@@ -142,36 +144,73 @@ async function setRegion(gu, dong, { fit = true, seq = mapSeq } = {}) {
     // 이름표를 눌러도 그 구·동으로 들어간다 (핀이 이름표를 가려도 영역을 누르면 되고, 이름표를 눌러도 된다)
     poly.on('tooltipopen', (e) => { const el = e.tooltip.getElement(); if (el && !el._rg) { el._rg = 1; L.DomEvent.on(el, 'click', (ev) => { L.DomEvent.stopPropagation(ev); go(); }); } });
   };
+  const line = (f, st) => L.geoJSON(f, { style: { pane: 'region', fill: false, interactive: false, ...st } });
+  // 선택한 곳 밖을 흐리게 덮는다 (도로가 거의 안 보이고, 그 위에 경계선과 이름만 남는다)
+  const dimOut = (f, op = 0.86, outer = [WORLD]) => lay.addLayer(L.polygon([...outer, ...ringsOf(f)], { pane: 'mask', stroke: false, fillColor: '#e3e7ef', fillOpacity: op, interactive: false }));
+  const seoulF = sido && sido.find((f) => f.properties.code === SEOUL_SGG);
+  // 서울 밖 이웃 시·군의 경계선 (가늘게). 늦게 받아도 지금 그림에만 얹는다
+  const neighbors = () => Promise.all(['41', '28'].map((c) => nbr[c] ? nbr[c] : jget(`sgg/${c}.json`).then((j) => (nbr[c] = j.features)))).then((ls) => {
+    if (regionLayer !== lay) return;
+    for (const fs of ls) lay.addLayer(line({ type: 'FeatureCollection', features: fs }, { weight: 1, color: '#8a93aa', opacity: 0.85 }));
+  }).catch(() => {});
+  // 다른 구: 경계선과 이름만 (누르면 그 구로)
+  const otherGus = (skip) => {
+    for (const g of guList) {
+      const code = g.properties.code; if (code === skip) continue;
+      const poly = L.geoJSON(g, { style: { ...SGG_STYLE, weight: 1.4, color: '#66739c', opacity: 0.95, fillOpacity: 0 } });
+      poly.on('click', (e) => { L.DomEvent.stopPropagation(e); setRegion(code, null); });
+      label(poly, g.properties.name, 0, 'dim', () => setRegion(code, null));
+      lay.addLayer(poly);
+    }
+  };
   if (!gu) {
-    // 시 단계: 25개 구를 칠하고 구 이름 + 점검 필요 곳 수를 보여 준다. 탭하면 그 구로 들어간다
+    // 시 단계: 서울 밖은 흐리게, 서울 테두리는 굵게. 25개 구를 또렷한 선으로 나누고 구 이름 + 점검 필요 곳 수를 보여 준다. 탭하면 그 구로 들어간다
+    // 서울 밖은 회색으로 덮고, 서울 안은 옅은 하늘빛을 한 겹 깔아 배경 지도의 진한 도로색을 눌러 준다
+    if (seoulF) { dimOut(seoulF, 0.9); lay.addLayer(L.geoJSON(seoulF, { style: { pane: 'mask', stroke: false, fillColor: '#eaf0ff', fillOpacity: 0.62, interactive: false } })); }
     for (const g of guList) {
       const code = g.properties.code, ps = places.filter((p) => p.codes.sgg === code), has = ps.length > 0;
-      const poly = L.geoJSON(g, { style: { ...SGG_STYLE, fillColor: has ? '#d0479a' : '#8b91a1', fillOpacity: has ? 0.1 + Math.min(0.12, NEED_OF(ps) / 100) : 0, weight: has ? 2.2 : 1, dashArray: has ? null : '3 4' } });
+      const poly = L.geoJSON(g, { style: { ...SGG_STYLE, color: '#5a6fb3', opacity: 0.9, weight: 1.1, fillColor: has ? '#d0479a' : '#2d4a9a', fillOpacity: has ? 0.2 + Math.min(0.12, NEED_OF(ps) / 100) : 0 } });
       poly.on('click', (e) => { L.DomEvent.stopPropagation(e); setRegion(code, null); });
       label(poly, g.properties.name.replace(/구$/, ''), has ? NEED_OF(ps) : 0, has ? 'has' : 'none', () => setRegion(code, null));
       lay.addLayer(poly);
     }
-    regionLayer = lay.addTo(map);
+    if (seoulF) lay.addLayer(line(seoulF, { weight: 4, color: '#152e7d', opacity: 1 }));
+    regionLayer = lay.addTo(map); neighbors();
     if (fit) map.flyToBounds(seoul(), { padding: [10, 10], duration: 0.6 });
     return;
   }
   const gf = guList.find((g) => g.properties.code === gu);
-  // 구 단계: 이 구의 동을 칠하고 동 이름 + 곳 수. 선택한 동은 강조
   const dl = dongCache[gu] || [];
-  const outline = L.geoJSON(gf, { style: { ...SGG_STYLE, fill: false, weight: 3, opacity: 0.9, interactive: false } }); lay.addLayer(outline);
+  const df = dong && dl.find((d) => d.properties.code === dong);
+  // 구·동 단계: 선택한 구(동) 밖은 흐리게 덮고, 다른 구·동은 경계선과 이름만 남긴다
+  dimOut(gf, 0.55); // 옆 구도 살짝만 흐리게
+  if (df) dimOut(df, 0.35, ringsOf(gf).slice(0, 1)); // 같은 구의 옆 동은 살짝만 흐리게 (도로가 은은하게 보인다)
+  otherGus(gu);
+  if (seoulF) lay.addLayer(line(seoulF, { weight: 2.2, color: '#152e7d', opacity: 0.9 }));
   for (const d of dl) {
     const code = d.properties.code, ps = places.filter((p) => p.codes.dong === code), sel = code === dong;
-    const poly = L.geoJSON(d, { style: { ...SGG_STYLE, weight: sel ? 3.2 : 1.2, color: sel ? '#152e7d' : '#5b6fb5', fillColor: '#d0479a', fillOpacity: sel ? 0 : ps.length ? 0.03 + Math.min(0.06, NEED_OF(ps) / 100) : 0 } });
+    if (sel) continue; // 선택한 동은 맨 위에 따로 그린다
+    const poly = L.geoJSON(d, { style: dong
+      ? { ...SGG_STYLE, weight: 1.5, color: '#4a5c96', opacity: 1, fillOpacity: 0 }
+      : { ...SGG_STYLE, weight: 1.2, color: '#5a6fb3', opacity: 0.95, fillColor: '#d0479a', fillOpacity: ps.length ? 0.04 + Math.min(0.07, NEED_OF(ps) / 100) : 0 } });
     poly.on('click', (e) => { L.DomEvent.stopPropagation(e); setRegion(gu, code); });
-    if (!dong || sel) label(poly, d.properties.name, ps.length ? NEED_OF(ps) : 0, sel ? 'sel' : ps.length ? 'has' : 'none', () => setRegion(gu, code));
+    label(poly, d.properties.name, ps.length ? NEED_OF(ps) : 0, dong ? 'dim' : ps.length ? 'has' : 'none', () => setRegion(gu, code));
+    lay.addLayer(poly);
+  }
+  lay.addLayer(line(gf, { weight: df ? 2.6 : 4, color: '#152e7d', opacity: 1 }));
+  if (df) {
+    const ps = places.filter((p) => p.codes.dong === dong);
+    const poly = L.geoJSON(df, { style: { ...SGG_STYLE, weight: 4, color: '#152e7d', opacity: 1, fillOpacity: 0 } });
+    label(poly, df.properties.name, ps.length ? NEED_OF(ps) : 0, 'sel', () => setRegion(gu, dong));
     lay.addLayer(poly);
   }
   regionLayer = lay.addTo(map);
-  if (fit) {
-    const target = dong && dl.find((d) => d.properties.code === dong) || gf;
-    map.flyToBounds(L.geoJSON(target).getBounds(), { padding: [24, 24], duration: 0.6, maxZoom: dong ? 17 : 15 });
-  }
+  if (fit) map.flyToBounds(L.geoJSON(df || gf).getBounds(), { padding: [24, 24], duration: 0.6, maxZoom: dong ? 17 : 15 });
 }
+// 경계 한 덩이의 바깥 테두리들 (위도·경도 순) · 덮개의 바깥 네모
+const ringsOf = (f) => (f.geometry.type === 'Polygon' ? [f.geometry.coordinates[0]] : f.geometry.coordinates.map((c) => c[0])).map((r) => r.map(([x, y]) => [y, x]));
+const WORLD = [[20, 110], [20, 145], [50, 145], [50, 110]];
+let sido = null; const nbr = {};
 const seoul = () => L.latLngBounds([37.41, 126.76], [37.70, 127.19]); // 지도 범위: 서울시
 // 배경 지도: OpenFreeMap liberty(색이 살아 있는 벡터 지도, 키 불필요). 건물·건물 이름·장소 표시(아파트 포함)는 레이어에서 뺀다.
 // 받지 못하면 OpenStreetMap 이미지 타일로 대신한다 (이 경우 건물 표시가 보인다)
@@ -230,7 +269,23 @@ function analysis() {
      ${r.mock ? '<small>개발용 가짜 판정(?mock)이에요.</small>' : ''}`;
   }
   out += '</div>' + '<small>모델은 처음 한 번 약 55MB를 받아요. 판정은 참고용이며 현장 확인이 필요해요.</small>';
-  return out;
+  return out + refsHtml();
+}
+// 참고 사진 15장: 시험 사진 107장 가운데 이 모델(7차)의 판정이 사람 판정과 같았던 사진만 골랐다 (mobile/ref/)
+// 처음에는 3장만 보이고 ‘전체 보기’로 펼친다. 한 장씩 받기 · 올려 보기 · 15장 묶음 받기
+const REFS = ['high', 'mid', 'low', 'capped', 'high', 'mid', 'low', 'high', 'mid', 'low', 'high', 'mid', 'low', 'high', 'high'];
+let refAll = false;
+const refNo = (i) => String(i + 1).padStart(2, '0');
+function refsHtml() {
+  const card = (k, i) => {
+    const n = refNo(i), file = './ref/ref-' + n + '-' + k + '.jpg', dl = `달빗_참고사진_${n}_${NAME[k]}.jpg`;
+    return `<figure class="ref"><img src="${'./ref/t' + n + '.jpg'}" alt="참고 사진 ${i + 1}: ${NAME[k]}" loading="lazy">${chip(k)}
+      <figcaption>${action('reftry', '올려 보기', '', i)}<a href="${file}" download="${dl}" aria-label="참고 사진 ${i + 1} 내려받기">받기</a></figcaption></figure>`;
+  };
+  return heading('참고 사진', 'refall', refAll ? '접기' : '전체 보기 (15장)') +
+    '<p class="refnote">이 모델이 사람 판정과 똑같이 맞힌 시험 사진이에요. 받아서 올려 보거나, 찍을 때 참고하세요.</p>' +
+    `<div class="refs">${REFS.slice(0, refAll ? REFS.length : 3).map(card).join('')}</div>` +
+    '<a class="primary ghost" href="./ref/dalbit-ref-15.zip" download="달빗_참고사진_15장.zip">15장 한꺼번에 받기 (3.6MB)</a>';
 }
 async function runJudge(file) {
   if (lastJudge && lastJudge.url) URL.revokeObjectURL(lastJudge.url);
@@ -307,6 +362,11 @@ document.addEventListener('click', (e) => {
   else if (key === 'show') { focusId = id; go(1); }
   else if (key === 'tour') import('../tour.js').then((m) => m.startTour({ opener: b })).catch((err) => console.warn(err));
   else if (key === 'pg') { const r = $('.promos'); r.scrollTo({ left: +id ? r.scrollWidth : 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }
+  else if (key === 'refall') { refAll = !refAll; const y = scrollY; render(); scrollTo(0, y); }
+  else if (key === 'reftry') { // 참고 사진을 그대로 판정에 올려 본다
+    const k = REFS[+id], n = refNo(+id);
+    fetch('./ref/ref-' + n + '-' + k + '.jpg').then((r) => { if (!r.ok) throw new Error(r.status); return r.blob(); }).then((bl) => { scrollTo(0, 0); runJudge(bl); }).catch(() => modal('참고 사진', '<p>사진을 불러오지 못했어요. 네트워크를 확인해 주세요.</p>'));
+  }
   else if (key === 'rtab') { rtab = +id; render(); scrollTo(0, 0); }
   else if (key === 'filter') { filter.has(id) ? filter.delete(id) : filter.add(id); b.classList.toggle('on', filter.has(id)); drawPins(); }
   else if (key === 'region') { const lv = !id ? [null, null] : id.length === 5 ? [id, null] : [region.gu, id]; setRegion(lv[0], lv[1]); const sh = $('.sheet'); if (sh) sh.hidden = true; }
