@@ -27,7 +27,7 @@ const tabs = ['홈', '지도', 'AI 분석', '리포트', '대시보드'];
 
 let sd = null, places = [], dongs = [];
 let tab = 0, homeScroll = 0, focusId = null, filter = new Set(ORDER), map = null;
-let saved = null, lastJudge = null, rtab = 0; // rtab: 리포트 안 탭 (0 현황 · 1 AI 성능)
+let saved = null, lastJudge = null, rtab = 0, promo = 0; // promo: 홈 배너 몇 번째 장 // rtab: 리포트 안 탭 (0 현황 · 1 AI 성능)
 try { const v = JSON.parse(localStorage.getItem('dalbit.m.dongs')); if (Array.isArray(v)) saved = v.filter((x) => typeof x === 'string'); } catch {}
 
 const action = (key, label, cls = '', id = '') => `<button type="button" data-key="${key}"${id !== '' ? ` data-id="${esc(id)}"` : ''} class="${cls}">${label}</button>`;
@@ -54,7 +54,11 @@ function home() {
   return heading('관심 동네', 'edit', '편집') +
     '<div class="rail">' + saved.map((n) => { const d = dongs.find((x) => x.name === n); return action('dong', icon(5) + esc(n) + `<span>점검 필요 <b>${d.need}곳</b></span>`, 'card', n); }).join('') +
     action('edit', '＋ 동네 추가', 'card') + '</div>' +
-    action('tab3', `<strong>성동구 빗물받이<br><em>리포트</em>가 왔어요</strong><span>사진 ${num(sd.counts.photos)}장을 AI가 판정했어요</span><b>자세히 보기　→</b>`, 'promo') +
+    // 배너 두 장: 손가락으로 옆으로 밀어 넘긴다. 1 = 푸리의 1분 둘러보기(누르면 시작) · 2 = 리포트
+    '<div class="promos" role="group" aria-label="안내 배너" tabindex="0">' +
+    action('tour', `<strong>푸리와 함께<br><em>1분 둘러보기</em></strong><span>푸리가 기능을 하나씩 알려 줘요</span><b>시작하기　→</b><i class="pp wave" aria-hidden="true"></i>`, 'promo p-tour') +
+    action('tab3', `<strong>성동구 빗물받이<br><em>리포트</em>가 왔어요</strong><span>사진 ${num(sd.counts.photos)}장을 AI가 판정했어요</span><b>자세히 보기　→</b><i class="pp point" aria-hidden="true"></i>`, 'promo p-report') +
+    '</div><div class="pdots">' + [0, 1].map((n) => action('pg', '', n === promo ? 'on' : '', n)).join('') + '</div>' +
     heading('먼저 점검할 곳', 'tab1', '지도 보기') + top.map(placeRow).join('');
 }
 
@@ -190,6 +194,7 @@ function render() {
   $('nav').children[tab].setAttribute('aria-current', 'page');
   if (sd && tab === 1) mountMap();
   if (sd && tab === 3) mountPuri();
+  if (sd && tab === 0 && promo) { const r = $('.promos'); if (r) r.scrollLeft = r.scrollWidth; } // 다시 그려도 보던 배너 그대로
 }
 const dialog = $('dialog');
 function modal(title, body) { $('dialog section').innerHTML = '<h2 id="title">' + title + '</h2>' + body; dialog.showModal(); }
@@ -221,6 +226,8 @@ document.addEventListener('click', (e) => {
     modal(esc(d.name), `<p>장소 ${d.places.length}곳 중 점검 필요 <b>${d.need}곳</b> (${dongLevel(d)})</p>` + d.places.map(placeRow).join(''));
   } else if (key === 'place' || key === 'detail') { if (dialog.open) dialog.close(); placeDetail(places.find((p) => p.id === id)); }
   else if (key === 'show') { focusId = id; go(1); }
+  else if (key === 'tour') import('../tour.js').then((m) => m.startTour({ opener: b })).catch((err) => console.warn(err));
+  else if (key === 'pg') { const r = $('.promos'); r.scrollTo({ left: +id ? r.scrollWidth : 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }
   else if (key === 'rtab') { rtab = +id; render(); scrollTo(0, 0); }
   else if (key === 'filter') { filter.has(id) ? filter.delete(id) : filter.add(id); render(); }
   else if (key === 'locate') {
@@ -235,6 +242,12 @@ addEventListener('message', (e) => {
   else if (e.data.act === 'desk') location.href = '../ops.html';
 });
 document.addEventListener('change', (e) => { if (e.target.matches('input[type=file]') && e.target.files[0]) runJudge(e.target.files[0]); });
+// 배너를 옆으로 넘기면 아래 점이 따라 바뀐다 (scroll 은 위로 전해지지 않아 잡는 단계에서 듣는다)
+document.addEventListener('scroll', (e) => {
+  const r = e.target; if (!r.classList || !r.classList.contains('promos')) return;
+  promo = r.scrollLeft > r.clientWidth / 2 ? 1 : 0;
+  document.querySelectorAll('.pdots button').forEach((d, n) => { d.classList.toggle('on', n === promo); d.setAttribute('aria-label', `배너 ${n + 1}${n === promo ? ' (지금)' : ''}`); });
+}, true);
 addEventListener('scroll', () => { $('header').style.transform = 'translateY(' + (-Math.max(0, scrollY) * 0.25) + 'px)'; }, { passive: true });
 
 render();
