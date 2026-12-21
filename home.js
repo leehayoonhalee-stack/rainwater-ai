@@ -202,9 +202,15 @@ function startTour(opener) {
 }
 $('#home-tour').addEventListener('click', (e) => startTour(e.currentTarget));
 
+// 도시 모형: 홈이 처음 보일 때 한 번만 그린다 (실패하면 기존 그림이 남는다)
+let miniDone = false;
+function startMiniature() {
+  if (miniDone) return; miniDone = true;
+  import('./miniature.js').then(({ drawMiniature }) => drawMiniature($('.city'))).catch((e) => { miniDone = false; console.warn(e); });
+}
 export function initHome() {}
 export function showHome() {
   // QR 로 들어오면 둘러보기 단추를 파란 큰 단추로 (자동으로 시작하지는 않는다)
   $('#view-home').classList.toggle('from-qr', location.hash === '#qr');
-  start(); fillRain();
+  startMiniature(); fillRain(); // 홈 하단 요약(판정 사례·추천 경로)은 뺐다
 }

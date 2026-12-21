@@ -37,6 +37,7 @@ function route() {
   for (const t of TABS) {
     $('#view-' + t).hidden = t !== tab;
     const a = $(`.tabs a[data-tab="${t}"]`);
+    if (!a) continue; // 상단 탭은 없앴다 (홈 카드로 이동)
     if (t === tab) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   }
   document.body.dataset.tab = tab;
