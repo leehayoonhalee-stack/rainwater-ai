@@ -458,7 +458,7 @@ function renderAi(s, sd) {
     hoverRows(rates, [...rates.children], (d) => d._t);
   }
   const kv = (box, rows) => { box.replaceChildren(); for (const [k, v] of rows) { const d = el('div'); d.append(el('dt', '', k), el('dd', '', v)); box.appendChild(d); } };
-  kv($('#ai-items'), [['현재 모델', '7차 모델'], ['첫 학습', '2026-12-17'], ['학습 사진', '959장 (학습 823 · 검증 136)'], ['학습용 정답', 'Gemini가 매긴 등급'], ['시험 사진', `${num(h.n || 107)}장`], ['비교 기준', '팀 육안 판정'], ['사진 종류', '시민 신고 사진'], ['판단 불가', '어둡거나 흐리면 보류']]);
+  kv($('#ai-items'), [['현재 모델', '7차 모델 · 2026-12-21 학습'], ['첫 학습', '2026-12-17'], ['학습 사진', '959장 (학습 823 · 검증 136)'], ['학습용 정답', 'Gemini가 매긴 등급'], ['시험 사진', `${num(h.n || 107)}장`], ['비교 기준', '팀 육안 판정'], ['사진 종류', '시민 신고 사진'], ['판단 불가', '어둡거나 흐리면 보류']]);
   const tbl = $('#ai-items').closest('section');
   if (tbl && !tbl.querySelector('.ai-limits')) {
     const lim = el('div', 'ai-limits');
@@ -482,13 +482,13 @@ function renderAi(s, sd) {
 // ───────────── 학습 단계: 등급 분류 모델을 학습할 때마다 시험 사진 107장에서 잰 값 (학습 기록 파일에서 옮겨 적은 고정값) ─────────────
 // [맞은 수, 전체]. null = 그 학습에서는 같은 기준으로 잰 값이 없다.
 const TRAIN_HIST = [
-  { n: 1, what: '테스트 데이터로 모델을 고름', all: [66, 107], jg: [65, 91], rec: [42, 54], prec: [42, 52], bin: [85, 107], flag: 'ref' },
-  { n: 2, what: '다른 데이터로 학습 · 테스트', all: null, jg: null, rec: null, prec: null, bin: null, flag: 'ref' },
-  { n: 3, what: '학습 데이터로 모델을 고름', all: [59, 107], jg: [55, 91], rec: [32, 54], prec: [32, 42], bin: [75, 107] },
-  { n: 4, what: '상·중·하 3등급으로 학습', all: null, jg: null, rec: [39, 54], prec: [39, 40], bin: [75, 91], flag: 'ref' },
-  { n: 5, what: '학습 방법 손질', all: [62, 107], jg: [57, 91], rec: [33, 54], prec: [33, 39], bin: [80, 107] },
-  { n: 6, what: '정답을 GPT·Claude로 다시 매김', all: [64, 107], jg: [56, 91], rec: [35, 54], prec: [35, 39], bin: [84, 107] },
-  { n: 7, what: '정답을 Gemini로 다시 매김', all: [67, 107], jg: [62, 91], rec: [33, 54], prec: [33, 39], bin: [80, 107], flag: 'now' },
+  { n: 1, d: '12월 17일', what: '차량 시점 사진 959장으로 첫 학습', all: [66, 107], jg: [65, 91], rec: [42, 54], prec: [42, 52], bin: [85, 107], flag: 'ref', why: '테스트 데이터로 모델을 골라 점수가 부풀려짐' },
+  { n: 2, d: '12월 17일', what: '신고 사진 287장으로 따로 학습', all: null, jg: null, rec: null, prec: null, bin: null, flag: 'ref', why: '테스트 데이터가 달라 비교 불가' },
+  { n: 3, d: '12월 17일', what: '테스트 데이터를 보지 않고 모델을 고르도록 바로잡음', all: [59, 107], jg: [55, 91], rec: [32, 54], prec: [32, 42], bin: [75, 107] },
+  { n: 4, d: '12월 18일', what: '상·중·하 3등급으로 줄여 학습해 봄', all: null, jg: null, rec: [39, 54], prec: [39, 40], bin: [75, 91], flag: 'ref', why: '3등급 · 판단 불가 16장 제외라 비교 불가' },
+  { n: 5, d: '12월 21일', what: '학습 설정을 손질하고 여러 번 학습해 검증 점수로 고름', all: [62, 107], jg: [57, 91], rec: [33, 54], prec: [33, 39], bin: [80, 107] },
+  { n: 6, d: '12월 21일', what: '학습 데이터 959장의 정답을 GPT·Claude로 다시 매김', all: [64, 107], jg: [56, 91], rec: [35, 54], prec: [35, 39], bin: [84, 107] },
+  { n: 7, d: '12월 21일', what: '학습 데이터 959장의 정답을 Gemini로 다시 매김', all: [67, 107], jg: [62, 91], rec: [33, 54], prec: [33, 39], bin: [80, 107], flag: 'now' },
 ];
 const DECK_NEED = { found: 36, need: 54 };
 const TRAIN_COLS = [['all', '5등급 일치'], ['jg', '판단 가능 사진의 5등급'], ['rec', '점검 필요 발견'], ['prec', '점검 필요 판정 일치'], ['bin', '필요·불필요 구분']];
@@ -497,39 +497,48 @@ function renderTrainHistory() {
   if (!grid || grid.querySelector('.ai-hist')) return;
   const sec = el('section', 'card ai-hist'); sec.setAttribute('aria-labelledby', 'h-ai-hist');
   const h2 = el('h2', 't-card', '학습 단계 · 1차부터 7차까지'); h2.id = 'h-ai-hist'; sec.appendChild(h2);
-  sec.appendChild(el('p', 'ai-hist-lead', '테스트 데이터 107장에서 팀 육안 판정과 같은 비율입니다.'));
+  sec.appendChild(el('p', 'ai-hist-lead', '같은 방법으로 잰 3차부터 7차까지, 5등급 일치율이 학습할 때마다 올랐습니다. 테스트 데이터 107장 기준입니다.'));
+  // 같은 방법으로 잰 학습의 5등급 일치율 막대
+  const cmp = TRAIN_HIST.filter((r) => r.flag !== 'ref');
+  const bars = el('ol', 'ai-prog'); bars.setAttribute('aria-label', '같은 방법으로 잰 학습의 5등급 일치율');
+  for (const r of cmp) {
+    const li = el('li', r.flag === 'now' ? 'now' : '');
+    li.appendChild(el('span', 'pn', `${r.n}차`));
+    const m = el('span', 'pm'); const f = el('i'); f.style.width = (100 * r.all[0] / r.all[1]) + '%'; m.appendChild(f); li.appendChild(m);
+    li.appendChild(el('b', 'pv', pct1(r.all[0], r.all[1]) + '%'));
+    bars.appendChild(li);
+  }
+  sec.appendChild(bars);
   const wrap = el('div', 'ai-hist-wrap'); wrap.tabIndex = 0; wrap.setAttribute('role', 'region'); wrap.setAttribute('aria-labelledby', 'h-ai-hist');
   const tb = el('table', 'ai-hist-t');
-  const hr = el('tr'); for (const t of ['학습', '바꾼 것', ...TRAIN_COLS.map((c) => c[1])]) { const th = el('th', '', t); th.scope = 'col'; hr.appendChild(th); }
+  const hr = el('tr'); for (const t of ['학습', '날짜', '한 일', ...TRAIN_COLS.map((c) => c[1])]) { const th = el('th', '', t); th.scope = 'col'; hr.appendChild(th); }
   const th0 = el('thead'); th0.appendChild(hr); tb.appendChild(th0);
   const bd = el('tbody');
   for (const r of TRAIN_HIST) {
+    if (r.n === 5) { const sp = el('tr', 'phase'); const c = el('td', '', ''); c.colSpan = 3 + TRAIN_COLS.length; c.appendChild(el('b', '', '여기부터 재학습 (5차 ~ 7차)')); c.append(' 여러 번 학습해 검증 데이터 점수로만 모델을 고르고, 테스트 데이터는 마지막에 한 번만 채점했습니다. 6차부터는 학습 데이터의 정답도 다시 매겼습니다.'); sp.appendChild(c); bd.appendChild(sp); }
     const tr = el('tr', r.flag === 'now' ? 'now' : (r.flag === 'ref' ? 'ref' : ''));
     const th = el('th', '', `${r.n}차` + (r.flag === 'now' ? ' · 현재' : '')); th.scope = 'row'; tr.appendChild(th);
+    tr.appendChild(el('td', 'date', r.d));
     tr.appendChild(el('td', 'what', r.what));
-    for (const [k] of TRAIN_COLS) {
-      const v = r[k]; const c = el('td', 'num');
-      if (!v) c.appendChild(el('span', 'na', '–'));
-      else { c.appendChild(el('b', '', pct1(v[0], v[1]) + '%')); c.title = `${v[0]}/${v[1]}장`; }
-      tr.appendChild(c);
-    }
+    if (r.flag === 'ref') { const c = el('td', 'why', r.why); c.colSpan = TRAIN_COLS.length; tr.appendChild(c); }
+    else for (const [k] of TRAIN_COLS) { const v = r[k]; const c = el('td', 'num'); c.appendChild(el('b', '', pct1(v[0], v[1]) + '%')); c.title = `${v[0]}/${v[1]}장`; tr.appendChild(c); }
     bd.appendChild(tr);
   }
   tb.appendChild(bd); wrap.appendChild(tb); sec.appendChild(wrap);
   const ul = el('ul', 'rp-notes');
   for (const t of [
-    '1차는 테스트 데이터를 보고 모델을 골라 점수가 실제보다 높습니다. 3차부터는 학습 데이터만으로 골랐습니다.',
-    '같은 방법으로 잰 3차 → 7차: 5등급 일치 55.1% → 62.6%.',
-    '흐린 줄(1차 · 2차 · 4차)은 조건이 달라 참고용입니다.',
+    '3차 → 7차: 5등급 일치 55.1% → 62.6%, 판단 가능한 사진 60.4% → 68.1%, 점검 필요 발견 59.3% → 61.1%, 판정 일치 76.2% → 84.6%, 필요·불필요 구분 70.1% → 74.8%.',
+    '점검 필요 발견 · 판정 일치 · 구분은 6차가 7차보다 조금 높습니다. 7차는 등급을 정확히 맞히는 쪽이 가장 좋은 모델입니다.',
   ]) ul.appendChild(el('li', '', t));
   sec.appendChild(ul);
-  const det = el('details', 'ai-tech'); det.appendChild(el('summary', '', '자세한 설명'));
+  const det = el('details', 'ai-tech'); det.appendChild(el('summary', '', '자세한 설명 · 비교에서 뺀 1차 · 2차 · 4차의 숫자'));
   const ul2 = el('ul', 'rp-notes');
   for (const t of [
-    '맞은 장수 (5등급 일치): 1차 66/107 · 3차 59/107 · 5차 62/107 · 6차 64/107 · 7차 67/107.',
-    '2차는 신고 사진 287장으로 학습했고 테스트 데이터가 달라(273장) 비교할 수 없습니다. 그 273장에서는 5등급 78.0%였습니다.',
-    '4차는 상·중·하만 구분하고 판단 불가 16장을 뺀 테스트입니다. 같은 조건으로 세면 7차는 3등급 일치 68.1% (4차 65.9%), 점검 필요 판정 일치 97.1%입니다.',
-    '점검 필요 발견은 6차(35/54)가 7차(33/54)보다 높습니다. 발표자료와 같은 방식(사진 전체를 바로 분류)으로 재면 3차 35/54 → 6차 34/54 → 7차 36/54입니다.',
+    '1차: 5등급 일치 61.7% (66/107), 판단 가능한 사진 71.4%, 점검 필요 발견 77.8%, 판정 일치 80.8%, 구분 79.4%. 40번 반복한 모델 중 테스트 데이터 점수가 가장 높은 것을 골라 실제보다 높게 나온 값입니다. 3차는 같은 학습을 테스트 데이터를 보지 않고 고른 것입니다.',
+    '2차: 신고 사진 287장으로 학습했고 테스트 데이터가 다릅니다(273장). 그 273장에서는 5등급 78.0%, 점검 필요 발견 84.5%였습니다.',
+    '4차: 상·중·하만 구분하고 판단 불가 16장을 뺀 91장으로 쟀습니다. 3등급 일치 65.9% (60/91), 점검 필요 발견 72.2%, 판정 일치 97.5%, 구분 82.4%. 같은 조건으로 세면 7차는 3등급 일치 68.1%, 점검 필요 발견 61.1%, 판정 일치 97.1%, 구분 75.8%입니다.',
+    '맞은 장수 (5등급 일치): 3차 59/107 · 5차 62/107 · 6차 64/107 · 7차 67/107.',
+    '발표자료와 같은 방식(사진 전체를 바로 분류)으로 잰 점검 필요 발견: 3차 35/54 → 6차 34/54 → 7차 36/54.',
     '5차 · 6차 · 7차는 같은 테스트 데이터로 차례로 확인했습니다. 새 사진에서는 이보다 낮게 나올 수 있습니다.',
     '테스트 데이터와 같은 신고의 사진은 3차부터 학습 데이터에 넣지 않았습니다. 학습 데이터의 정답은 AI가 매긴 등급입니다.',
   ]) ul2.appendChild(el('li', '', t));

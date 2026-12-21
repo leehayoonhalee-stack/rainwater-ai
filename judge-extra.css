@@ -300,3 +300,16 @@
 .ai-hist-t td.what { min-width: 0; color: var(--text); }
 .ai-hist-t tr.ref td.what { color: var(--text-3); }
 .ai-hist .ai-tech .rp-notes { padding-bottom: var(--sp-2); }
+.ai-prog { display: grid; gap: 8px; margin: 0 0 var(--sp-4); padding: 0; list-style: none; max-width: 560px; }
+.ai-prog li { display: grid; grid-template-columns: 44px 1fr 60px; align-items: center; gap: 10px; font: var(--t-body); font-variant-numeric: tabular-nums; }
+.ai-prog .pn { color: var(--text-2); font-weight: var(--fw-semibold); }
+.ai-prog .pm { height: 10px; border-radius: 5px; background: var(--surface-2); overflow: hidden; }
+.ai-prog .pm i { display: block; height: 100%; border-radius: 5px; background: var(--text-3); }
+.ai-prog li.now .pm i { background: var(--text); }
+.ai-prog .pv { text-align: right; font-weight: var(--fw-bold); color: var(--text-2); }
+.ai-prog li.now .pv, .ai-prog li.now .pn { color: var(--text); }
+.ai-hist-t td.date { white-space: nowrap; color: var(--text-2); }
+.ai-hist-t td.why { color: var(--text-3); }
+.ai-hist-t tr.phase td { border-top: 2px solid var(--text-3); padding-top: 12px; color: var(--text-2); background: var(--surface-2); }
+.ai-hist-t tr.phase td b { margin-right: 8px; color: var(--text); font-weight: var(--fw-bold); }
+.ai-prog .pm { display: block; }
