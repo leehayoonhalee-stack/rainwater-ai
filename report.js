@@ -449,9 +449,11 @@ function renderAi(s, sd) {
       rates.appendChild(d);
     };
     rate('점검 필요 판정 일치율', h.predOk, h.pred, 'AI가 상·중·덮개로 본 사진 중 팀도 그렇게 본 비율', `${num(over)}장 과다 판정`);
-    rate('전체 등급 일치율', h.same, h.n, '상·중·하·덮개·판단 불가 5등급이 팀 판정과 같은 비율');
+    // 등급 일치율: 판단 가능한 사진(팀이 판단 불가로 본 사진 제외) 기준을 앞에, 전체 107장 기준을 함께 적는다.
     const jg = sd.items.filter((it) => it.hg && it.hg !== 'unknown');
-    if (jg.length) rate('판단 가능한 사진의 등급 일치율', jg.filter((it) => it.hg === it.key).length, jg.length, '팀이 판단 불가로 본 사진을 뺀 나머지에서 5등급이 같은 비율');
+    const allTxt = `전체 ${num(h.n)}장 기준 ${pct1(h.same, h.n)}% (${num(h.same)}장)`;
+    if (jg.length) rate('등급 일치율 · 판단 가능한 사진 기준', jg.filter((it) => it.hg === it.key).length, jg.length, `팀이 판단 불가로 본 ${num(h.n - jg.length)}장을 뺀 ${num(jg.length)}장에서 5등급이 같은 비율`, allTxt);
+    else rate('전체 등급 일치율', h.same, h.n, '상·중·하·덮개·판단 불가 5등급이 팀 판정과 같은 비율');
     hoverRows(rates, [...rates.children], (d) => d._t);
   }
   const kv = (box, rows) => { box.replaceChildren(); for (const [k, v] of rows) { const d = el('div'); d.append(el('dt', '', k), el('dd', '', v)); box.appendChild(d); } };
