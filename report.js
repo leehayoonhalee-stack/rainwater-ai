@@ -436,9 +436,6 @@ function renderAi(s, sd) {
     meter.addEventListener('pointermove', (e) => { if (isMouse(e)) mtip.show(`발견 ${pct1(D.found, D.need)}%`, `${num(D.need)}장 중 ${num(D.found)}장 · 놓침 ${num(miss)}장`, meter.getBoundingClientRect(), e.clientX); });
     meter.addEventListener('pointerleave', (e) => { if (isMouse(e)) mtip.hide(); });
     const ms = el('p', 'ai-miss'); ms.append('놓친 사진 '); ms.appendChild(el('b', '', `${num(miss)}장`)); ms.append(' · AI가 하·판단 불가로 본 사진'); main.appendChild(ms);
-    const dk = el('div', 'ai-deck'); dk.appendChild(el('b', '', '재는 방식에 따른 차이'));
-    dk.appendChild(el('p', '', `위 숫자는 발표자료의 65% (35/54, 3차 모델)와 같은 방식으로 지금의 7차 모델을 잰 값입니다. 사이트처럼 빗물받이 위치를 먼저 찾고 사진 품질을 걸러 낸 뒤 판정하면 ${pct1(h.needFound, h.need)}% (${num(h.needFound)}/${num(h.need)})입니다. 아래 다른 지표와 학습 단계 표는 사이트 방식의 값입니다.`));
-    main.appendChild(dk);
     const subH = $('#h-ai-sub'); if (subH) subH.textContent = '다른 지표 · 사이트 판정 방식';
     const rates = $('#ai-rates'); rates.replaceChildren();
     const rate = (k, a, b, note, extra) => {
@@ -484,14 +481,14 @@ function renderAi(s, sd) {
 const TRAIN_HIST = [
   { n: 1, d: '12월 17일', what: '차량 시점 사진 959장으로 첫 학습', all: [66, 107], jg: [65, 91], rec: [42, 54], prec: [42, 52], bin: [85, 107], flag: 'ref', why: '테스트 데이터로 모델을 골라 점수가 부풀려짐' },
   { n: 2, d: '12월 17일', what: '신고 사진 287장으로 따로 학습', all: null, jg: null, rec: null, prec: null, bin: null, flag: 'ref', why: '테스트 데이터가 달라 비교 불가' },
-  { n: 3, d: '12월 17일', what: '테스트 데이터를 보지 않고 모델을 고르도록 바로잡음', all: [59, 107], jg: [55, 91], rec: [32, 54], prec: [32, 42], bin: [75, 107] },
+  { n: 3, d: '12월 17일', what: '테스트 데이터를 보지 않고 모델을 고르도록 바로잡음', all: [59, 107], jg: [55, 91], rec: [35, 54], prec: [32, 42], bin: [75, 107] },
   { n: 4, d: '12월 18일', what: '상·중·하 3등급으로 줄여 학습해 봄', all: null, jg: null, rec: [39, 54], prec: [39, 40], bin: [75, 91], flag: 'ref', why: '3등급 · 판단 불가 16장 제외라 비교 불가' },
-  { n: 5, d: '12월 21일', what: '학습 설정을 손질하고 여러 번 학습해 검증 점수로 고름', all: [62, 107], jg: [57, 91], rec: [33, 54], prec: [33, 39], bin: [80, 107] },
-  { n: 6, d: '12월 21일', what: '학습 데이터 959장의 정답을 GPT·Claude로 다시 매김', all: [64, 107], jg: [56, 91], rec: [35, 54], prec: [35, 39], bin: [84, 107] },
-  { n: 7, d: '12월 21일', what: '학습 데이터 959장의 정답을 Gemini로 다시 매김', all: [67, 107], jg: [62, 91], rec: [33, 54], prec: [33, 39], bin: [80, 107], flag: 'now' },
+  { n: 5, d: '12월 21일', what: '학습 설정을 손질하고 여러 번 학습해 검증 점수로 고름', all: [62, 107], jg: [57, 91], rec: [34, 54], prec: [33, 39], bin: [80, 107] },
+  { n: 6, d: '12월 21일', what: '학습 데이터 959장의 정답을 GPT·Claude로 다시 매김', all: [64, 107], jg: [56, 91], rec: [34, 54], prec: [35, 39], bin: [84, 107] },
+  { n: 7, d: '12월 21일', what: '학습 데이터 959장의 정답을 Gemini로 다시 매김', all: [67, 107], jg: [62, 91], rec: [36, 54], prec: [33, 39], bin: [80, 107], flag: 'now' },
 ];
 const DECK_NEED = { found: 36, need: 54 };
-const TRAIN_COLS = [['all', '5등급 일치'], ['jg', '판단 가능 사진의 5등급'], ['rec', '점검 필요 발견'], ['prec', '점검 필요 판정 일치'], ['bin', '필요·불필요 구분']];
+const TRAIN_COLS = [['all', '5등급 일치'], ['jg', '판단 가능 사진의 5등급'], ['rec', '점검 필요 발견 (사진 전체 분류)'], ['prec', '점검 필요 판정 일치'], ['bin', '필요·불필요 구분']];
 function renderTrainHistory() {
   const grid = document.querySelector('#rp-ai .ai-grid');
   if (!grid || grid.querySelector('.ai-hist')) return;
@@ -527,8 +524,8 @@ function renderTrainHistory() {
   tb.appendChild(bd); wrap.appendChild(tb); sec.appendChild(wrap);
   const ul = el('ul', 'rp-notes');
   for (const t of [
-    '3차 → 7차: 5등급 일치 55.1% → 62.6%, 판단 가능한 사진 60.4% → 68.1%, 점검 필요 발견 59.3% → 61.1%, 판정 일치 76.2% → 84.6%, 필요·불필요 구분 70.1% → 74.8%.',
-    '점검 필요 발견 · 판정 일치 · 구분은 6차가 7차보다 조금 높습니다. 7차는 등급을 정확히 맞히는 쪽이 가장 좋은 모델입니다.',
+    '3차 → 7차: 5등급 일치 55.1% → 62.6%, 판단 가능한 사진 60.4% → 68.1%, 점검 필요 발견 64.8% → 66.7%, 판정 일치 76.2% → 84.6%, 필요·불필요 구분 70.1% → 74.8%.',
+    '점검 필요 판정 일치와 필요·불필요 구분은 6차가 7차보다 조금 높습니다. 등급 일치와 점검 필요 발견은 7차가 가장 높습니다.',
   ]) ul.appendChild(el('li', '', t));
   sec.appendChild(ul);
   const det = el('details', 'ai-tech'); det.appendChild(el('summary', '', '자세한 설명 · 비교에서 뺀 1차 · 2차 · 4차의 숫자'));
@@ -538,7 +535,7 @@ function renderTrainHistory() {
     '2차: 신고 사진 287장으로 학습했고 테스트 데이터가 다릅니다(273장). 그 273장에서는 5등급 78.0%, 점검 필요 발견 84.5%였습니다.',
     '4차: 상·중·하만 구분하고 판단 불가 16장을 뺀 91장으로 쟀습니다. 3등급 일치 65.9% (60/91), 점검 필요 발견 72.2%, 판정 일치 97.5%, 구분 82.4%. 같은 조건으로 세면 7차는 3등급 일치 68.1%, 점검 필요 발견 61.1%, 판정 일치 97.1%, 구분 75.8%입니다.',
     '맞은 장수 (5등급 일치): 3차 59/107 · 5차 62/107 · 6차 64/107 · 7차 67/107.',
-    '발표자료와 같은 방식(사진 전체를 바로 분류)으로 잰 점검 필요 발견: 3차 35/54 → 6차 34/54 → 7차 36/54.',
+    '점검 필요 발견은 발표자료와 같은 방식(사진 전체를 바로 분류)으로 잰 값입니다: 3차 35/54 · 5차 34/54 · 6차 34/54 · 7차 36/54. 나머지 칸은 사이트 판정 방식(빗물받이 위치를 먼저 찾고 사진 품질을 걸러 냄)의 값이고, 그 방식의 점검 필요 발견은 3차 32/54 · 5차 33/54 · 6차 35/54 · 7차 33/54입니다.',
     '5차 · 6차 · 7차는 같은 테스트 데이터로 차례로 확인했습니다. 새 사진에서는 이보다 낮게 나올 수 있습니다.',
     '테스트 데이터와 같은 신고의 사진은 3차부터 학습 데이터에 넣지 않았습니다. 학습 데이터의 정답은 AI가 매긴 등급입니다.',
   ]) ul2.appendChild(el('li', '', t));
