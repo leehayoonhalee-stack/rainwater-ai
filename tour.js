@@ -94,7 +94,7 @@ const STEPS = [
     tap: [{ el: () => pick('#d-x'), name: '닫기', see: '장소 창을 닫아요' },
       { el: () => { if (phoneOps() && !opsTab('map')) return pick('#mt-map'); return null; }, ms: 0, name: '지도', see: '점검 지도로 가요' },
       { el: () => { const b = pick('.sim-go'); return b && !b.classList.contains('on') ? b : null; }, ms: 4000, name: '가상 운행', see: '신고 → 사진 판정 → 차량 이동 → 청소 완료를 보여 줘요' },
-      { el: '.sim-spd button[data-v="16"]', ms: 6000, near: '#o-mapp', waitCap: '가상 운행을 준비하고 있어요', name: '16×', see: '빠르게 돌려 볼게요' }] },
+      { el: '.sim-spd button[data-v="6"]', ms: 6000, near: '#o-mapp', waitCap: '가상 운행을 준비하고 있어요', name: '6×', see: '빠르게 돌려 볼게요' }] },
   { pg: 'ops', t: '#o-mapp', cap: '신고가 들어오면 사진을 판정하고, 차량이 가서 청소를 마쳐요', hold: 5000,
     prep: async () => { if (phoneOps() && !opsTab('map')) { q('#mt-map').click(); await sleep(200); } },
     tap: [{ el: '#hub-back', name: '달빗 홈', see: '처음 화면으로 돌아가요' }] },

@@ -1405,3 +1405,17 @@ body.room .o-qrow { grid-template-columns: 12px minmax(0, 1fr); }
 .o-fll span { display: inline-flex; align-items: center; gap: 5px; }
 .o-fll i { width: 10px; height: 10px; border-radius: 2px; }
 .o-fll .nt { color: var(--tx3); }
+
+/* AI 성능: 팀 판정 등급별 '맞힌 장수' 막대 */
+.o-hit { display: grid; gap: 8px; margin-top: 12px; }
+.o-hitr { display: grid; grid-template-columns: 68px minmax(60px, 1fr) 92px minmax(0, 1.1fr); gap: 10px; align-items: center; font-size: var(--fs-xs); }
+.o-hitr.hd { font-size: 10.5px; font-weight: 600; color: var(--tx3); }
+.o-hitr .hb { display: block; height: 10px; border-radius: 5px; background: var(--well); overflow: hidden; }
+.o-hitr .hb i { display: block; height: 100%; border-radius: 5px; background: var(--acc); }
+.o-hitr .hn { color: var(--tx2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.o-hitr .hn b { color: var(--tx); font-weight: 700; margin-right: 2px; }
+.o-hitr .hm { display: flex; flex-wrap: wrap; gap: 4px 10px; color: var(--tx2); font-weight: 600; }
+.o-hitr .hm .mi { display: inline-flex; align-items: center; gap: 3px; }
+.o-hitr .hm .chip { font-size: 10.5px; min-width: 2.4em; }
+.o-hitr .hm em { font-style: normal; color: var(--tx3); font-weight: 500; }
+@media (max-width: 560px) { .o-hitr { grid-template-columns: 60px minmax(0, 1fr) 84px; } .o-hitr .hm { grid-column: 2 / -1; } .o-hitr.hd span:nth-child(n+3) { display: none; } }

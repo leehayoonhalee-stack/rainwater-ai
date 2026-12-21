@@ -1764,7 +1764,7 @@ function renderAnalysis() {
     const bar = el('div', 'o-sbar'); bar.setAttribute('aria-hidden', 'true');
     for (const [cls, v] of [['up', P.better], ['eq', P.same], ['dn', P.worse]]) { if (!v) continue; const i = el('i', cls); i.style.flex = `${v} 1 0`; bar.appendChild(i); }
     pb.appendChild(bar);
-    pb.appendChild(flowBars(P.m)); // AI 성능의 5×5 표와 헷갈리지 않게, 여기는 가로 막대로 보여 준다
+    pb.appendChild(matrix(P.m, '신고 당시', '처리 결과', '신고 당시 등급(행)과 같은 신고의 처리 결과 등급(열)'));
     pb.appendChild(el('p', 'o-fine', `신고 당시·처리 결과 사진이 한 장씩인 신고 ${P.n}건 = 상·중·하끼리 ${P.direct}건 + 덮개·판단 불가 포함 ${P.other}건 · 점검 필요 판정(상·중·덮개) ${P.needAt} → ${P.needAfter}건 · 여러 장인 신고 ${P.multi}건 제외`));
   } else pb.appendChild(el('p', 'o-none', '비교할 신고 없음'));
 
@@ -1786,8 +1786,28 @@ function renderAnalysis() {
 
   // AI 성능: 리포트와 같은 숫자·순서 (ops-insights.js aiPanel · 대표 값은 report.js DECK_NEED). 혼동행렬은 그대로
   const A = aiStats(sd.items);
-  $('#ai-sub').textContent = `시험 사진 ${num(A.n)}장 · 팀 판정 기준`;
-  aiPanel($('#ai-body'), sd, A.n ? matrix(A.m, '팀 판정', 'AI 판정', '팀 판정(행)과 AI 판정(열)') : null);
+  $('#ai-sub').textContent = '달빗 AI · 버전 7';
+  aiPanel($('#ai-body'), sd, A.n ? hitBars(A.m) : null); // 신고 전후 비교의 5×5 표와 헷갈리지 않게, 여기는 등급별 '맞힌 장수' 막대
+}
+/** AI 성능: 팀 판정 등급마다 한 줄. 막대 = 그 등급 사진 중 AI가 같은 등급으로 본 비율, 오른쪽 = 다르게 본 곳 (값은 5×5 표와 같다) */
+function hitBars(m) {
+  const box = el('div', 'o-hit');
+  const head = el('div', 'o-hitr hd'); for (const t of ['팀 판정', 'AI가 같은 등급으로 본 사진', '', 'AI가 다르게 본 곳']) head.appendChild(el('span', '', t)); box.appendChild(head);
+  for (const a of ORDER) {
+    const tot = ORDER.reduce((t, b) => t + m[a][b], 0); if (!tot) continue;
+    const ok = m[a][a], row = el('div', 'o-hitr');
+    const l = el('span', 'hl'); l.appendChild(chip(a)); row.appendChild(l);
+    const bw = el('span', 'hb'); const f = el('i'); f.style.width = (100 * ok / tot) + '%'; bw.appendChild(f); row.appendChild(bw);
+    const n = el('span', 'hn'); n.appendChild(el('b', '', `${pct(ok, tot)}%`)); n.appendChild(document.createTextNode(` ${ok}/${tot}장`)); row.appendChild(n);
+    const miss = ORDER.filter((b) => b !== a && m[a][b]).sort((x, y) => m[a][y] - m[a][x]);
+    const w = el('span', 'hm');
+    if (!miss.length) w.appendChild(el('em', '', '없음'));
+    for (const b of miss) { const x = el('span', 'mi'); x.appendChild(chip(b)); x.appendChild(document.createTextNode(` ${m[a][b]}`)); w.appendChild(x); }
+    row.appendChild(w);
+    row.setAttribute('role', 'img'); row.setAttribute('aria-label', `팀 판정 ${GRADES[a].name} ${tot}장 중 AI가 같은 등급으로 본 사진 ${ok}장. 다르게 본 곳: ${miss.map((b) => `${GRADES[b].name} ${m[a][b]}장`).join(', ') || '없음'}`);
+    box.appendChild(row);
+  }
+  return box;
 }
 /** 신고 전후: 신고 당시 등급마다 한 줄, 막대 조각 = 처리 결과 등급별 건수 (값은 5×5 표와 같다) */
 function flowBars(m) {

@@ -187,17 +187,15 @@ export function aiPanel(box, sd, matrixEl) {
   const row = el('div', 'o-ainums');
   const n1 = el('div', 'o-ai main'); n1.appendChild(el('span', 'k', '점검 필요 사진 발견율'));
   const b1 = el('b', '', pct1(Dk.found, Dk.need)); b1.appendChild(el('em', '', '%')); n1.appendChild(b1);
-  n1.appendChild(el('span', 's', `팀이 점검 필요(상·중·덮개)로 본 ${num(Dk.need)}장 중 ${num(Dk.found)}장 · 놓친 사진 ${num(miss)}장 · 사진 전체를 바로 분류한 값`));
   const mt = el('span', 'o-meter'); const mi = el('i'); mi.style.width = (100 * Dk.found / Dk.need) + '%'; mt.appendChild(mi); n1.appendChild(mt);
   row.appendChild(n1);
-  const small = (k, a, b, s) => { const d = el('div', 'o-ai'); d.appendChild(el('span', 'k', k)); const bb = el('b', '', pct1(a, b)); bb.appendChild(el('em', '', '%')); d.appendChild(bb); d.appendChild(el('span', 's', s)); row.appendChild(d); };
+  const small = (k, a, b, s) => { const d = el('div', 'o-ai'); d.appendChild(el('span', 'k', k)); const bb = el('b', '', pct1(a, b)); bb.appendChild(el('em', '', '%')); d.appendChild(bb); row.appendChild(d); }; // 관제 화면은 숫자만 (풀이는 리포트 화면에)
   small('점검 필요 판정 일치율', h.predOk, h.pred, `${num(h.pred)}장 중 ${num(h.predOk)}장 · ${num(over)}장 과다 판정`);
   const jg = sd.items.filter((it) => it.hg && it.hg !== 'unknown');
   const allTxt = `전체 ${num(h.n)}장 기준 ${pct1(h.same, h.n)}% (${num(h.same)}장)`;
   if (jg.length) { const ok = jg.filter((it) => it.hg === it.key).length; small('등급 일치율 · 판단 가능한 사진 기준', ok, jg.length, `${num(jg.length)}장 중 ${num(ok)}장 · ${allTxt}`); }
   else small('전체 등급 일치율', h.same, h.n, `${num(h.n)}장 중 ${num(h.same)}장`);
   box.appendChild(row);
-  box.appendChild(el('p', 'o-aimodel', `${MODEL_NOW} · 시험 사진 ${num(h.n)}장 · 팀 육안 판정과 비교`));
   if (matrixEl) box.appendChild(matrixEl);
 }
 

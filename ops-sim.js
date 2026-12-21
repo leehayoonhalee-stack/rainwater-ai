@@ -22,7 +22,7 @@ import { CARS } from './ops-state.js';
 
 const DAY = 24 * 3600;      // 가상 하루 (초)
 const VSEC = 360;           // 1× 일 때 실제 1초 = 가상 6분 → 하루 = 실제 4분
-const SPEEDS = [1, 4, 16];
+const SPEEDS = [1, 3, 6];
 const BATCH_EVERY = 2 * 3600; // 2시간마다 배정
 const BATCH_N = 6;          // 또는 배정 대기가 6곳 쌓이면 바로
 const LAST_BATCH = 23 * 3600; // 23시 넘어 들어온 곳은 다음 날로 넘긴다
@@ -72,7 +72,7 @@ export function initSim(ctx) {
     document.head.appendChild(ln);
   }
 
-  // ── 단추: ▶ 가상 운행 / ■ 끝내기 · 속도 1× 4× 16× ──
+  // ── 단추: ▶ 가상 운행 / ■ 끝내기 · 속도 1× 3× 6× ──
   const box = el('div', 'sim-ctl'); box.setAttribute('role', 'group'); box.setAttribute('aria-label', '가상 운행');
   const go = btn('o-btn o-btn-s sim-go', '');
   const seg = el('div', 'o-seg sim-spd'); seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', '가상 운행 속도');
