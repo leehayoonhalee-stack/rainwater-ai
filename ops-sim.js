@@ -8,7 +8,7 @@
 //  - 탐지 차량 동선: data/route/11500_sweep.json
 //      · 노면 청소차: 강서구청 자원순환과가 준 작업노선도(2026.4.27 기준) 그림의 색 선(빨강·파랑·남색·보라·점선)을 OSM 도로에 맞춰 옮긴 것. 색마다 차량 한 대, 하루 3회(구청 자료의 운행 횟수).
 //        어느 색이 몇 번 차량인지·출발 시각은 자료에 없어 가정이다.
-//      · 포트홀 AI 차량: 강서구 마을버스 7개 노선(강서01~07 · OSM 노선 정보). 노선마다 한 대가 하루 세 번 오간다고 가정.
+//      · 포트홀 AI 차량: 강서구 마을버스 7개 노선(강서01~07 · OSM 노선 정보). 노선마다 세 대(BUS_N)가 하루 세 번씩 오간다고 가정.
 //  - 청소 차량 길: 강서구 도로망(data/route/11500_graph.json)의 최단 경로. 출발점은 강서구청(예시 · 실제 차고지 아님).
 //  - 실제 작업 기록(ops-state.js · localStorage · 백업)에는 아무것도 쓰지 않는다. 모든 상태는 이 모듈 메모리에만 있다.
 //  - 끝내기를 누르면 덧붙인 화면을 모두 걷고 원래 화면(지표·목록·지도)으로 돌아간다.
@@ -39,6 +39,7 @@ const SEED = 20261219;
 const SIM_SGG = '11500', SIM_SIDO = '11', SIM_NAME = '강서구';
 // 탐지 차량 (가상): 구청이 굴리는 차량에 카메라가 달렸다고 가정. 차량·근무는 동선 파일의 코스에서 만든다 (prepare)
 const SWEEP_AT = [5, 10, 15];        // 노면 청소차: 하루 3회 (출발 시각은 가정)
+const BUS_N = 3;                     // 마을버스 노선마다 탐지 차량 3대 (가정)
 const BUS_AT = [6.5, 11.5, 16.5];    // 마을버스: 하루 세 번 오간다고 가정 (갔다가 바로 돌아온다)
 const SVGNS = 'http://www.w3.org/2000/svg';
 const svg = (tag, attrs = {}) => { const e = document.createElementNS(SVGNS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
@@ -123,10 +124,16 @@ export function initSim(ctx) {
       for (let i = 1; i < ll.length; i++) cum.push(cum[i - 1] + metres(ll[i - 1], ll[i]));
       const len = cum[cum.length - 1];
       course.set(c.id, { id: c.id, name: c.name, xy: c.pts, ll, cum, len, kind: c.kind });
-      const vi = DETS.length, hrs = len / MPS / 3600;
+      let vi = DETS.length; const hrs = len / MPS / 3600;
       if (c.kind === 'bus') {
-        DETS.push({ id: c.id, name: `포트홀 AI 차량 (마을버스 ${c.ref})`, tag: c.ref.replace('강서', ''), short: `포트홀 AI ${c.ref}`, kind: 'pot' });
-        for (const h of BUS_AT) { SHIFTS.push([vi, c.id, h, false, '']); SHIFTS.push([vi, c.id, h + hrs + 0.1, true, ' (돌아오는 길)']); }
+        // 노선마다 BUS_N 대(가정): 2호차부터는 반대쪽 끝에서 30분씩 늦게 출발해 서로 엇갈려 다닌다
+        for (let n = 0; n < BUS_N; n++) {
+          vi = DETS.length;
+          const no = BUS_N > 1 ? ` · ${n + 1}호차` : '', num = c.ref.replace('강서', '');
+          DETS.push({ id: n ? `${c.id}-${n + 1}` : c.id, name: `포트홀 AI 차량 (마을버스 ${c.ref}${no})`, tag: n ? `${num}-${n + 1}` : num, short: `포트홀 AI ${c.ref}${no}`, kind: 'pot' });
+          const rev = n % 2 === 1, off = n * 0.5;
+          for (const h of BUS_AT) { SHIFTS.push([vi, c.id, h + off, rev, '']); SHIFTS.push([vi, c.id, h + off + hrs + 0.1, !rev, ' (돌아오는 길)']); }
+        }
       } else {
         ns++;
         DETS.push({ id: c.id, name: `노면 청소차 ${ns}`, tag: `청소${ns}`, short: `노면 청소차 ${ns}`, kind: 'sweep' });

@@ -216,3 +216,8 @@ html.o-sim .rm-marks, html.o-sim .rm-legend, html.o-sim .rm-clu, html.o-sim .rm-
 .sim-g .droute.k-pot { stroke: #D9A3FF; stroke-dasharray: 3 4; opacity: .5; }
 .sim-lrt { display: inline-block; width: 18px; height: 0; border-top: 3px solid var(--dv); opacity: .7; }
 .sim-lrt.k-pot { border-top: 3px dotted #D9A3FF; opacity: .9; }
+
+/* 청소 완료 표시(✓): 잠깐(약 4초) 보여 준 뒤 지도에서 사라진다. 완료 수는 위 지표와 목록에 남는다 */
+.sim-pm[data-s="done"] { animation: sim-done-out 4s ease-in forwards; }
+@keyframes sim-done-out { 0%, 80% { opacity: 1; visibility: visible; } 100% { opacity: 0; visibility: hidden; } }
+@media (prefers-reduced-motion: reduce) { .sim-pm[data-s="done"] { animation-timing-function: steps(1, end); } }
