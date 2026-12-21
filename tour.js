@@ -112,6 +112,30 @@ const mTab = (i, more) => async () => {
   if (more) await more();
 };
 const mRtab = (n) => async () => { const b = q(`.pr-tabs [data-id="${n}"]`); if (b && b.getAttribute('aria-selected') !== 'true') { b.click(); await sleep(200); } };
+/** 대시보드 탭 안쪽 화면(ops.html)의 단추: 안쪽 화면의 요소는 바깥에서 자리를 잴 수 없어, 같은 자리에 보이지 않는 대역을 놓고 그것을 가리킨다.
+ *  대역을 누르면 안쪽의 진짜 단추가 눌린다 */
+function inOps(sel) {
+  const f = q('iframe.ops'); let d = null;
+  try { d = f && f.contentDocument; } catch { return null; }
+  if (!d || !f.contentWindow) return null;
+  let src = null;
+  for (const n of d.querySelectorAll(sel)) { const r = n.getBoundingClientRect(); if (r.width > 2 && r.height > 2 && f.contentWindow.getComputedStyle(n).visibility !== 'hidden') { src = n; break; } }
+  if (!src) return null;
+  let p = q('#wt-px');
+  if (!p) { p = document.createElement('div'); p.id = 'wt-px'; p.setAttribute('aria-hidden', 'true'); p.style.cssText = 'position:fixed;pointer-events:none;'; document.body.appendChild(p); }
+  const fr = f.getBoundingClientRect(), k = fr.width / (f.contentWindow.innerWidth || fr.width), r = src.getBoundingClientRect();
+  p.style.left = (fr.left + r.left * k) + 'px'; p.style.top = (fr.top + r.top * k) + 'px'; p.style.width = (r.width * k) + 'px'; p.style.height = (r.height * k) + 'px';
+  p.textContent = ''; p._src = src; p.click = () => src.click();
+  return p;
+}
+/** 가상 운행을 볼 때: 안쪽 화면을 내려 지도가 화면 가운데쯤 오게 한다 */
+async function opsMapMid() {
+  const f = q('iframe.ops'); let m = null;
+  try { m = f && f.contentDocument && f.contentDocument.querySelector('#o-map'); } catch { return; }
+  if (!m) return;
+  m.scrollIntoView({ block: 'center', behavior: reduce.matches ? 'auto' : 'smooth' });
+  await sleep(reduce.matches ? 50 : 500);
+}
 const M_STEPS = [
   { pg: 'm', t: '.rail', cap: '안녕하세요, 푸리예요! 관심 동네의 빗물받이 상태를 여기서 바로 봐요', prep: mTab(0),
     tap: [{ el: () => mNav(1), name: '지도', see: '신고된 빗물받이를 지도에서 볼게요' }] },
@@ -119,13 +143,17 @@ const M_STEPS = [
     tap: [{ el: () => mNav(2), name: 'AI 분석', see: '사진으로 막힘을 판정해 볼게요' }] },
   { pg: 'm', t: 'label.file', cap: '빗물받이 사진을 올리면 기기 안에서 바로 판정해요. 사진은 밖으로 보내지 않아요', prep: mTab(2),
     tap: [{ el: () => mNav(3), name: '리포트', see: '전체 결과를 푸리가 설명해 드려요' }] },
-  { pg: 'm', t: '.pr:not([hidden]) .sc', cap: '리포트예요. 등급과 현황을 그림으로 하나씩 보여 드려요', prep: mTab(3, mRtab(0)),
-    tap: [{ el: '.pr-tabs [data-id="1"]', name: 'AI 성능', see: 'AI가 얼마나 잘 맞히는지 볼게요' }] },
-  { pg: 'm', t: '.pr:not([hidden]) .sc', cap: 'AI는 먼저 빗물받이를 찾고, 그다음 막힘 등급을 매겨요', prep: mTab(3, mRtab(1)),
+  { pg: 'm', t: '.pr-tabs', cap: '리포트예요. 현황과 AI 성능, 두 탭으로 나눠서 보여 드려요', prep: mTab(3, mRtab(0)),
     tap: [{ el: () => mNav(4), name: '대시보드', see: '구청이 쓰는 관제 화면으로 갈게요' }] },
-  { pg: 'm', t: '.mapwrap', cap: '관제 대시보드예요. 급한 곳부터 점검하고 차량을 배정해요', prep: mTab(4), hold: 5500,
+  { pg: 'm', t: '.mapwrap', cap: '관제 대시보드예요. 급한 곳부터 점검하고 차량을 배정해요', prep: mTab(4), wait: () => inOps('#mt-map'),
+    tap: [{ el: () => inOps('#mt-map'), ms: 6000, name: '지도', see: '점검 지도로 갈게요' },
+      { el: () => { const b = inOps('.sim-go'); return b && !b._src.classList.contains('on') ? b : null; }, ms: 5000, name: '가상 운행', see: '도로 위 하루를 가상으로 돌려 볼게요',
+        after: async () => { await opsMapMid(); await sleep(1200); } }, // 누른 뒤 지도가 잘 보이게 내리고 잠깐 본 다음 3배속
+      { el: () => inOps('.sim-spd button[data-v="3"]'), ms: 6000, name: '3×', see: '조금 빠르게 돌려 볼게요' }] },
+  { pg: 'm', t: '.mapwrap', cap: '달리는 차량이 빗물받이를 찍으면 AI가 판정하고, 청소차가 가서 치워요', hold: 9000, prep: mTab(4, opsMapMid),
     tap: [{ el: () => mNav(0), name: '홈', see: '처음 화면으로 돌아갈게요' }] },
-  { pg: 'm', t: '.promos', cap: '끝! 이제 직접 눌러 보세요. 푸리가 응원할게요', prep: mTab(0), end: true },
+  { pg: 'm', t: '.promos', cap: '여기 배너는 옆으로 밀면 넘어가요. 둘러보기와 리포트, 두 장이 있어요', prep: mTab(0) },
+  { pg: 'm', t: '.promos', cap: '끝! 이 배너를 누르면 제 설명을 언제든 다시 들을 수 있어요', prep: mTab(0), end: true },
 ];
 const STEPS = MOB ? M_STEPS : D_STEPS;
 const N = STEPS.length;
@@ -257,7 +285,7 @@ function ringTo(el) {
   if (rOn && !reduce.matches) { ringHide(); const my = rSeq; setTimeout(() => { if (ui && my === rSeq) ringShow(el); }, 200); }
   else { rSeq++; ringShow(el); }
 }
-const TYPE_MS = MOB ? 50 : 30; // 5탭 화면은 천천히 · 말풍선 글이 적히는 빠르기 (한 글자당)
+const TYPE_MS = MOB ? 47 : 30; // 5탭 화면은 천천히 · 말풍선 글이 적히는 빠르기 (한 글자당)
 let cHtml = '', typeTm = 0, typeEnd = 0;
 /** 말풍선 글을 푸리가 말하듯 한 글자씩 적는다. 크기는 처음부터 다 적힌 크기라 말풍선이 흔들리지 않는다 */
 function typeOut() {
@@ -560,7 +588,7 @@ async function runTaps(my, instant) {
       if (!(await moving)) return;
       // 도착 0.25초 뒤 누른다 → 0.3초 뒤 화면이 바뀐다
       // 푸리의 말이 다 적히고 조금 뒤에 누른다
-      if (!(await hold(reduce.matches ? 400 : ANNOUNCE + Math.max(0, typeEnd - performance.now()) + (MOB ? 1300 : 350), my, st.t ? 0.5 : 0, 1))) return;
+      if (!(await hold(reduce.matches ? 400 : ANNOUNCE + Math.max(0, typeEnd - performance.now()) + (MOB ? 900 : 350), my, st.t ? 0.5 : 0, 1))) return;
       press(fingAt);
       await sleep(reduce.matches ? 0 : 300); if (my !== tok) return;
     }
@@ -568,6 +596,7 @@ async function runTaps(my, instant) {
     if (away) { leaving = true; save(k + 1); } // 누르면 쪽이 바뀔 수 있으니 먼저 다음 단계를 적어 둔다
     el.click();
     await sleep(instant ? 120 : 220); if (my !== tok) return;
+    if (tp.after && !instant) { await tp.after(); if (my !== tok) return; } // 누른 다음 할 일 (화면 내리기·잠깐 기다리기)
   }
   if (away) { // 누른 단추가 쪽을 옮긴다. 2.5초 안에 안 옮겨지면 직접 간다
     leaving = true; save(k + 1);
@@ -608,7 +637,7 @@ async function go(k) {
     if (st.end) {
       paint(); save(k); ui.bNext.focus({ preventScroll: true }); return;
     }
-    const hd = st.hold || (MOB ? clamp(2200 + st.cap.length * 75, 3600, 6000) : clamp(1000 + st.cap.length * 32, 1500, 2600)); // 새 화면 설명: 푸리가 말하는 글 길이에 맞춰 1.5~2.6초
+    const hd = st.hold || (MOB ? clamp(1575 + st.cap.length * 64, 2900, 5200) : clamp(1000 + st.cap.length * 32, 1500, 2600)); // 새 화면 설명: 푸리가 말하는 글 길이에 맞춰 1.5~2.6초
     if (!(await hold(hd, my, 0, 0.5))) return;
   }
   runTaps(my, false);
@@ -626,7 +655,7 @@ function end() {
   if (window.visualViewport) window.visualViewport.removeEventListener('resize', fit);
   document.removeEventListener('visibilitychange', onVis);
   for (const n of [ui.blk, ui.dim, ui.ring, ui.fing, ui.cap, ui.puri, ui.bar]) n.remove();
-  document.querySelectorAll('.wt-rip').forEach((n) => n.remove());
+  document.querySelectorAll('.wt-rip, #wt-px').forEach((n) => n.remove());
   clearInterval(typeTm); cHtml = '';
   const de = document.documentElement;
   de.classList.remove('wt-on', 'wt-narrow'); de.style.removeProperty('--wt-k'); de.style.removeProperty('--wt-bb'); de.style.removeProperty('--wt-pu');
