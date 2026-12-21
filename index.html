@@ -27,17 +27,31 @@
 
 <header class="top">
   <a class="brand" href="#home" aria-label="달빗 홈">
-    <svg class="wordmark" viewBox="-4 -3 120 52" width="120" height="52" role="img" aria-label="달빗" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
-      <!-- 달: ㄷ + ㅏ + ㄹ -->
-      <path d="M26 6H6v15h20"/>
-      <path d="M40 3v22M40 14h7"/>
-      <path d="M8 31h18v6H8v6h18"/>
-      <!-- 빗: 물방울(ㅂ 자리) + ㅣ + ㅅ -->
-      <path class="drop" d="M74 2C70 8 64.5 11.5 64.5 16a9.5 9.5 0 0 0 19 0C83.5 11.5 78 8 74 2zM70 12h8v8h-8z" fill="currentColor" fill-rule="evenodd" stroke-width="2" stroke-linejoin="miter"/>
-      <path d="M96 3v22"/>
-      <path d="M74 30q-1 9-12 13M74 34q3 6 12 9"/>
+    <svg class="wordmark" viewBox="0 0 170 66" role="img" aria-label="달빗" stroke-linecap="round" stroke-linejoin="round" fill="none">
+      <defs>
+        <linearGradient id="lg-y" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe27a"/><stop offset=".55" stop-color="#f7c53f"/><stop offset="1" stop-color="#eda92a"/></linearGradient>
+        <path id="lg-sp" d="M0-6C.8-1.8 1.8-.8 6 0 1.8.8.8 1.8 0 6-.8 1.8-1.8.8-6 0-1.8-.8-.8-1.8 0-6z"/>
+        <g id="lg-glyphs">
+          <!-- 달: ㄷ + ㅏ + ㄹ -->
+          <path d="M34 12H13v17h21"/><path d="M50 7v26M50 20h8"/><path d="M15 41h22v8H15v9h22"/>
+          <!-- 빗: ㅂ(ㅁ 모양) + ㅣ + ㅅ -->
+          <path d="M82 9v19M104 9v19M82 18h22M82 28h22"/><path d="M122 7v26"/><path d="M98 41q-1 11-15 16M98 46q4 7 16 11"/>
+        </g>
+      </defs>
+      <use href="#lg-glyphs" stroke="#1d2b4f" stroke-width="15"/>
+      <use href="#lg-glyphs" stroke="url(#lg-y)" stroke-width="8.5"/>
+      <use href="#lg-glyphs" stroke="#fff6cf" stroke-width="2.2" opacity=".75" transform="translate(-1.6 -1.8)"/>
+      <use href="#lg-sp" x="6" y="30" fill="#f7c53f" transform="scale(.8)"/>
+      <use href="#lg-sp" x="150" y="12" fill="#f7c53f"/>
+      <use href="#lg-sp" x="160" y="50" fill="#f7c53f" transform="scale(.7)"/>
     </svg>
   </a>
+  <div class="partners" aria-label="협력 기관">
+    <ul class="pt-track">
+      <li>기후에너지환경부</li><li>한국수자원공사</li><li>한국환경공단</li><li>한국환경산업기술원</li>
+      <li aria-hidden="true">기후에너지환경부</li><li aria-hidden="true">한국수자원공사</li><li aria-hidden="true">한국환경공단</li><li aria-hidden="true">한국환경산업기술원</li>
+    </ul>
+  </div>
   <span class="top-where" id="top-where" aria-hidden="true"></span>
 <button type="button" class="tour-pill" id="home-tour" aria-haspopup="dialog">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg><span>1분 둘러보기</span></button>

@@ -19,10 +19,10 @@
   --acc-rgb: 38 57 237;
 }
 body:not(:has(#o-main)) { background: #fcfcfa; }
-.top { background: white; border-bottom: 1px solid #e7e8ed; }
+.top { background: white; border-bottom: 0; z-index: 60; }
 .brand { color: var(--primary); }
 main { padding-bottom: env(safe-area-inset-bottom); }
-.brand .wordmark { display: block; width: 92px; height: auto; }
+.brand .wordmark { display: block; width: 118px; height: auto; }
 .inspect-icon { min-width: 76px; padding: 0 22px; }
 .inspect-icon svg { width: 28px; height: 28px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
 .page.home { max-width: 1390px; padding-block: clamp(22px, 3.6vw, 58px) 42px; }
@@ -107,7 +107,7 @@ main { padding-bottom: env(safe-area-inset-bottom); }
 .lit-control > canvas.border-light { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; border-radius: inherit; }
 :where(.btn,.o-btn,.o-ibtn,.o-pill,.inspect,.tour-pill):active { scale: .97; }
 @media(min-width: 768px) {
-  .top { padding-inline: max(4vw, (100vw - 1340px)/2); }
+  .top { padding-inline: max(4vw, calc((100vw - (min(1390px, 94vw) - 48px) * var(--k, 1)) / 2)); }
   .page.home { width: 94%; }
   .tabs { margin-inline: auto; }
   .tabs a { padding-inline: 20px; }
@@ -189,14 +189,32 @@ body[data-tab="home"] .top .tour-pill { display: inline-flex; }
 .city { isolation: isolate; }
 .home .launch { position: relative; z-index: 2; }
 
-/* 홈 양옆 배너: 화면 맨 바깥(좌·우 가장자리)에 위아래 빈틈 없이 꽉 차는 세로 직사각형 사진.
-   지도·카드는 원래 크기 그대로이고, 배너는 그 좌우 여백 폭만큼만 차지한다(지도에 붙지 않게 12px 띄움).
-   여백이 너무 좁은 화면(약 1500px 미만)에서는 숨긴다. */
-.page.home { --W: calc(min(1390px, 94vw) - 48px); --m: calc((100vw - var(--W)) / 2); }
-.side { display: none; margin: 0; position: fixed; top: 0; bottom: 0; z-index: 45; width: min(340px, calc(var(--m) - 12px)); overflow: hidden; background: #dcd9d3; pointer-events: none; user-select: none; }
+/* 홈 지도 10% 확대(가로·세로 비율 유지) + 양옆 배너. 1280px 이상 화면에서 지도·카드 폭을 110%로 한다 */
+:root { --k: 1; }
+@media (min-width: 1280px) { :root { --k: 1.1; } }
+.page.home { --W: calc((min(1390px, 94vw) - 48px) * var(--k)); --m: calc((100vw - var(--W)) / 2); --m0: calc((100vw - (min(1390px, 94vw) - 48px)) / 2); }
+@media (min-width: 1280px) {
+  .district, .home .launch { width: 110%; margin-left: -5%; }
+  .district .city { height: clamp(308px, 47.3vw, 682px); }
+}
+/* 지도·카드가 배너와 겹치면 지도·카드가 사진 위로 올라간다 */
+.district, .home .launch { position: relative; z-index: 35; }
+/* 양옆 배너: 화면 맨 바깥 좌우, 위아래 빈틈 없이. 헤더가 사진 위에 얹힌다. 좌우 여백이 좁으면(약 1640px 미만) 숨긴다 */
+.side { display: none; margin: 0; position: fixed; top: 0; bottom: 0; z-index: -1; width: min(360px, calc(var(--m0) * 1.05 - 12px)); overflow: hidden; background: #dcd9d3; pointer-events: none; user-select: none; }
 .side-l { left: 0; }
 .side-r { right: 0; }
 .side img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; }
 .side-l img { object-position: 22% 50%; }
 .side-r img { object-position: 55% 50%; }
-@media (min-width: 1500px) { .side { display: block; } }
+@media (min-width: 1640px) { .side { display: block; } }
+
+/* 상단 협력 기관 마키 (홈에서만): 기관 이름을 무한히 흘린다. 공식 로고 파일이 생기면 li 안을 img 로 바꾸면 된다 */
+.partners { display: none; flex: 1; min-width: 0; overflow: hidden; margin-inline: 18px; -webkit-mask-image: linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent); mask-image: linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent); }
+body[data-tab="home"] .partners { display: block; }
+.pt-track { display: flex; width: max-content; margin: 0; padding: 0; list-style: none; animation: pt-run 30s linear infinite; }
+.partners:hover .pt-track { animation-play-state: paused; }
+.pt-track li { padding-right: 46px; white-space: nowrap; font: 700 14px/1 var(--font, system-ui); color: #6a7185; letter-spacing: -.02em; }
+.pt-track li::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 9px; border-radius: 50%; background: #c9cfe0; }
+@keyframes pt-run { to { transform: translateX(-50%); } }
+@media (prefers-reduced-motion: reduce) { .pt-track { animation: none; } }
+@media (max-width: 767px) { .partners { display: none !important; } }
