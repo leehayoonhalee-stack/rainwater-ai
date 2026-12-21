@@ -307,10 +307,10 @@ async function runJudge(file) {
     const { decodeBlob } = await import('../imgutil.js');
     const res = await eng.judge(await decodeBlob(file));
     if (my !== judgeSeq) return;
-    // 위치 찾기 2.5초 → 네모 칸과 훑는 선 2초 → 등급 (움직임 줄이기 설정이면 바로 결과)
+    // 위치 찾기 3.2초 → 네모 칸과 훑는 선 2.6초 → 등급 (움직임 줄이기 설정이면 바로 결과)
     if (!calm) {
-      await pause(Math.max(0, 2500 - (performance.now() - t0))); if (my !== judgeSeq) return;
-      if (res.bbox) { lastJudge = { url, res, mock: eng.mock, stage: 'scan' }; if (tab === 2) render(); await pause(2000); if (my !== judgeSeq) return; }
+      await pause(Math.max(0, 3200 - (performance.now() - t0))); if (my !== judgeSeq) return;
+      if (res.bbox) { lastJudge = { url, res, mock: eng.mock, stage: 'scan' }; if (tab === 2) render(); await pause(2600); if (my !== judgeSeq) return; }
     }
     lastJudge = { url, res, mock: eng.mock, stage: 'done' };
   } catch (e) {
