@@ -204,7 +204,8 @@ body[data-tab="home"] .top .tour-pill { display: inline-flex; }
 .side-l { left: 0; }
 .side-r { right: 0; }
 .side img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; }
-.side-l img, .side-r img { object-position: 50% 50%; }
+.side-l img { object-position: 24% 50%; }
+.side-r img { object-position: 50% 50%; }
 @media (min-width: 1640px) { .side { display: block; } }
 
 /* 상단 협력 기관 마키 (홈에서만): 기관 이름을 무한히 흘린다. 공식 로고 파일이 생기면 li 안을 img 로 바꾸면 된다 */
