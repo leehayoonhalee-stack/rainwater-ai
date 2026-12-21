@@ -425,20 +425,21 @@ function renderAi(s, sd) {
   const h = s.hg;
   const main = $('#ai-main'); main.replaceChildren();
   if (h.n) {
-    const miss = h.need - h.needFound, over = h.pred - h.predOk;
+    // 대표 숫자: 발표자료와 같은 방식(사진 전체를 바로 분류)으로 7차 모델을 시험 사진 107장에서 잰 고정값. 사이트 판정 방식 값(h)은 아래 칸에 적는다.
+    const D = DECK_NEED; const miss = D.need - D.found, over = h.pred - h.predOk;
     const h2 = el('h2', 'k', '점검 필요 사진 발견율'); h2.id = 'h-ai-main'; main.appendChild(h2); // #ai-main 의 aria-labelledby
-    const big = el('p', 'big'); big.append(pct1(h.needFound, h.need)); big.appendChild(el('em', '', '%')); main.appendChild(big);
-    main.appendChild(el('p', 'sub', `팀이 점검 필요(상·중·덮개)로 본 사진 ${num(h.need)}장 중 ${num(h.needFound)}장 발견`));
+    const big = el('p', 'big'); big.append(pct1(D.found, D.need)); big.appendChild(el('em', '', '%')); main.appendChild(big);
+    main.appendChild(el('p', 'sub', `팀이 점검 필요(상·중·덮개)로 본 사진 ${num(D.need)}장 중 ${num(D.found)}장 발견 · 사진 전체를 바로 분류한 값`));
     const meter = el('div', 'meter ai-meter'); meter.setAttribute('aria-hidden', 'true');
-    const mf = el('i'); mf.style.width = (100 * h.needFound / h.need) + '%'; meter.appendChild(mf); main.appendChild(meter);
+    const mf = el('i'); mf.style.width = (100 * D.found / D.need) + '%'; meter.appendChild(mf); main.appendChild(meter);
     const mtip = tipper(main);
-    meter.addEventListener('pointermove', (e) => { if (isMouse(e)) mtip.show(`발견 ${pct1(h.needFound, h.need)}%`, `${num(h.need)}장 중 ${num(h.needFound)}장 · 놓침 ${num(miss)}장`, meter.getBoundingClientRect(), e.clientX); });
+    meter.addEventListener('pointermove', (e) => { if (isMouse(e)) mtip.show(`발견 ${pct1(D.found, D.need)}%`, `${num(D.need)}장 중 ${num(D.found)}장 · 놓침 ${num(miss)}장`, meter.getBoundingClientRect(), e.clientX); });
     meter.addEventListener('pointerleave', (e) => { if (isMouse(e)) mtip.hide(); });
     const ms = el('p', 'ai-miss'); ms.append('놓친 사진 '); ms.appendChild(el('b', '', `${num(miss)}장`)); ms.append(' · AI가 하·판단 불가로 본 사진'); main.appendChild(ms);
-    const dk = el('div', 'ai-deck'); dk.appendChild(el('b', '', '발표자료의 65% (35/54)와의 관계'));
-    dk.appendChild(el('p', '', '발표자료의 65%는 3차 모델에 사진 전체를 바로 넣어 잰 값입니다. 같은 방식으로 재면 지금의 7차 모델은 66.7% (36/54)입니다. 위의 숫자는 사이트처럼 빗물받이 위치를 먼저 찾고 사진 품질을 걸러 낸 뒤의 값이라 더 낮게 나옵니다.'));
+    const dk = el('div', 'ai-deck'); dk.appendChild(el('b', '', '재는 방식에 따른 차이'));
+    dk.appendChild(el('p', '', `위 숫자는 발표자료의 65% (35/54, 3차 모델)와 같은 방식으로 지금의 7차 모델을 잰 값입니다. 사이트처럼 빗물받이 위치를 먼저 찾고 사진 품질을 걸러 낸 뒤 판정하면 ${pct1(h.needFound, h.need)}% (${num(h.needFound)}/${num(h.need)})입니다. 아래 다른 지표와 학습 단계 표는 사이트 방식의 값입니다.`));
     main.appendChild(dk);
-    const subH = $('#h-ai-sub'); if (subH) subH.textContent = '다른 지표';
+    const subH = $('#h-ai-sub'); if (subH) subH.textContent = '다른 지표 · 사이트 판정 방식';
     const rates = $('#ai-rates'); rates.replaceChildren();
     const rate = (k, a, b, note, extra) => {
       const d = el('div', 'rate');
@@ -496,6 +497,7 @@ const TRAIN_HIST = [
   { n: 7, d: '12-21', what: '정답을 Gemini로 다시 매김', how: '959장 전부 다시 판정. 지금 사이트에 쓰는 모델',
     all: [67, 107], jg: [62, 91], rec: [33, 54], prec: [33, 39], bin: [80, 107], flag: 'now' },
 ];
+const DECK_NEED = { found: 36, need: 54 };
 const TRAIN_COLS = [['all', '5등급 일치'], ['jg', '판단 가능 사진의 5등급'], ['rec', '점검 필요 발견'], ['prec', '점검 필요 판정 일치'], ['bin', '필요·불필요 구분']];
 function renderTrainHistory() {
   const grid = document.querySelector('#rp-ai .ai-grid');
@@ -688,7 +690,7 @@ function renderKpi(sd) {
   if (sd.locFailed) tile('위치 확인', '—', '', '위치 자료를 못 불러옴'); // 0건이 아니라 ‘모름’
   else if (pipe && pipe.mappedReports != null) tile('위치 확인', num(pipe.mappedReports), '건', '지도에 표시');
   tile('점검 필요', String(Math.round(100 * s.need / (s.n || 1))), '%', 'AI 판정 상·중·덮개');
-  if (h.need) tile('AI 발견', String(Math.round(100 * h.needFound / h.need)), '%', `${num(h.needFound)}/${num(h.need)}장 · 시험 사진`, '#report-ai');
+  if (h.need) tile('AI 발견', String(Math.round(100 * DECK_NEED.found / DECK_NEED.need)), '%', `${num(DECK_NEED.found)}/${num(DECK_NEED.need)}장 · 시험 사진`, '#report-ai');
   const old = $('#rp-kpi'); if (old) old.replaceWith(box); else $('#view-report .rp-seg').before(box);
 }
 
@@ -715,7 +717,8 @@ function reportSheets({ sd, P }) {
   const dong = dongList(sd).map((g, i) => [i + 1, g.name, g.n, g.need, pnum(g.need, g.n)]);
   const reasons = s.reasons.map(([name, c]) => [name, c, pnum(c, s.count.unknown)]);
   const ai = h.n ? [
-    ['점검 필요 사진 발견율', pnum(h.needFound, h.need), h.needFound, h.need, `놓친 사진 ${h.need - h.needFound}장`],
+    ['점검 필요 사진 발견율 (사진 전체 분류)', pnum(DECK_NEED.found, DECK_NEED.need), DECK_NEED.found, DECK_NEED.need, `놓친 사진 ${DECK_NEED.need - DECK_NEED.found}장`],
+    ['점검 필요 사진 발견율 (사이트 판정 방식)', pnum(h.needFound, h.need), h.needFound, h.need, `놓친 사진 ${h.need - h.needFound}장`],
     ['점검 필요 판정 일치율', pnum(h.predOk, h.pred), h.predOk, h.pred, `과다 판정 ${h.pred - h.predOk}장`],
     ['전체 등급 일치율', pnum(h.same, h.n), h.same, h.n, '5등급이 팀 판정과 같은 비율'],
   ] : [];
