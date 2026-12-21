@@ -192,7 +192,7 @@ body[data-tab="home"] .top .tour-pill { display: inline-flex; }
 /* 홈 지도 10% 확대(가로·세로 비율 유지) + 양옆 배너. 1280px 이상 화면에서 지도·카드 폭을 110%로 한다 */
 :root { --k: 1; }
 @media (min-width: 1280px) { :root { --k: 1.1; } }
-.page.home { --W: calc((min(1390px, 94vw) - 48px) * var(--k)); --m: calc((100vw - var(--W)) / 2); --m0: calc((100vw - (min(1390px, 94vw) - 48px)) / 2); }
+.page.home { --W: calc((min(1390px, 94vw) - 48px) * var(--k)); --m: calc((100vw - var(--W)) / 2); --m0: calc((100vw - (min(1390px, 94vw) - 48px)) / 2); --bw: min(360px, calc(var(--m0) * 1.05 - 12px)); }
 @media (min-width: 1280px) {
   .district, .home .launch { width: 110%; margin-left: -5%; }
   .district .city { height: clamp(308px, 47.3vw, 682px); }
@@ -218,3 +218,6 @@ body[data-tab="home"] .partners { display: block; }
 @keyframes pt-run { to { transform: translateX(-50%); } }
 @media (prefers-reduced-motion: reduce) { .pt-track { animation: none; } }
 @media (max-width: 767px) { .partners { display: none !important; } }
+
+/* 버튼은 양옆 사진 배너와 포개지지 않게 가로를 줄인다 (지도는 사진 위로 올라가도 된다) */
+@media (min-width: 1640px) { .home .launch { box-sizing: border-box; padding-inline: max(0px, calc(var(--bw) + 14px - var(--m))); } }
