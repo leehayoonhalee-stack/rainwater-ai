@@ -186,3 +186,14 @@ body[data-tab="home"] .top .tour-pill { display: inline-flex; }
 .home .launch > .lc:hover > svg { background: #bfc9ff; scale: 1.06; }
 .city { isolation: isolate; }
 .home .launch { position: relative; z-index: 2; }
+
+/* 홈 배경: 가운데(지도·버튼 뒤)에서 바깥으로 번지는 옅은 푸른 방사형 그라데이션 */
+body[data-tab="home"]:not(:has(#o-main)) {
+  background-color: #f6f7fa;
+  background-image:
+    radial-gradient(ellipse 78% 68% at 50% 62%, #b9d4f7 0%, #cfe2f9 30%, #e1ecfb 55%, #eef3fb 75%, rgba(246, 247, 250, 0) 100%),
+    radial-gradient(ellipse 90% 40% at 50% 0%, #eef4fc 0%, rgba(246, 247, 250, 0) 100%);
+  background-attachment: fixed;
+  background-repeat: no-repeat;
+}
+.page.home { background: transparent; }
