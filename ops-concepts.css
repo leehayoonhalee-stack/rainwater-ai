@@ -1,0 +1,177 @@
+/* 관제 대시보드 흰색 시안 5가지 (검토용). html[data-concept] 로 고른다. 모두 [data-theme="light"] 위에 얹는다.
+   방향: 공공기관 업무 화면. 둥근 알약·그림자·색 띠 장식을 빼고, 구획선과 표처럼 읽히는 촘촘한 화면으로.
+   등급 색(상·중·하·덮개·판단 불가)은 시안마다 바꾸지 않는다: 뜻이 같아야 하므로. */
+
+/* ══ 공통: 업무 화면 바탕 ══ */
+[data-concept] {
+  --r-sm: 2px; --r: 3px; --r-lg: 3px;
+  --shadow: 0 2px 8px rgba(0, 0, 0, .16);
+  --row-h: 54px;
+}
+@media (min-width: 1700px) { [data-concept] { --row-h: 60px; } }
+
+/* 알약 모양을 모두 각지게 */
+[data-concept] .hub-back, [data-concept] .o-pill, [data-concept] .o-gchip, [data-concept] .o-lchip, [data-concept] .o-st,
+[data-concept] .o-badge, [data-concept] .oj-demo, [data-concept] .oj-loc, [data-concept] .o-seg, [data-concept] .o-seg button,
+[data-concept] .o-sel, [data-concept] .o-inp, [data-concept] .o-btn, [data-concept] .o-ibtn, [data-concept] .kbtn,
+[data-concept] .o-menu-b, [data-concept] .o-mleg, [data-concept] .o-mi, [data-concept] .o-kbar, [data-concept] .o-kbar i,
+[data-concept] .o-qth, [data-concept] .oj-stage, [data-concept] .o-cam video, [data-concept] .chip, [data-concept] .o-lv { border-radius: var(--r); }
+[data-concept] .oj-stamp { border-radius: var(--r); box-shadow: none; }
+
+/* 그림자 없이 선으로만 구획 */
+[data-concept] .o-pn, [data-concept] .o-kpi, [data-concept] .o-qth { box-shadow: none; }
+[data-concept] .o-pn { border-color: var(--ln2); }
+
+/* 칸 머리띠: 목록·지도·알림 세 칸의 제목이 같은 모양으로 먼저 읽히게 */
+[data-concept] .o-ph, [data-concept] .o-tabs { background: var(--pn2); border-bottom: 1px solid var(--ln2); }
+[data-concept] .o-ph h2 { font-weight: 700; }
+
+/* 지표 4칸: 따로 뜬 카드 대신 한 줄 통계표. 급한 칸만 바탕색 */
+[data-concept] .o-kpis { gap: 0; border: 1px solid var(--ln2); border-radius: var(--r); background: var(--pn); overflow: hidden; }
+[data-concept] .o-kpi { border: 0; border-right: 1px solid var(--ln); border-radius: 0; }
+[data-concept] .o-kpi:last-child { border-right: 0; }
+@media (min-width: 1400px) { [data-concept] { --kpi-h: 84px; } }
+[data-concept] .o-kpi.t-hi { background: var(--dz-soft); }
+[data-concept] .o-kpi .k { font-weight: 700; color: var(--tx2); }
+[data-concept] .o-kpi .v { font-weight: 700; }
+[data-concept] .o-kpi .s { color: var(--tx2); font-weight: 500; }
+
+/* 알림: 색 띠 카드 대신 구분선이 있는 줄 */
+[data-concept] .o-alerts { gap: 0; padding: 0; }
+[data-concept] .o-al { margin: 0; border: 0; border-bottom: 1px solid var(--ln); border-radius: 0; background: transparent; box-shadow: none; }
+[data-concept] .o-al .o-lv { font-weight: 700; }
+
+/* 목록의 상태 표시: 알약 대신 글자 */
+[data-concept] .o-st { border-color: transparent; background: transparent; padding-left: 0; padding-right: 4px; font-weight: 700; }
+[data-concept] .o-st.s-wait { color: var(--tx2); }
+[data-concept] .o-qrow { border-bottom-color: var(--ln); }
+
+/* 머리띠의 '달빗 홈': 단추 모양 대신 평평한 링크 */
+[data-concept] .hub-back { border-color: transparent; background: transparent; }
+[data-concept] .o-pill { background: transparent; }
+
+/* 맨 위 한 줄 요약: 지금 할 일 → 진행 → 남은 경로 → 비 (지표에 있는 값을 그대로 읽는다) */
+.cc-sum { display: none; }
+[data-concept] .cc-sum { grid-column: 1 / -1; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; margin: 0; padding: 8px 14px;
+  background: var(--pn2); border-bottom: 1px solid var(--ln2); color: var(--tx); font-size: var(--fs-md); line-height: 1.35; }
+[data-concept] .cc-sum[hidden] { display: none; }
+.cc-sum .k { flex: none; display: inline-flex; align-items: center; gap: 7px; font-weight: 700; color: var(--tx2); }
+.cc-sum .k::before { content: ""; width: 8px; height: 8px; background: var(--acc); }
+.cc-sum .m { font-weight: 700; }
+.cc-sum .m.hot { color: var(--dz-tx); }
+.cc-sum .d { display: inline-flex; align-items: center; gap: 12px; color: var(--tx2); font-weight: 500; }
+.cc-sum .d::before { content: ""; width: 1px; height: 14px; background: var(--ln2); }
+.cc-sum .d b { margin-left: -6px; color: var(--tx); font-weight: 700; }
+
+/* 가상 운행 '끝내기' 단추: 밝은 바탕에서 글자가 묻히지 않게 */
+[data-theme="light"] .sim-go.on { background: var(--warn-soft); border-color: var(--warn-tx); color: var(--warn-tx); }
+
+/* ══ 시안 1 · 행정 표준: 흰 바탕, 정부 누리집풍 파랑 ══ */
+[data-concept="c1"] {
+  --bg: #FFFFFF; --pn: #FFFFFF; --pn2: #F5F7FA; --ph: #F5F7FA; --well: #EFF2F6; --ln: #DDE2E9; --ln2: #C3CBD6; --ln-soft: #E9EDF2;
+  --tx: #131A24; --tx2: #46515F; --tx3: #5A6676;
+  --acc: #0B50D0; --acc-tx: #0A45B5; --on-acc: #FFFFFF; --acc-soft: #E8F0FE; --acc-rgb: 11 80 208;
+}
+[data-concept="c1"] .o-top { border-bottom: 2px solid var(--acc); }
+
+/* ══ 시안 2 · 남색 머리띠: 흰 본문 + 짙은 남색 머리띠 (관제실 화면풍) ══ */
+[data-concept="c2"] {
+  --bg: #F2F4F7; --pn: #FFFFFF; --pn2: #F4F6F9; --ph: #F4F6F9; --well: #EBEEF3; --ln: #DCE1E8; --ln2: #C0C9D5; --ln-soft: #E8ECF1;
+  --tx: #0F1B2D; --tx2: #44536A; --tx3: #566379;
+  --acc: #1657C4; --acc-tx: #124AA8; --on-acc: #FFFFFF; --acc-soft: #E6EEFB; --acc-rgb: 22 87 196;
+}
+[data-concept="c2"] .o-top {
+  --pn: #0E2747; --pn2: #1A3A63; --ph: #1A3A63; --well: #0A1E38; --ln: #2B4A75; --ln2: #3D5F8E; --ln-soft: #1F3C63;
+  --tx: #FFFFFF; --tx2: #D2DEEE; --tx3: #B9C9DE; --acc-tx: #A9D0FF; --acc: #7DB6FF; --on-acc: #06101C; --acc-soft: rgba(125, 182, 255, .18);
+  --ok-tx: #6FE0B4; --warn-tx: #FFCF7A; --dz-tx: #FFA29B;
+  background: #0E2747; color: #FFFFFF; border-bottom-color: #0E2747;
+}
+[data-concept="c2"] .rmap .rm-stage { --rm-edge: #0E2747; --rm-selected: #0E2747; }
+
+/* ══ 시안 3 · 물빛: 흰 바탕에 청록 (빗물·하수 주제색) ══ */
+[data-concept="c3"] {
+  --bg: #FFFFFF; --pn: #FFFFFF; --pn2: #EFF6F7; --ph: #EFF6F7; --well: #E7F1F2; --ln: #D5E3E5; --ln2: #B5CCCF; --ln-soft: #E4EEEF;
+  --tx: #0F2226; --tx2: #3F5357; --tx3: #506569;
+  --acc: #00798A; --acc-tx: #006876; --on-acc: #FFFFFF; --acc-soft: #DDF2F4; --acc-rgb: 0 121 138;
+}
+[data-concept="c3"] .o-top { border-bottom: 2px solid var(--acc); }
+[data-concept="c3"] .rmap .rm-stage { --rm-sea: #E6F1F3; --rm-fill: #D9E8EA; --rm-hover: #C4E3E7; --rm-border: #4F7379; --rm-edge: #00697A; --rm-selected: #004F5C; }
+
+/* ══ 시안 4 · 문서형: 흰색과 먹색만. 색은 등급에만 쓴다 (보고서처럼) ══ */
+[data-concept="c4"] {
+  --bg: #FFFFFF; --pn: #FFFFFF; --pn2: #F5F5F6; --ph: #F5F5F6; --well: #F0F0F2; --ln: #DFDFE3; --ln2: #9C9CA6; --ln-soft: #EBEBEE;
+  --tx: #111114; --tx2: #44444C; --tx3: #5C5C66;
+  --acc: #16161A; --acc-tx: #16161A; --on-acc: #FFFFFF; --acc-soft: #EDEDF0; --acc-rgb: 22 22 26;
+  --r-sm: 0px; --r: 0px; --r-lg: 0px;
+}
+[data-concept="c4"] .o-top { border-bottom: 2px solid var(--tx); }
+[data-concept="c4"] .o-pn { border-width: 2px 0 0; border-color: var(--tx); }
+[data-concept="c4"] .o-kpis { border-width: 2px 0 1px; border-color: var(--tx) var(--ln2) var(--ln2); }
+[data-concept="c4"] .o-ph, [data-concept="c4"] .o-tabs { background: var(--pn); }
+[data-concept="c4"] .rmap .rm-stage { --rm-sea: #F3F3F4; --rm-fill: #E4E4E7; --rm-hover: #D2D2D7; --rm-border: #6A6A72; --rm-edge: #16161A; --rm-selected: #000000; }
+
+/* ══ 시안 5 · 회색 구획: 회색 바탕과 진한 머리띠로 칸을 나눈 행정 시스템풍 ══ */
+[data-concept="c5"] {
+  --bg: #E6EAEF; --pn: #FFFFFF; --pn2: #EEF1F5; --ph: #EEF1F5; --well: #E9EDF2; --ln: #D3D9E1; --ln2: #AEB8C5; --ln-soft: #E3E7ED;
+  --tx: #17202C; --tx2: #435062; --tx3: #556274;
+  --acc: #2C4F7C; --acc-tx: #274670; --on-acc: #FFFFFF; --acc-soft: #E3EAF3; --acc-rgb: 44 79 124;
+  --r-sm: 0px; --r: 0px; --r-lg: 0px;
+}
+[data-concept="c5"] .o-top { background: #FFFFFF; border-bottom: 1px solid var(--ln2); }
+[data-concept="c5"] .o-ph, [data-concept="c5"] .o-tabs { background: #DCE2EA; }
+[data-concept="c5"] .cc-sum { background: #FFFFFF; }
+[data-concept="c5"] .rmap .rm-stage { --rm-sea: #E9EDF2; --rm-fill: #D9DFE7; --rm-hover: #C6D2E2; --rm-border: #5B6878; --rm-edge: #2C4F7C; --rm-selected: #1C3657; }
+
+/* ══ 시안별 구성 (넓은 화면에서만. 좁은 화면·휴대폰은 기존 배치 그대로) ══
+   1 행정 표준 : 목록 | 지도 | 상황            (기본 3칸: 목록에서 시작)
+   2 남색 머리띠: 지도 | 목록 | 상황            (지도 우선: 관제실 벽 화면처럼 지도가 왼쪽에 크게)
+   3 물빛      : 지표 세로줄 | 목록 | 지도 / 상황 (지표를 왼쪽 세로줄로, 지도 아래에 알림·영상)
+   4 문서형    : 목록(넓게) | 지도 / 상황        (목록 중심: 표를 넓게 읽고 오른쪽에서 위치 확인)
+   5 회색 구획 : 상황 | 지도 | 목록            (알림 우선: 알림 → 지도 → 목록 순서로 읽기) */
+@media (min-width: 1280px) {
+  [data-concept="c2"] .o-grid { grid-template-columns: minmax(0, 1fr) var(--left-w) var(--right-w); }
+  [data-concept="c2"] .o-mapp { order: -1; }
+
+  [data-concept="c5"] .o-grid { grid-template-columns: var(--right-w) minmax(0, 1fr) var(--left-w); }
+  [data-concept="c5"] .o-side { order: -1; }
+  [data-concept="c5"] .o-queue { order: 1; }
+
+  [data-concept="c3"] .o-grid, [data-concept="c4"] .o-grid { grid-template-rows: minmax(0, 1.75fr) minmax(0, 1fr); }
+  [data-concept="c3"] .o-grid { grid-template-columns: var(--left-w) minmax(0, 1fr); }
+  [data-concept="c4"] .o-grid { grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); }
+  [data-concept="c3"] .o-queue, [data-concept="c4"] .o-queue { grid-column: 1; grid-row: 1 / 3; }
+  [data-concept="c3"] .o-mapp, [data-concept="c4"] .o-mapp { grid-column: 2; grid-row: 1; }
+  [data-concept="c3"] .o-side, [data-concept="c4"] .o-side { grid-column: 2; grid-row: 2; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+  [data-concept="c3"] .o-side:has(.o-cam.open), [data-concept="c4"] .o-side:has(.o-cam.open) { grid-template-rows: minmax(0, 1fr); }
+  [data-concept="c3"] .o-cam, [data-concept="c4"] .o-cam { min-height: 0; overflow: hidden; }
+  [data-concept="c3"] .o-cvid video, [data-concept="c4"] .o-cvid video { aspect-ratio: auto; height: 100%; max-height: 100%; }
+  [data-concept="c3"] .o-cvid, [data-concept="c4"] .o-cvid { flex: 1 1 auto; min-height: 0; }
+
+  /* 4: 넓은 목록 칸에서는 시연 사진을 왼쪽 위에 작게 두고, 제목·검색·상태 줄을 그 오른쪽에 둔다 */
+  [data-concept="c4"] .o-queue { position: relative; }
+  [data-concept="c4"] .o-judge { position: absolute; left: 0; top: 0; width: 292px; padding: 8px; }
+  [data-concept="c4"] .o-queue > .o-ph, [data-concept="c4"] .o-queue > .o-qtools, [data-concept="c4"] .o-queue > .o-qfilters, [data-concept="c4"] .o-queue > .o-qhead { margin-left: 292px; }
+  [data-concept="c4"] .o-queue > .o-qhead { min-height: 40px; }
+
+  /* 3: 지표를 왼쪽 세로줄로 */
+  [data-concept="c3"] #o-work { display: grid; grid-template-columns: 212px minmax(0, 1fr); column-gap: var(--gap); --c3-h: max(560px, calc(100vh - var(--top-real, var(--top-h)) - var(--bar-h) - var(--gap) * 2 - 14px)); }
+  [data-concept="c3"] #o-work > * { grid-column: 1 / -1; }
+  [data-concept="c3"] #o-work > .o-kpis { grid-column: 1; grid-row: 1; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; grid-auto-rows: minmax(0, 1fr); height: var(--c3-h); margin-bottom: 0; }
+  [data-concept="c3"] #o-work > .o-grid { grid-column: 2; grid-row: 1; height: var(--c3-h); }
+  [data-concept="c3"] .o-kpi { border-right: 0; border-bottom: 1px solid var(--ln); }
+  [data-concept="c3"] .o-kpi:last-child { border-bottom: 0; }
+  [data-concept="c3"] .cc-sum { flex-direction: column; align-items: flex-start; gap: 5px; padding: 12px 14px; }
+  [data-concept="c3"] .cc-sum .d { display: block; }
+  [data-concept="c3"] .cc-sum .d::before { content: none; }
+  [data-concept="c3"] .cc-sum .d b { display: block; margin-left: 0; }
+}
+
+/* ══ 시안 고르기 띠 (검토용) ══ */
+.cc-sw { position: fixed; left: 50%; bottom: 10px; transform: translateX(-50%); z-index: 9000; display: flex; align-items: center; gap: 2px;
+  padding: 4px 4px 4px 12px; border-radius: 4px; background: #16161A; color: #FFFFFF; font: 600 13px/1 var(--font, system-ui); box-shadow: 0 4px 14px rgba(0, 0, 0, .3); }
+.cc-sw span { margin-right: 6px; opacity: .8; }
+.cc-sw button { appearance: none; border: 0; border-radius: 3px; padding: 7px 10px; background: transparent; color: #FFFFFF; font: inherit; cursor: pointer; white-space: nowrap; }
+.cc-sw button:hover { background: rgba(255, 255, 255, .14); }
+.cc-sw button[aria-pressed="true"] { background: #FFFFFF; color: #16161A; }
+@media (max-width: 760px) { .cc-sw { left: 8px; right: 8px; transform: none; overflow-x: auto; } }
+@media print { .cc-sw { display: none; } }

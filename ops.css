@@ -1059,9 +1059,9 @@ body.room .o-qrow { grid-template-columns: 12px minmax(0, 1fr); }
   /* 상세는 오른쪽 칸 안에 있으므로, 목록·지도 탭에서도 상세만은 보이게 */
   .o-grid:not([data-m="side"]):has(> .o-side > .o-drawer:not([hidden])) > .o-side { display: block; height: 0; overflow: visible; }
   .o-grid:not([data-m="side"]) > .o-side > :not(.o-drawer) { display: none; }
-  /* 목록 탭: 판정 시연 → 점검 목록 → 시연 영상 (영상은 상황 칸에서 빌려 목록 아래에 보인다) */
-  .o-grid[data-m="queue"] > .o-side { display: block; margin-top: 8px; }
-  .o-grid[data-m="queue"] > .o-side > .o-cam { display: flex; }
+  /* 목록·지도 탭: 시연 영상은 어느 탭에서나 아래에 보인다 (영상은 상황 칸에서 빌려 온다. 알림 탭에서는 원래 자리) */
+  .o-grid[data-m="queue"] > .o-side, .o-grid[data-m="map"] > .o-side { display: block; margin-top: 8px; }
+  .o-grid[data-m="queue"] > .o-side > .o-cam, .o-grid[data-m="map"] > .o-side > .o-cam { display: flex; }
   .o-judge { padding: 6px 6px 0; }
   .oj-stage { aspect-ratio: 2 / 1; }
   .o-toast { bottom: calc(12px + env(safe-area-inset-bottom)); }
@@ -1389,3 +1389,19 @@ body.room .o-qrow { grid-template-columns: 12px minmax(0, 1fr); }
 .o-rtrack { display: flex; height: 6px; margin-left: calc(1.5em + 8px); border-radius: 999px; background: var(--well); overflow: hidden; }
 .o-rtrack i { background: var(--c); }
 /* ───────────── (분석 · 지역 분석 끝) ───────────── */
+
+/* 신고 전후 비교: 신고 당시 등급별 가로 막대 (조각 = 처리 결과 등급) */
+.o-flow { display: grid; gap: 6px; margin-top: 12px; }
+.o-flh, .o-flr { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 10px; align-items: center; }
+.o-flh { font-size: 10.5px; font-weight: 600; color: var(--tx3); }
+.o-flr .fl { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: var(--fs-xs); }
+.o-flr .fl b { font-weight: 700; font-variant-numeric: tabular-nums; }
+.o-flr .fw { display: block; min-width: 0; }
+.o-flr .fb { display: flex; gap: 2px; height: 26px; min-width: 64px; }
+.o-flr .fb i { min-width: 16px; display: flex; align-items: center; justify-content: center; border-radius: 3px; font-style: normal; font-size: 11px; font-weight: 700; color: var(--on-grade); overflow: hidden; }
+.o-flr .fb i.same { box-shadow: inset 0 0 0 2px var(--tx); }
+.o-flow .g-high { background: var(--hi); } .o-flow .g-mid { background: var(--mid); } .o-flow .g-low { background: var(--low); } .o-flow .g-capped { background: var(--cap); } .o-flow .g-unknown { background: var(--unk); }
+.o-fll { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 4px; font-size: 11px; color: var(--tx2); }
+.o-fll span { display: inline-flex; align-items: center; gap: 5px; }
+.o-fll i { width: 10px; height: 10px; border-radius: 2px; }
+.o-fll .nt { color: var(--tx3); }

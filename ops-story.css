@@ -1,0 +1,86 @@
+/* 관제 대시보드 '스크롤 소개' (시안 6 · 검토용). html[data-story] 일 때만 쓴다.
+   넓은 화면에서 화면을 붙잡아 두고, 스크롤한 만큼 칸이 순서대로 들어온다. 움직임 줄이기 설정·좁은 화면에서는 모두 바로 보인다(html.sc-off). */
+
+[data-story]:not(.sc-off) .sc-pin > #o-work { position: sticky; top: var(--sc-top, 110px); }
+[data-story]:not(.sc-off) .sc-space { pointer-events: none; }
+html[data-story]:not(.sc-off), html[data-story]:not(.sc-off) body { overflow-x: clip; }   /* 옆에서 들어오는 칸 때문에 가로 스크롤이 생기지 않게 */
+
+/* 처음에는 모두 감춘다 (스크립트가 스크롤에 맞춰 드러낸다) */
+[data-story]:not(.sc-off):not(.sc-ready) #o-kpis, [data-story]:not(.sc-off):not(.sc-ready) #o-queue, [data-story]:not(.sc-off):not(.sc-ready) #o-mapp,
+[data-story]:not(.sc-off):not(.sc-ready) .o-sit, [data-story]:not(.sc-off):not(.sc-ready) #o-cam, [data-story]:not(.sc-off):not(.sc-ready) .o-bar > *, [data-story]:not(.sc-off):not(.sc-ready) .o-bar .o-fbody > * { opacity: 0; }
+[data-story]:not(.sc-off) .sc-t { will-change: transform, opacity; }
+
+/* 소개가 끝나기 전에는 화면 안 지도·목록이 스크롤을 가로채지 않게 한다 */
+[data-story]:not(.sc-off):not(.sc-done) #o-work, [data-story]:not(.sc-off):not(.sc-done) .o-bar { pointer-events: none; }
+
+/* 지금 설명하는 칸 */
+[data-story]:not(.sc-off):not(.sc-done) .sc-cur { outline: 2px solid var(--acc); outline-offset: 3px; }
+
+/* 첫 화면 문구: 스크롤하면 천천히 위로 밀리며 사라진다 */
+.sc-hero { position: fixed; left: 0; right: 0; top: var(--sc-top, 110px); bottom: 0; z-index: 5; display: grid; place-content: center; justify-items: center; gap: 14px; padding: 0 24px 12vh; text-align: center; pointer-events: none; color: var(--tx); }
+.sc-hero .e { font-size: 15px; font-weight: 700; color: var(--acc-tx); letter-spacing: .02em; }
+.sc-hero h2 { margin: 0; font-size: clamp(30px, 3.4vw, 50px); line-height: 1.22; font-weight: 800; letter-spacing: -.03em; }
+.sc-hero p { margin: 0; max-width: 36em; font-size: 18px; line-height: 1.6; color: var(--tx2); font-weight: 500; }
+.sc-hero .flow { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 10px; margin-top: 6px; padding: 0; list-style: none; font-size: 15px; font-weight: 700; color: var(--tx2); }
+.sc-hero .flow li { display: inline-flex; align-items: center; gap: 8px; }
+.sc-hero .flow li + li::before { content: "→"; color: var(--tx3); font-weight: 500; }
+.sc-hero .flow b { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--acc); color: var(--on-acc); font-size: 12px; }
+.sc-hero .dn { margin-top: 18px; display: inline-flex; flex-direction: column; align-items: center; gap: 6px; font-size: 14px; font-weight: 700; color: var(--tx2); }
+.sc-hero .dn i { width: 22px; height: 34px; border: 2px solid var(--tx3); border-radius: 12px; position: relative; }
+.sc-hero .dn i::after { content: ""; position: absolute; left: 50%; top: 6px; width: 4px; height: 7px; margin-left: -2px; border-radius: 2px; background: var(--tx2); animation: sc-wheel 1.5s ease-in-out infinite; }
+@keyframes sc-wheel { 0% { transform: translateY(0); opacity: 1; } 70% { transform: translateY(10px); opacity: 0; } 100% { transform: translateY(0); opacity: 0; } }
+
+/* 뒤에 깔리는 큰 단계 숫자: 칸보다 느리게 움직여 깊이가 느껴지게 한다 */
+.sc-num { position: fixed; right: 4vw; top: 22vh; z-index: 0; font-size: 34vh; line-height: 1; font-weight: 800; letter-spacing: -.05em; color: var(--tx); opacity: 0; pointer-events: none; user-select: none; }
+
+/* 설명 카드 (화면 아래 가운데) */
+.sc-cap { position: fixed; left: 50%; bottom: 22px; z-index: 60; width: min(680px, calc(100vw - 32px)); transform: translate(-50%, 0); display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 4px 16px;
+  padding: 14px 16px 14px 18px; background: var(--tx); color: var(--bg); border-radius: 14px; box-shadow: 0 12px 34px rgba(15, 23, 35, .28); transition: opacity .25s ease, transform .25s ease; }
+.sc-cap[hidden] { display: none; }
+.sc-cap.out { opacity: 0; transform: translate(-50%, 14px); pointer-events: none; }
+.sc-cap .n { grid-row: 1 / 3; display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%; background: var(--acc); color: var(--on-acc); font-size: 18px; font-weight: 800; }
+.sc-cap h3 { margin: 0; font-size: 17px; line-height: 1.35; font-weight: 800; letter-spacing: -.01em; color: inherit; }
+.sc-cap p { grid-column: 2; margin: 0; font-size: 14.5px; line-height: 1.5; font-weight: 500; opacity: .86; }
+.sc-cap .r { grid-row: 1 / 3; grid-column: 3; display: grid; justify-items: end; gap: 8px; }
+.sc-cap .dots { display: flex; gap: 5px; }
+.sc-cap .dots i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; opacity: .3; }
+.sc-cap .dots i.on { opacity: 1; }
+.sc-cap button { appearance: none; border: 1px solid color-mix(in srgb, currentColor 40%, transparent); border-radius: 8px; padding: 6px 10px; background: transparent; color: inherit; font: 600 13px/1.2 var(--font, system-ui); cursor: pointer; white-space: nowrap; }
+.sc-cap button:hover { background: color-mix(in srgb, currentColor 14%, transparent); }
+
+/* 끝난 뒤 다시 보기 단추 */
+.sc-again { position: fixed; right: 16px; bottom: 16px; z-index: 60; appearance: none; border: 1px solid var(--ln2); border-radius: 999px; padding: 9px 14px; background: var(--pn); color: var(--tx); font: 600 13px/1.2 var(--font, system-ui); box-shadow: var(--shadow); cursor: pointer; }
+.sc-again[hidden] { display: none; }
+
+@media (prefers-reduced-motion: reduce) { .sc-hero .dn i::after { animation: none; } }
+@media print { .sc-hero, .sc-cap, .sc-again, .sc-num { display: none; } }
+
+/* ── 월별 사진 수 추이: 리포트 화면의 점-선 그래프(report.js monthLine)를 관제 화면 색으로 ── */
+.rln { position: relative; }
+.rln-fig { position: relative; height: 210px; outline: none; border-radius: var(--r-sm); touch-action: pan-y; }
+.rln-fig:focus-visible { box-shadow: 0 0 0 2px var(--acc); }
+.rln-svg { display: block; overflow: visible; }
+.rln-grid { stroke: var(--ln-soft); stroke-width: 1; }
+.rln-base { stroke: var(--ln2); stroke-width: 1; }
+.rln-ytk { text-anchor: end; font: 500 12px/1 var(--font); fill: var(--tx3); font-variant-numeric: tabular-nums; }
+.rln-xtk { text-anchor: middle; font: 600 12px/1 var(--font); fill: var(--tx2); }
+.rln-yr { text-anchor: middle; font: 500 12px/1 var(--font); fill: var(--tx3); }
+.rln-area { fill: var(--acc); opacity: .07; }
+.rln-line { fill: none; stroke: var(--acc); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.rln-dot { fill: var(--acc); stroke: var(--pn); stroke-width: 2; transition: r .15s ease; }
+.rln-dot.on { r: 6; }
+.rln-val { text-anchor: middle; font: 700 12px/1 var(--font); fill: var(--tx); font-variant-numeric: tabular-nums; }
+.rln-cross { stroke: var(--ln2); stroke-width: 1; }
+.rln-hit { fill: transparent; cursor: pointer; }
+.rln-tip { position: absolute; z-index: 2; display: grid; gap: 2px; max-width: 100%; padding: 6px 10px; border-radius: var(--r-sm); background: var(--tx); color: #FFFFFF; box-shadow: var(--shadow); pointer-events: none; white-space: nowrap; }
+.rln-tip b { font: 700 14px/18px var(--font); font-variant-numeric: tabular-nums; }
+.rln-tip span { font: 500 12px/16px var(--font); color: #D1D6DB; font-variant-numeric: tabular-nums; }
+.rln-hint { margin-top: 4px; font: 500 12px/16px var(--font); color: var(--tx3); }
+.rln-dot.on { r: 6.5; stroke-width: 3; }
+.rln-fig { cursor: crosshair; }
+.o-cards > .o-w3 { grid-column: 1 / -1; }
+
+/* 아래 리포트 칸 */
+[data-story]:not(.sc-off):not(.sc-ready) #o-ana { opacity: 0; }
+.sc-lead { margin: 2px 2px 4px; max-width: 60em; color: var(--tx2); font-size: var(--fs-md); line-height: 1.55; font-weight: 500; }
+[data-story] .o-anah { font-size: 22px; font-weight: 800; padding-top: 18px; }

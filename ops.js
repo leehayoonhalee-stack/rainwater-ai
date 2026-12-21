@@ -22,7 +22,7 @@ import { modal, toast } from './ops-ui.js';
 import { downloadBackup, restoreBackup } from './ops-backup.js';
 import { mountViewToggle } from './viewmode.js';
 import { createJudge } from './ops-judge.js';
-import { regionPanel, monthChart, aiPanel, donutPanel } from './ops-insights.js';
+import { regionPanel, monthChart, monthLine, aiPanel, donutPanel } from './ops-insights.js';
 
 hubBack(document.getElementById('hub-back')); // 머리 맨 왼쪽 ‘← 달빗 홈’ (따로 된 창이면 ‘닫기’)
 
@@ -1734,9 +1734,19 @@ function renderAnalysis() {
   if (!recent.length) fl.appendChild(el('li', 'o-empty', '사진 없음'));
 
   const ms = monthStats(items);
-  const mb = $('#mo-body'); mb.replaceChildren();
-  $('#mo-sub').textContent = ms.length ? `${ymText(ms[0].ym)}${ms.length > 1 ? '–' + ymText(ms[ms.length - 1].ym) : ''} · 사진 ${num(items.length)}장` : '';
-  mb.appendChild(ms.length ? monthChart(ms) : el('p', 'o-none', '사진 없음')); // ops-insights.js: 막대 위 장수 · 아래 상·중 비율 · 올리면 등급별 장수·%
+  const mb = $('#mo-body'); // 월별 등급 구성 칸은 화면에서 뺐다 (칸이 다시 생기면 그린다)
+  if (mb) {
+    mb.replaceChildren();
+    $('#mo-sub').textContent = ms.length ? `${ymText(ms[0].ym)}${ms.length > 1 ? '–' + ymText(ms[ms.length - 1].ym) : ''} · 사진 ${num(items.length)}장` : '';
+    mb.appendChild(ms.length ? monthChart(ms) : el('p', 'o-none', '사진 없음'));
+  } // ops-insights.js: 막대 위 장수 · 아래 상·중 비율 · 올리면 등급별 장수·%
+  // 월별 사진 수 추이: 리포트 화면과 같은 점-선 그래프 (report.js monthLine)
+  const lb = $('#ml-body');
+  if (lb) {
+    lb.replaceChildren();
+    $('#ml-sub').textContent = ms.length ? `${ymText(ms[0].ym)}${ms.length > 1 ? '–' + ymText(ms[ms.length - 1].ym) : ''} · 점을 누르면 그 달 사진 수` : '';
+    lb.appendChild(ms.length ? monthLine(ms) : el('p', 'o-none', '사진 없음'));
+  }
 
   // 사진 판정 분포: 리포트의 원그래프 (지금 거르기 범위의 사진)
   $('#dn-sub').textContent = `사진 ${num(items.length)}장 · ${scope}`;
@@ -1754,7 +1764,7 @@ function renderAnalysis() {
     const bar = el('div', 'o-sbar'); bar.setAttribute('aria-hidden', 'true');
     for (const [cls, v] of [['up', P.better], ['eq', P.same], ['dn', P.worse]]) { if (!v) continue; const i = el('i', cls); i.style.flex = `${v} 1 0`; bar.appendChild(i); }
     pb.appendChild(bar);
-    pb.appendChild(matrix(P.m, '신고 당시', '처리 결과', '신고 당시 등급(행)과 같은 신고의 처리 결과 등급(열)'));
+    pb.appendChild(flowBars(P.m)); // AI 성능의 5×5 표와 헷갈리지 않게, 여기는 가로 막대로 보여 준다
     pb.appendChild(el('p', 'o-fine', `신고 당시·처리 결과 사진이 한 장씩인 신고 ${P.n}건 = 상·중·하끼리 ${P.direct}건 + 덮개·판단 불가 포함 ${P.other}건 · 점검 필요 판정(상·중·덮개) ${P.needAt} → ${P.needAfter}건 · 여러 장인 신고 ${P.multi}건 제외`));
   } else pb.appendChild(el('p', 'o-none', '비교할 신고 없음'));
 
@@ -1778,6 +1788,33 @@ function renderAnalysis() {
   const A = aiStats(sd.items);
   $('#ai-sub').textContent = `시험 사진 ${num(A.n)}장 · 팀 판정 기준`;
   aiPanel($('#ai-body'), sd, A.n ? matrix(A.m, '팀 판정', 'AI 판정', '팀 판정(행)과 AI 판정(열)') : null);
+}
+/** 신고 전후: 신고 당시 등급마다 한 줄, 막대 조각 = 처리 결과 등급별 건수 (값은 5×5 표와 같다) */
+function flowBars(m) {
+  const box = el('div', 'o-flow');
+  const head = el('div', 'o-flh'); head.appendChild(el('span', '', '신고 당시')); head.appendChild(el('span', '', '처리 결과 (막대 색 = 처리 뒤 등급, 숫자 = 건)')); box.appendChild(head);
+  let max = 1; const tot = {};
+  for (const a of ORDER) { tot[a] = ORDER.reduce((t, b) => t + m[a][b], 0); max = Math.max(max, tot[a]); }
+  for (const a of ORDER) {
+    if (!tot[a]) continue;
+    const row = el('div', 'o-flr');
+    const l = el('span', 'fl'); l.appendChild(chip(a)); l.appendChild(el('b', '', `${num(tot[a])}건`)); row.appendChild(l);
+    const bar = el('span', 'fb'); bar.style.width = (100 * tot[a] / max) + '%';
+    const parts = [];
+    for (const b of ORDER) {
+      const v = m[a][b]; if (!v) continue;
+      const i = el('i', 'g-' + b + (a === b ? ' same' : ''), String(v)); i.style.flex = `${v} 1 0`; i.title = `${GRADES[a].name} → ${GRADES[b].name} ${v}건`;
+      bar.appendChild(i); parts.push(`${GRADES[b].name} ${v}건`);
+    }
+    const w = el('span', 'fw'); w.appendChild(bar); row.appendChild(w);
+    row.setAttribute('role', 'img'); row.setAttribute('aria-label', `신고 당시 ${GRADES[a].name} ${tot[a]}건의 처리 결과: ${parts.join(', ')}`);
+    box.appendChild(row);
+  }
+  const lg = el('div', 'o-fll');
+  for (const k of ORDER) { const x = el('span'); x.appendChild(el('i', 'g-' + k)); x.appendChild(document.createTextNode(GRADES[k].name)); lg.appendChild(x); }
+  lg.appendChild(el('span', 'nt', '굵은 테두리 = 신고 당시와 같은 등급'));
+  box.appendChild(lg);
+  return box;
 }
 /** 5×5 표: 행 a, 열 b. 대각선(같은 등급)은 굵게 */
 function matrix(m, rowName, colName, caption) {

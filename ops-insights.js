@@ -6,9 +6,9 @@
 //  · monthChart: ‘월별 등급 구성’ 막대 (ops-data.js monthStats 값 그대로). 막대 위 = 그 달 사진 수, 막대 아래 = 상·중 비율.
 //  · aiPanel: ‘AI 성능’ = 리포트(report.js renderAi)와 같은 숫자·같은 순서. 대표 값 DECK_NEED 는 report.js 에서 가져온다.
 import { el, GRADES, ORDER, NEED, num } from './ui.js';
-import { gradeDonut, DECK_NEED, MODEL_NOW } from './report.js';
+import { gradeDonut, monthLine, DECK_NEED, MODEL_NOW } from './report.js';
 
-export { gradeDonut };
+export { gradeDonut, monthLine };
 const pct1 = (a, b) => (b ? (100 * a / b).toFixed(1) : '0');
 const pct0 = (a, b) => (b ? Math.round(100 * a / b) : 0);
 const RANK_TOP = 5;

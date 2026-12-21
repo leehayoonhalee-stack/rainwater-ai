@@ -155,7 +155,7 @@ export function gradeDonut(counts, total) {
 
 /** 월별 사진: 점 찍힌 선 그래프. 점에 마우스를 올리거나 누르면 "2025.11 · 312장"과 등급별 수. 좌우 화살표로도 고른다.
  *  칸 폭이 바뀌면 다시 그린다 (글자가 늘어나지 않게 viewBox = 실제 px) */
-function monthLine(ms) {
+export function monthLine(ms) {
   const wrap = el('div', 'rln');
   const fig = el('div', 'rln-fig'); fig.tabIndex = 0;
   fig.setAttribute('role', 'group');
