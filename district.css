@@ -189,9 +189,25 @@ body[data-tab="home"] .top .tour-pill { display: inline-flex; }
 .city { isolation: isolate; }
 .home .launch { position: relative; z-index: 2; }
 
-/* 홈 양옆 배너: 세로 직사각형으로 자른 사진(버스 · 우비 입은 아이). 지도와 같은 높이·같은 모서리 */
-.district { grid-template-columns: minmax(0, 20%) minmax(0, 1fr) minmax(0, 20%); gap: 14px; align-items: stretch; }
-.district .city { align-self: stretch; }
-.side { margin: 0; position: relative; overflow: hidden; border-radius: 23px; background: #dcd9d3; pointer-events: none; user-select: none; }
+/* 홈 양옆 배너: 화면 맨 바깥(좌·우 가장자리)에 위아래 빈틈 없이 꽉 차는 세로 직사각형 사진.
+   지도·카드는 원래 크기 그대로이고, 배너는 그 좌우 여백 폭만큼만 차지한다(지도에 붙지 않게 12px 띄움).
+   여백이 너무 좁은 화면(약 1500px 미만)에서는 숨긴다. */
+.page.home { --W: calc(min(1390px, 94vw) - 48px); --m: calc((100vw - var(--W)) / 2); }
+.side { display: none; margin: 0; position: fixed; top: 0; bottom: 0; z-index: 45; width: min(340px, calc(var(--m) - 12px)); overflow: hidden; background: #dcd9d3; pointer-events: none; user-select: none; }
+.side-l { left: 0; }
+.side-r { right: 0; }
 .side img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; }
-@media (max-width: 899px) { .side { display: none; } .district { grid-template-columns: minmax(0, 1fr); } }
+.side-l img { object-position: 22% 50%; }
+.side-r img { object-position: 55% 50%; }
+@media (min-width: 1500px) { .side { display: block; } }
+
+/* 홈 배경: 가운데(지도·버튼 뒤)에서 바깥으로 번지는 옅은 푸른 방사형 그라데이션 */
+body[data-tab="home"]:not(:has(#o-main)) {
+  background-color: #f6f7fa;
+  background-image:
+    radial-gradient(ellipse 70% 61% at 50% 62%, #b9d4f7 0%, #cfe2f9 30%, #e1ecfb 55%, #eef3fb 75%, rgba(246, 247, 250, 0) 100%),
+    radial-gradient(ellipse 90% 40% at 50% 0%, #eef4fc 0%, rgba(246, 247, 250, 0) 100%);
+  background-attachment: fixed;
+  background-repeat: no-repeat;
+}
+.page.home { background: transparent; }
