@@ -144,8 +144,11 @@ dialog{max-height:85svh}
 .promos .promo>b{display:inline-block}
 /* 푸리: 장면을 가로로 이어 붙인 그림을 한 칸씩 넘긴다 (그림 한 칸의 가운데 절반이 푸리) */
 .pp{position:absolute;right:-9%;bottom:-7%;width:62%;aspect-ratio:1;background-repeat:no-repeat;background-position:0 0;pointer-events:none;filter:drop-shadow(0 3px 4px #17264d2e)}
-.pp.wave{background-image:url(../media/puri/wave.webp);background-size:1600% 100%;animation:pp16 2.261s steps(16) infinite}
-.pp.point{background-image:url(../media/puri/point.webp);background-size:1200% 100%;animation:pp12 2.087s steps(12) infinite;transform:scaleX(-1)}
+.pp.wave{background-image:url(../media/puri/wave48.webp);background-size:4800% 100%;animation:pp48 1.884s steps(48) infinite}
+.pp.point{background-image:url(../media/puri/point36.webp);background-size:3600% 100%;animation:pp36 1.739s steps(36) infinite;transform:scaleX(-1)}
+/* 배너 푸리: 손 흔들기 48장면 · 가리키기 36장면 (초당 20장면 남짓이라 끊기지 않는다) */
+@keyframes pp48{to{background-position-x:calc(100% * 48 / 47)}}
+@keyframes pp36{to{background-position-x:calc(100% * 36 / 35)}}
 @keyframes pp16{to{background-position-x:calc(100% * 16 / 15)}}
 @keyframes pp12{to{background-position-x:calc(100% * 12 / 11)}}
 .pdots{display:flex;justify-content:center;gap:2px;margin:2px 0 9px}
