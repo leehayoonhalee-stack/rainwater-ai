@@ -213,8 +213,12 @@ body[data-tab="home"] .top .tour-pill { display: inline-flex; }
 body[data-tab="home"] .partners { display: block; }
 .pt-track { display: flex; width: max-content; margin: 0; padding: 0; list-style: none; animation: pt-run 30s linear infinite; }
 .partners:hover .pt-track { animation-play-state: paused; }
-.pt-track li { padding-right: 46px; white-space: nowrap; font: 700 14px/1 var(--font, system-ui); color: #6a7185; letter-spacing: -.02em; }
-.pt-track li::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 9px; border-radius: 50%; background: #c9cfe0; }
+.pt-track li { display: flex; align-items: center; padding-right: 72px; }
+.pt-track img { display: block; height: 30px; width: auto; max-width: none; }
+.pt-moee img { height: 46px; }
+.pt-kwater img { height: 24px; }
+.pt-keco img { height: 30px; }
+.pt-keiti img { height: 24px; }
 @keyframes pt-run { to { transform: translateX(-50%); } }
 @media (prefers-reduced-motion: reduce) { .pt-track { animation: none; } }
 @media (max-width: 767px) { .partners { display: none !important; } }
