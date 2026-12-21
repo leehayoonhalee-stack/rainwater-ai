@@ -480,34 +480,24 @@ function renderAi(s, sd) {
 // [맞은 수, 전체]. null = 그 학습에서는 같은 기준으로 잰 값이 없다.
 const TRAIN_HIST = [
   { n: 1, d: '12월 17일', what: '차량 시점 사진 959장으로 첫 학습', all: [66, 107], jg: [65, 91], rec: [42, 54], prec: [42, 52], bin: [85, 107], flag: 'ref', why: '테스트 데이터로 모델을 골라 점수가 부풀려짐' },
-  { n: 2, d: '12월 17일', what: '신고 사진 287장으로 따로 학습', all: null, jg: null, rec: null, prec: null, bin: null, flag: 'ref', why: '테스트 데이터가 달라 비교 불가' },
+  { n: 2, d: '12월 17일', what: '신고 사진 287장으로 따로 학습', all: '78.0%', jg: null, rec: '84.5%', prec: null, bin: null, flag: 'ref', why: '테스트 데이터가 달라 비교 불가' },
   { n: 3, d: '12월 17일', what: '테스트 데이터를 보지 않고 모델을 고르도록 바로잡음', all: [59, 107], jg: [55, 91], rec: [35, 54], prec: [32, 42], bin: [75, 107] },
-  { n: 4, d: '12월 18일', what: '상·중·하 3등급으로 줄여 학습해 봄', all: null, jg: null, rec: [39, 54], prec: [39, 40], bin: [75, 91], flag: 'ref', why: '3등급 · 판단 불가 16장 제외라 비교 불가' },
+  { n: 4, d: '12월 18일', what: '상·중·하 3등급으로 줄여 학습해 봄', all: null, jg: [60, 91], rec: [39, 54], prec: [39, 40], bin: [75, 91], flag: 'ref', why: '3등급 · 판단 불가 16장 제외라 비교 불가' },
   { n: 5, d: '12월 21일', what: '학습 설정을 손질하고 여러 번 학습해 검증 점수로 고름', all: [62, 107], jg: [57, 91], rec: [34, 54], prec: [33, 39], bin: [80, 107] },
   { n: 6, d: '12월 21일', what: '학습 데이터 959장의 정답을 GPT·Claude로 다시 매김', all: [64, 107], jg: [56, 91], rec: [34, 54], prec: [35, 39], bin: [84, 107] },
   { n: 7, d: '12월 21일', what: '학습 데이터 959장의 정답을 Gemini로 다시 매김', all: [67, 107], jg: [62, 91], rec: [36, 54], prec: [33, 39], bin: [80, 107], flag: 'now' },
 ];
 const DECK_NEED = { found: 36, need: 54 };
-const TRAIN_COLS = [['all', '5등급 일치'], ['jg', '판단 가능 사진의 5등급'], ['rec', '점검 필요 발견 (사진 전체 분류)'], ['prec', '점검 필요 판정 일치'], ['bin', '필요·불필요 구분']];
+const TRAIN_COLS = [['all', '5등급 일치'], ['jg', '판단 가능 사진'], ['rec', '점검 필요 발견'], ['prec', '판정 일치'], ['bin', '필요 구분']];
 function renderTrainHistory() {
   const grid = document.querySelector('#rp-ai .ai-grid');
   if (!grid || grid.querySelector('.ai-hist')) return;
   const sec = el('section', 'card ai-hist'); sec.setAttribute('aria-labelledby', 'h-ai-hist');
   const h2 = el('h2', 't-card', '학습 단계 · 1차부터 7차까지'); h2.id = 'h-ai-hist'; sec.appendChild(h2);
   sec.appendChild(el('p', 'ai-hist-lead', '같은 방법으로 잰 3차부터 7차까지, 5등급 일치율이 학습할 때마다 올랐습니다. 테스트 데이터 107장 기준입니다.'));
-  // 같은 방법으로 잰 학습의 5등급 일치율 막대
-  const cmp = TRAIN_HIST.filter((r) => r.flag !== 'ref');
-  const bars = el('ol', 'ai-prog'); bars.setAttribute('aria-label', '같은 방법으로 잰 학습의 5등급 일치율');
-  for (const r of cmp) {
-    const li = el('li', r.flag === 'now' ? 'now' : '');
-    li.appendChild(el('span', 'pn', `${r.n}차`));
-    const m = el('span', 'pm'); const f = el('i'); f.style.width = (100 * r.all[0] / r.all[1]) + '%'; m.appendChild(f); li.appendChild(m);
-    li.appendChild(el('b', 'pv', pct1(r.all[0], r.all[1]) + '%'));
-    bars.appendChild(li);
-  }
-  sec.appendChild(bars);
   const wrap = el('div', 'ai-hist-wrap'); wrap.tabIndex = 0; wrap.setAttribute('role', 'region'); wrap.setAttribute('aria-labelledby', 'h-ai-hist');
   const tb = el('table', 'ai-hist-t');
+  const cg = el('colgroup'); for (const w of ['8%', '9%', '28%', '19%', '9%', '9%', '9%', '9%']) { const c0 = el('col'); c0.style.width = w; cg.appendChild(c0); } tb.appendChild(cg);
   const hr = el('tr'); for (const t of ['학습', '날짜', '한 일', ...TRAIN_COLS.map((c) => c[1])]) { const th = el('th', '', t); th.scope = 'col'; hr.appendChild(th); }
   const th0 = el('thead'); th0.appendChild(hr); tb.appendChild(th0);
   const bd = el('tbody');
@@ -517,18 +507,27 @@ function renderTrainHistory() {
     const th = el('th', '', `${r.n}차` + (r.flag === 'now' ? ' · 현재' : '')); th.scope = 'row'; tr.appendChild(th);
     tr.appendChild(el('td', 'date', r.d));
     tr.appendChild(el('td', 'what', r.what));
-    if (r.flag === 'ref') { const c = el('td', 'why', r.why); c.colSpan = TRAIN_COLS.length; tr.appendChild(c); }
-    else for (const [k] of TRAIN_COLS) { const v = r[k]; const c = el('td', 'num'); c.appendChild(el('b', '', pct1(v[0], v[1]) + '%')); c.title = `${v[0]}/${v[1]}장`; tr.appendChild(c); }
+    for (const [k] of TRAIN_COLS) {
+      const v = r[k]; const c = el('td', 'num' + (k === 'all' ? ' lead' : ''));
+      if (!v) c.appendChild(el('span', 'na', '–'));
+      else {
+        const p = typeof v === 'string' ? v : pct1(v[0], v[1]) + '%';
+        c.appendChild(el('b', '', p + (r.flag === 'ref' ? '*' : ''))); if (typeof v !== 'string') c.title = `${v[0]}/${v[1]}장`;
+        if (k === 'all') { const m = el('span', 'hbar'); m.setAttribute('aria-hidden', 'true'); const f = el('i'); f.style.width = parseFloat(p) + '%'; m.appendChild(f); c.appendChild(m); }
+      }
+      tr.appendChild(c);
+    }
     bd.appendChild(tr);
   }
   tb.appendChild(bd); wrap.appendChild(tb); sec.appendChild(wrap);
   const ul = el('ul', 'rp-notes');
   for (const t of [
+    '* 표시는 기준이 달라 다른 줄과 바로 비교할 수 없는 값입니다. 1차는 테스트 데이터를 보고 모델을 골라 실제보다 높고, 2차는 다른 테스트 데이터 273장 기준이며, 4차는 3등급 · 판단 불가 16장을 뺀 91장 기준입니다.',
     '3차 → 7차: 5등급 일치 55.1% → 62.6%, 판단 가능한 사진 60.4% → 68.1%, 점검 필요 발견 64.8% → 66.7%, 판정 일치 76.2% → 84.6%, 필요·불필요 구분 70.1% → 74.8%.',
     '점검 필요 판정 일치와 필요·불필요 구분은 6차가 7차보다 조금 높습니다. 등급 일치와 점검 필요 발견은 7차가 가장 높습니다.',
   ]) ul.appendChild(el('li', '', t));
   sec.appendChild(ul);
-  const det = el('details', 'ai-tech'); det.appendChild(el('summary', '', '자세한 설명 · 비교에서 뺀 1차 · 2차 · 4차의 숫자'));
+  const det = el('details', 'ai-tech'); det.appendChild(el('summary', '', '자세한 설명'));
   const ul2 = el('ul', 'rp-notes');
   for (const t of [
     '1차: 5등급 일치 61.7% (66/107), 판단 가능한 사진 71.4%, 점검 필요 발견 77.8%, 판정 일치 80.8%, 구분 79.4%. 40번 반복한 모델 중 테스트 데이터 점수가 가장 높은 것을 골라 실제보다 높게 나온 값입니다. 3차는 같은 학습을 테스트 데이터를 보지 않고 고른 것입니다.',
