@@ -19,6 +19,8 @@
 <link rel="stylesheet" href="./styles.css">
 <link rel="stylesheet" href="./judge-extra.css">
 <link rel="stylesheet" href="./map-theme.css">
+<link rel="stylesheet" href="./district.css">
+<script type="module" src="./district.js"></script>
 </head>
 <body>
 <a class="skip" href="#main">본문으로 건너뛰기</a>
@@ -49,26 +51,38 @@
 
   <!-- ───────────── 홈 ───────────── -->
   <section id="view-home" class="view page home" aria-labelledby="h-home" hidden>
+    <div class="district">
     <div class="home-head">
-      <h1 id="h-home" class="t-title">비 오기 전, 막힌 빗물받이부터</h1>
+      <p class="district-label">서울 성동구</p>
+      <h1 id="h-home" class="t-title">비 오기 전,<br>빗물받이 점검<span>.</span></h1>
       <p class="home-sub"><span id="home-sub">지난 신고 사진 분석</span><button type="button" class="info-btn" id="home-basis" aria-label="자료 기준: 어떤 자료를 사용했나요?" aria-haspopup="dialog">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.2M12 7.8v.2"/></svg></button></p>
+      <div class="district-actions">
+      <a class="inspect" href="#judge">사진으로 판정 <span aria-hidden="true">↗</span></a>
       <button type="button" class="tour-pill" id="home-tour" aria-haspopup="dialog">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg><span>1분 둘러보기</span></button>
+    </div>
+    </div>
+    <div class="city" role="group" aria-label="도시 모형에서 화면 선택">
+      <img src="./district.webp" alt="" width="1536" height="1024" fetchpriority="high">
+      <a class="point" href="#judge">사진 판정</a>
+      <a class="point" href="#report">신고 통계</a>
+      <a class="point" href="./ops.html">관제 지도</a>
+    </div>
     </div>
     <div class="home-msg" id="home-msg" role="status" hidden></div>
     <nav class="launch" aria-label="화면 선택">
       <a class="lc" href="#judge">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h1.2l1-1.6A1 1 0 0 1 9.6 4h4.8a1 1 0 0 1 .9.4l1 1.6h1.2A2.5 2.5 0 0 1 20 8.5v8a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5z"/><circle cx="12" cy="12.5" r="3.2"/></svg>
-        <span class="lc-t"><b>AI 판정</b><span>내 사진으로 막힘 확인</span></span>
+        <span class="lc-t"><b>AI 판정</b><span>사진·영상</span></span>
       </a>
       <a class="lc" href="#report">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V11M12 20V5M19 20v-7M3.5 20h17"/></svg>
-        <span class="lc-t"><b>리포트</b><span>통계·AI 시험 결과</span></span>
+        <span class="lc-t"><b>리포트</b><span>현황·성능</span></span>
       </a>
       <a class="lc lc-win" href="./ops.html" aria-label="관제 대시보드: 구청 점검·배정 업무">
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="12" rx="1.5"/><path d="M8.5 20h7M12 16.5V20M7 12.5l3-3 2.5 2 4-4"/></svg>
-        <span class="lc-t"><b>관제 대시보드</b><span>구청 점검·배정 업무</span></span>
+        <span class="lc-t"><b>관제 대시보드</b><span>점검·배정</span></span>
       </a>
     </nav>
     <div id="home-safety" hidden></div>
