@@ -3,6 +3,7 @@
 // 판정: ../engine.js (onnxruntime-web, models/*.b64.txt). 주소에 ?mock=1 이면 가짜 판정
 // 지도: Leaflet + markercluster, 배경 지도 OpenStreetMap 표준 타일 (키 불필요)
 import { loadSd, ACTION, dateText, kakaoTo } from '../data.js';
+import { puriHtml, mountPuri } from './puri-report.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -26,7 +27,7 @@ const tabs = ['홈', '지도', 'AI 분석', '리포트', '대시보드'];
 
 let sd = null, places = [], dongs = [];
 let tab = 0, homeScroll = 0, focusId = null, filter = new Set(ORDER), map = null;
-let saved = null, lastJudge = null;
+let saved = null, lastJudge = null, rtab = 0; // rtab: 리포트 안 탭 (0 현황 · 1 AI 성능)
 try { const v = JSON.parse(localStorage.getItem('dalbit.m.dongs')); if (Array.isArray(v)) saved = v.filter((x) => typeof x === 'string'); } catch {}
 
 const action = (key, label, cls = '', id = '') => `<button type="button" data-key="${key}"${id !== '' ? ` data-id="${esc(id)}"` : ''} class="${cls}">${label}</button>`;
@@ -152,26 +153,9 @@ async function runJudge(file) {
 }
 
 // ───────── 리포트 ─────────
+// 푸리가 설명하는 리포트 (puri-report.js): 현황 · AI 성능 두 탭, 장면마다 카드 하나
 function report() {
-  const items = sd.items, onset = items.filter((x) => x.k === '신고당시');
-  const cnt = Object.fromEntries(ORDER.map((k) => [k, onset.filter((x) => x.key === k).length]));
-  const total = onset.length || 1;
-  const months = new Map();
-  for (const x of onset) if (x.d) { const m = x.d.slice(0, 6); months.set(m, (months.get(m) || 0) + 1); }
-  const ms = [...months.entries()].sort().slice(-7), peak = Math.max(1, ...ms.map((m) => m[1]));
-  // 같은 신고의 신고 당시 → 처리 결과 (각 1장인 신고, 상·중·하끼리만)
-  const LV = { high: 3, mid: 2, low: 1 }, by = new Map();
-  for (const x of items) { if (!x.rn) continue; let r = by.get(x.rn); if (!r) by.set(x.rn, (r = { a: [], b: [] })); if (x.k === '신고당시') r.a.push(x); else if (x.k === '처리결과') r.b.push(x); }
-  let better = 0, same = 0, worse = 0;
-  for (const r of by.values()) { if (r.a.length !== 1 || r.b.length !== 1) continue; const a = LV[r.a[0].key], b = LV[r.b[0].key]; if (!a || !b) continue; if (b < a) better++; else if (b > a) worse++; else same++; }
-  return `<p>신고 당시 사진 <b>${num(onset.length)}장</b>의 AI 판정 결과예요.</p>
-  <div class="stack">${ORDER.map((k) => cnt[k] ? `<i class="g-${k}" style="flex:${cnt[k]}" title="${NAME[k]} ${cnt[k]}"></i>` : '').join('')}</div>
-  ${ORDER.map((k) => `<div class="line"><span><i class="dot g-${k}"></i>${NAME[k]} · ${esc(ACTION[k].label)}</span><b>${num(cnt[k])}장 · ${Math.round((100 * cnt[k]) / total)}%</b></div>`).join('')}
-  ${heading('월별 신고 사진', '', '')}
-  <div class="chart">${ms.map(([m, v]) => `<div>${v}<i style="height:${(v / peak) * 130}px"></i>${+m.slice(4)}월</div>`).join('')}</div>
-  ${heading('청소 전후 비교', '', '')}
-  <p>신고 당시와 처리 결과 사진이 한 장씩 있는 신고 ${better + same + worse}건 중 <b>${better}건</b>이 덜 막힌 상태로 판정됐어요. (같음 ${same} · 더 막힘 ${worse})</p>
-  <small>${esc(sd.meta.judged_by || '')} · 자료 ${esc(sd.meta.made || '')}</small>` + action('tab4', '대시보드 보기', 'primary');
+  return puriHtml(rtab) + `<small>${esc(sd.meta.judged_by || '')} · 자료 ${esc(sd.meta.made || '')}</small>` + action('tab4', '대시보드 보기', 'primary');
 }
 
 // ───────── 대시보드 ─────────
@@ -196,6 +180,7 @@ function render() {
   $('nav').innerHTML = tabs.map((name, i) => action('tab' + i, icon(i) + name)).join('');
   $('nav').children[tab].setAttribute('aria-current', 'page');
   if (sd && tab === 1) mountMap();
+  if (sd && tab === 3) mountPuri();
 }
 const dialog = $('dialog');
 function modal(title, body) { $('dialog section').innerHTML = '<h2 id="title">' + title + '</h2>' + body; dialog.showModal(); }
@@ -227,6 +212,7 @@ document.addEventListener('click', (e) => {
     modal(esc(d.name), `<p>장소 ${d.places.length}곳 중 점검 필요 <b>${d.need}곳</b> (${dongLevel(d)})</p>` + d.places.map(placeRow).join(''));
   } else if (key === 'place' || key === 'detail') { if (dialog.open) dialog.close(); placeDetail(places.find((p) => p.id === id)); }
   else if (key === 'show') { focusId = id; go(1); }
+  else if (key === 'rtab') { rtab = +id; render(); scrollTo(0, 0); }
   else if (key === 'filter') { filter.has(id) ? filter.delete(id) : filter.add(id); render(); }
   else if (key === 'locate') {
     if (!navigator.geolocation || !map) return;
