@@ -192,7 +192,7 @@ body[data-tab="home"] .top .tour-pill { display: inline-flex; }
 /* 홈 지도 10% 확대(가로·세로 비율 유지) + 양옆 배너. 1280px 이상 화면에서 지도·카드 폭을 110%로 한다 */
 :root { --k: 1; }
 @media (min-width: 1280px) { :root { --k: 1.1; } }
-.page.home { --W: calc((min(1390px, 94vw) - 48px) * var(--k)); --m: calc((100vw - var(--W)) / 2); --m0: calc((100vw - (min(1390px, 94vw) - 48px)) / 2); --bw: min(414px, calc(var(--m0) * 1.2075 - 12px)); }
+.page.home { --W: calc((min(1390px, 94vw) - 48px) * var(--k)); --m: calc((100vw - var(--W)) / 2); --m0: calc((100vw - (min(1390px, 94vw) - 48px)) / 2); --bw: min(476px, calc(var(--m0) * 1.3886 - 12px)); }
 @media (min-width: 1280px) {
   .district, .home .launch { width: 110%; margin-left: -5%; }
   .district .city { height: clamp(308px, 47.3vw, 682px); }
@@ -205,7 +205,7 @@ body[data-tab="home"] .top .tour-pill { display: inline-flex; }
 .side-r { right: 0; }
 .side img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; }
 .side-l img { object-position: 24% 50%; }
-.side-r img { object-position: 50% 50%; }
+.side-r img { object-position: 14% 50%; }
 @media (min-width: 1640px) { .side { display: block; } }
 
 /* 상단 협력 기관 마키 (홈에서만): 기관 이름을 무한히 흘린다. 공식 로고 파일이 생기면 li 안을 img 로 바꾸면 된다 */
