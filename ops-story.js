@@ -18,7 +18,9 @@
 
   function off() { d.classList.add('sc-off'); }
   var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  if (reduce || d.classList.contains('mob') || window.innerWidth < 1280) { off(); return; }
+  // 1분 둘러보기(tour.js)로 들어온 경우: 둘러보기가 칸을 직접 가리키고 누르므로 스크롤 소개는 켜지 않는다 (칸이 숨겨져 있으면 누를 수 없다)
+  var touring = false; try { touring = !!sessionStorage.getItem('dalbit.tour'); } catch (e) { /* 무시 */ }
+  if (touring || reduce || d.classList.contains('mob') || window.innerWidth < 1280) { off(); return; }
 
   document.addEventListener('DOMContentLoaded', function () {
     var work = document.getElementById('o-work'), top = document.querySelector('.o-top'), bar = document.querySelector('.o-bar');

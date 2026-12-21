@@ -201,10 +201,20 @@ function startTour(opener) {
   import('./tour.js').then(({ startTour: go }) => go({ opener })).catch((e) => { console.warn(e); });
 }
 $('#home-tour').addEventListener('click', (e) => startTour(e.currentTarget));
+/** QR 로 들어온 탭에서 한 번만 저절로 시작한다 (새로고침·뒤로 가기로 되풀이하지 않는다). 다시 보려면 ‘1분 둘러보기’ 단추를 누른다 */
+function autoTour() {
+  try {
+    if (sessionStorage.getItem('dalbit.tour.auto') || sessionStorage.getItem('dalbit.tour')) return; // 이미 했거나 진행 중
+    sessionStorage.setItem('dalbit.tour.auto', '1');
+  } catch { return; } // 적어 둘 수 없으면 되풀이될 수 있으니 시작하지 않는다
+  setTimeout(() => { if (location.hash === '#qr' && !window.__dalbitTourUi) startTour($('#home-tour')); }, 700);
+}
 
 export function initHome() {}
 export function showHome() {
-  // QR 로 들어오면 둘러보기 단추를 파란 큰 단추로 (자동으로 시작하지는 않는다)
-  $('#view-home').classList.toggle('from-qr', location.hash === '#qr');
+  // QR 로 들어오면(#qr) 둘러보기 단추를 파란 큰 단추로 하고, 둘러보기를 바로 한 번 시작한다
+  const qr = location.hash === '#qr';
+  $('#view-home').classList.toggle('from-qr', qr);
   start(); fillRain();
+  if (qr) autoTour();
 }

@@ -44,7 +44,7 @@
 /* 설명 말풍선: 글만. 대상 옆(아래·위·오른쪽·왼쪽)에 꼬리를 달고 생긴다. 자리를 옮길 때는 사라졌다가(0.15초) 새 자리에서 나타난다(0.25초) */
 .wt-cap {
   position: fixed; left: 0; top: 0; z-index: 2147482994; pointer-events: none;
-  width: max-content; max-width: min(calc(300px * var(--wt-k, 1)), calc(100vw - 20px * var(--wt-k, 1)));
+  width: max-content; max-width: min(calc(300px * var(--wt-k, 1)), calc(100vw - 20px * var(--wt-k, 1) - var(--wt-pu, 0px) * .46));
   padding: calc(10px * var(--wt-k, 1)) calc(14px * var(--wt-k, 1)); border-radius: calc(12px * var(--wt-k, 1));
   background: #FFFFFF; color: #111A26;
   box-shadow: 0 0 0 1px rgba(17, 26, 38, .08), 0 10px 26px rgba(0, 0, 0, .3);
@@ -88,7 +88,35 @@
 .wt-b[hidden] { display: none; }
 .wt-b:focus-visible { outline: none; box-shadow: 0 0 0 2px #FFFFFF; }
 .wt-narrow .wt-prog { width: 64px; } .wt-narrow .wt-bar { padding-left: 10px; } /* 휴대폰 (실제 화면 폭 기준, tour.js fit) */
+/* 푸리: 바깥(.wt-puri)은 발 자리(아래 가운데)만 정한다. 안쪽 그림은 장면을 가로로 이어 붙인 묶음을 한 칸씩 넘긴다.
+   --wt-pu: 그림 한 변 (tour.js puW) · --n: 장면 수. 그림의 발 바닥선은 아래에서 6% */
+.wt-puri { position: fixed; left: 0; top: 0; width: 0; height: 0; z-index: 2147482995; pointer-events: none; opacity: 0; transition: opacity .25s; }
+.wt-puri.show { opacity: 1; }
+.wt-pu-s {
+  position: absolute; left: calc(var(--wt-pu, 96px) * -.5); top: calc(var(--wt-pu, 96px) * -.94); width: var(--wt-pu, 96px); height: var(--wt-pu, 96px);
+  background-repeat: no-repeat; background-size: calc(var(--wt-pu, 96px) * var(--n, 1)) 100%; background-position: 0 0;
+  animation: wt-pu .9s steps(var(--n, 1)) infinite; transform-origin: 50% 94%;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .28));
+}
+.wt-puri.flip .wt-pu-s { transform: scaleX(-1); }
+.wt-puri[data-m="run"] .wt-pu-s { animation-duration: .5s; }
+.wt-puri[data-m="idle"] .wt-pu-s { animation-duration: 2.4s; }
+.wt-puri[data-m="wave"] .wt-pu-s { animation-duration: 1.2s; }
+.wt-puri[data-m="talk"] .wt-pu-s, .wt-puri[data-m="point"] .wt-pu-s { animation-duration: 1s; }
+.wt-puri[data-m="cheer"] .wt-pu-s { animation-duration: 1s; animation-iteration-count: 1; animation-fill-mode: forwards; }
+@keyframes wt-pu { to { background-position-x: calc(var(--wt-pu, 96px) * var(--n, 1) * -1); } }
+/* 발밑 그림자 */
+.wt-pu-sh { position: absolute; left: calc(var(--wt-pu, 96px) * -.17); top: calc(var(--wt-pu, 96px) * -.04); width: calc(var(--wt-pu, 96px) * .34); height: calc(var(--wt-pu, 96px) * .06); border-radius: 50%; background: rgba(7, 12, 22, .34); filter: blur(2px); }
+/* 누를 때 폴짝 */
+.wt-puri.hop { animation: wt-pu-hop .32s ease-out; }
+@keyframes wt-pu-hop { 0%, 100% { margin-top: 0; } 45% { margin-top: calc(var(--wt-pu, 96px) * -.16); } }
 @media (prefers-reduced-motion: reduce) {
+  .wt-pu-s { animation: none !important; } .wt-puri.hop { animation: none; } .wt-puri { transition: none !important; }
   .wt-ring, .wt-dim, .wt-fing, .wt-p, .wt-cap, .wt-bar { transition: none !important; }
   .wt-rip { animation-duration: .01s; }
 }
+/* 둘러보기 동안 홈 맨 위의 푸리는 자리를 비운다 (그 푸리가 뛰어나와 안내하는 것처럼) */
+.wt-on .home-puri { visibility: hidden; }
+/* 말풍선 글: 한 글자씩 적힌다 (자리는 처음부터 잡혀 있고 보이기만 한다) */
+.wt-ch { visibility: hidden; }
+.wt-ch.on { visibility: visible; }

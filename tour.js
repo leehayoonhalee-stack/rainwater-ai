@@ -1,7 +1,7 @@
 // 1분 둘러보기: 실제 앱 화면 위에서 하나씩 눌러 가며 보여 준다 (따로 된 슬라이드가 아니다).
 //  홈 → AI 판정(예시) → 리포트 → 홈
 //  → 관제 대시보드(목록·장소 창·가상 운행) → 홈. 약 1분
-//  · 화면마다: 파란 강조 상자가 볼 곳에서 서서히 나타나고(살짝 커지며 0.25초) 설명 말풍선(글만)이 그 옆에 생긴다.
+//  · 화면마다: 파란 강조 상자가 볼 곳에서 서서히 나타나고(살짝 커지며 0.25초) 설명 말풍선(푸리가 하는 말)이 그 옆에 생긴다.
 //  · 누를 때마다: 말풍선이 그 단추 옆에 “다음: [단추 글자] — 들어가면 볼 것”으로 새로 생기고, 포인터가 그 단추로 부드럽게 옮겨 가
 //    도착 0.2초 뒤 누름(제자리 눌림 + 물결) → 0.3초 뒤 화면이 바뀐다. 누르면 강조 상자(0.2초)·말풍선(0.15초)은 사라졌다가 다음 대상에서 다시 생긴다.
 //  · 포인터는 다음에 누를 곳으로만 한 번에 곧장 간다(0.6~0.8초, 가속·감속, 살짝 휜 길). 설명하는 동안(약 1.5초)은 제자리에 있다.
@@ -11,6 +11,8 @@
 //  · 쪽을 넘나들 때(index ↔ ops)는 sessionStorage 에 지금 단계와 포인터 자리만 적고 같은 탭에서 옮긴다. 새 쪽의 tour-resume.js 가 이어 간다.
 //  · 아무것도 저장하지 않는다: 저장소는 이 둘러보기의 sessionStorage 칸 하나뿐이고, 끝·✕·Esc 때 지운다. (가상 운행도 화면에만 돈다)
 //  · 앱 코드를 고치지 않는다: 주소(#judge 등)와 화면의 실제 단추 누르기만 쓴다. 대상이 없으면 그 단계를 건너뛴다.
+//  · 푸리(달빗 캐릭터)가 설명 말풍선 왼쪽에 서서 말하고, 말풍선이 새 자리에 생기면 그리로 뛰어간다. 누를 때는 폴짝 뛰고 끝에서는 두 팔을 든다.
+//    그림은 media/puri/*.webp (가로로 이어 붙인 장면 묶음). 그림이 없어도 둘러보기는 그대로 돈다.
 //  · 동작 줄이기 설정이면 움직임 없이 바로 바뀐다. Esc 닫기 · ← → 이전/다음.
 const KEY = 'dalbit.tour';
 const TTL = 10 * 60 * 1000; // 오래된 진행 기록으로 다시 시작하지 않는다
@@ -72,38 +74,38 @@ async function waitFor(sel, ms) {
 
 // ───────────── 단계 ─────────────
 const STEPS = [
-  { pg: 'index', hash: 'home', t: '.launch', cap: '홈: 세 화면으로 바로 가요',
-    tap: [{ el: 'a.lc[href="#judge"]', name: 'AI 판정', see: '사진으로 막힘 정도를 판정해요' }] },
+  { pg: 'index', hash: 'home', t: '.launch', cap: '안녕하세요, 푸리예요! 여기 홈에서 세 화면으로 바로 갈 수 있어요',
+    tap: [{ el: 'a.lc[href="#judge"]', name: 'AI 판정', see: '사진으로 막힘 정도를 판정해 드려요' }] },
   { pg: 'index', hash: 'judge', t: '.j-ex', cap: '내 사진이나 예시 사진으로 해 볼 수 있어요', wait: '#ex3 button',
-    tap: [{ el: '#ex3 button', name: (e) => `예시 사진 (${[...(e.querySelector('.ex-tc')?.childNodes || [])].map((n) => n.textContent.trim()).filter(Boolean).join(' ') || '첫째'})`, see: 'AI가 이 사진을 판정해요' }] },
-  { pg: 'index', hash: 'judge', t: '#result-wrap', cap: 'AI가 빗물받이를 찾아 막힘 정도를 판정했어요',
+    tap: [{ el: '#ex3 button', name: (e) => `예시 사진 (${[...(e.querySelector('.ex-tc')?.childNodes || [])].map((n) => n.textContent.trim()).filter(Boolean).join(' ') || '첫째'})`, see: 'AI가 이 사진을 판정할 거예요' }] },
+  { pg: 'index', hash: 'judge', t: '#result-wrap', cap: '짠! AI가 빗물받이를 찾아서 막힘 정도를 알려 줬어요',
     prep: async () => { if (shown(q('#result-wrap'))) return; const b = await waitFor('#ex3 button', 5000); if (b) { b.click(); await sleep(450); } },
-    tap: [{ el: '.tabs a[data-tab="report"]', name: '리포트', see: '전체 판정 결과를 숫자로 봐요' }] },
-  { pg: 'index', hash: 'report', t: '#rp-kpi', cap: '리포트: 전체 결과와 AI 시험 결과',
-    tap: [{ el: '.tabs a[data-tab="home"]', name: '홈', see: '관제 대시보드로 가는 곳이에요' }] },
-  { pg: 'index', hash: 'home', tap: [{ el: 'a.lc[href="./ops.html"]', name: '관제 대시보드', see: '점검할 곳과 차량 배정을 봐요' }] },
-  { pg: 'ops', t: '#o-queue', cap: '관제: 점검할 곳 목록 (급한 곳부터)', wait: '#q-list .o-qmain',
+    tap: [{ el: '.tabs a[data-tab="report"]', name: '리포트', see: '전체 판정 결과를 숫자로 볼게요' }] },
+  { pg: 'index', hash: 'report', t: '#rp-kpi', cap: '리포트예요. 전체 결과와 AI 시험 결과를 볼 수 있어요',
+    tap: [{ el: '.tabs a[data-tab="home"]', name: '홈', see: '홈으로 돌아가서 관제 대시보드로 갈게요' }] },
+  { pg: 'index', hash: 'home', tap: [{ el: 'a.lc[href="./ops.html"]', name: '관제 대시보드', see: '점검할 곳과 차량 배정을 볼 수 있어요' }] },
+  { pg: 'ops', t: '#o-queue', cap: '여기는 관제예요. 급한 곳부터 점검할 곳이 줄지어 있어요', wait: '#q-list .o-qmain',
     prep: async () => { if (phoneOps() && !opsTab('queue')) { q('#mt-queue').click(); await sleep(200); } },
-    tap: [{ el: () => pick('#q-list .o-qmain'), name: (e) => txtOf(e, '.o-qt b') || '첫 장소', see: '장소 창에서 차량 배정과 결과를 기록해요' }] },
-  { pg: 'ops', t: '#o-drawer', cap: '장소마다 차량 배정·결과 기록',
+    tap: [{ el: () => pick('#q-list .o-qmain'), name: (e) => txtOf(e, '.o-qt b') || '첫 장소', see: '장소 창을 열어 볼게요' }] },
+  { pg: 'ops', t: '#o-drawer', cap: '장소마다 차량을 배정하고 결과를 기록해요',
     prep: async () => {
       if (shown(q('#o-drawer'))) return;
       if (phoneOps() && !opsTab('queue')) { q('#mt-queue').click(); await sleep(200); }
       const b = await waitFor('#q-list .o-qmain', 6000); if (b) { b.click(); await sleep(300); }
     },
-    tap: [{ el: () => pick('#d-x'), name: '닫기', see: '장소 창을 닫아요' },
-      { el: () => { if (phoneOps() && !opsTab('map')) return pick('#mt-map'); return null; }, ms: 0, name: '지도', see: '점검 지도로 가요' },
-      { el: () => { const b = pick('.sim-go'); return b && !b.classList.contains('on') ? b : null; }, ms: 4000, name: '가상 운행', see: '신고 → 사진 판정 → 차량 이동 → 청소 완료를 보여 줘요' },
-      { el: '.sim-spd button[data-v="6"]', ms: 6000, near: '#o-mapp', waitCap: '가상 운행을 준비하고 있어요', name: '6×', see: '빠르게 돌려 볼게요' }] },
-  { pg: 'ops', t: '#o-mapp', cap: '신고가 들어오면 사진을 판정하고, 차량이 가서 청소를 마쳐요', hold: 5000,
+    tap: [{ el: () => pick('#d-x'), name: '닫기', see: '장소 창을 닫을게요' },
+      { el: () => { if (phoneOps() && !opsTab('map')) return pick('#mt-map'); return null; }, ms: 0, name: '지도', see: '점검 지도로 갈게요' },
+      { el: () => { const b = pick('.sim-go'); return b && !b.classList.contains('on') ? b : null; }, ms: 4000, name: '가상 운행', see: '강서구 도로에서 하루를 가상으로 돌려 볼게요' },
+      { el: '.sim-spd button[data-v="6"]', ms: 6000, near: '#o-mapp', waitCap: '가상 운행을 준비하고 있어요. 잠깐만요!', name: '6×', see: '빠르게 돌려 볼게요' }] },
+  { pg: 'ops', t: '#o-mapp', cap: '가상 운행이에요. 달리는 차량이 빗물받이를 찍으면 AI가 판정하고, 청소차가 가서 청소를 마쳐요', hold: 5000,
     prep: async () => { if (phoneOps() && !opsTab('map')) { q('#mt-map').click(); await sleep(200); } },
-    tap: [{ el: '#hub-back', name: '달빗 홈', see: '처음 화면으로 돌아가요' }] },
-  { pg: 'index', hash: 'home', t: '.launch', cap: '끝! 이제 직접 눌러 보세요', end: true },
+    tap: [{ el: '#hub-back', name: '달빗 홈', see: '처음 화면으로 돌아갈게요' }] },
+  { pg: 'index', hash: 'home', t: '.launch', cap: '끝! 이제 직접 눌러 보세요. 푸리가 응원할게요', end: true },
 ];
 const N = STEPS.length;
 
 // ───────────── 진행 기록 (이 탭 sessionStorage 한 칸) ─────────────
-function save(i) { try { sessionStorage.setItem(KEY, JSON.stringify({ i, p: paused, at: Date.now(), xy: fingAt })); } catch { /* 저장 못 해도 이 쪽 안에서는 이어 간다 */ } }
+function save(i) { try { sessionStorage.setItem(KEY, JSON.stringify({ i, p: paused, at: Date.now(), xy: fingAt, pu: pAt })); } catch { /* 저장 못 해도 이 쪽 안에서는 이어 간다 */ } }
 function load() {
   try {
     const v = JSON.parse(sessionStorage.getItem(KEY) || 'null');
@@ -119,6 +121,10 @@ let rT = null, rb = null, rOn = false, rSnap = false, rSeq = 0;   // 강조 상�
 let cT = null, cb = null, cOn = false, cSnap = false, cSeq = 0, side = 'none', tailAt = null; // 말풍선
 let K = 1;                                    // 화면을 축소해 보여 주는 쪽(휴대폰의 관제 대시보드 등)에서 둘러보기를 제 크기로 되돌리는 배율
 let sx0 = 0, sy0 = 0;                         // 지난 화면의 스크롤 자리
+let pAt = null, pMode = '', pFlip = false, pHopT = 0, pCheer = 0; // 푸리: 발 자리 [x, y] · 지금 동작 · 좌우 뒤집힘
+/** 푸리 동작별 장면 수 (media/puri/<이름>.webp) */
+const PURI = { run: 12, idle: 16, wave: 16, talk: 12, point: 12, cheer: 12 };
+const puW = () => (innerWidth / K < 768 ? 116 : 148) * K; // 푸리 그림 한 변 (푸리는 그 가운데 절반 폭)
 
 function loadCss() {
   if (q('#wt-css')) return Promise.resolve();
@@ -148,6 +154,7 @@ function fit() {
   const bb = narrow ? Math.max(66 * K, bottomInset() + 8 * K) : 18 * K;
   de.style.setProperty('--wt-bb', bb + 'px');
   de.classList.toggle('wt-narrow', narrow);
+  de.style.setProperty('--wt-pu', puW() + 'px');
 }
 
 function build(restore) {
@@ -170,7 +177,10 @@ function build(restore) {
   const bPrev = btn('pv', '이전', ICON.prev), bPause = btn('pa', '일시정지', ICON.pause), bNext = btn('nx', '다음', ICON.next);
   const x = mk('button', 'wt-b wt-x', svg(ICON.x)); x.type = 'button'; x.setAttribute('aria-label', '둘러보기 닫기 (Esc)'); x.title = '닫기 (Esc)';
   bar.append(ct, prog, bPrev, bPause, bNext, x);
-  document.body.append(blk, dim, ring, fing, cap, bar);
+  // 푸리: 바깥(.wt-puri)은 발 자리만, 안쪽 그림(.wt-pu-s)이 동작 장면을 넘긴다
+  const puri = mk('div', 'wt-ui wt-puri', '<i class="wt-pu-sh"></i><i class="wt-pu-s"></i>'); puri.setAttribute('aria-hidden', 'true');
+  for (const k of Object.keys(PURI)) { const im = new Image(); im.src = new URL(`./media/puri/${k}.webp`, import.meta.url).href; }
+  document.body.append(blk, dim, ring, fing, cap, puri, bar);
   document.documentElement.classList.add('wt-on');
   window.__dalbitTourUi = true;
 
@@ -184,14 +194,15 @@ function build(restore) {
   addEventListener('resize', fit);
   if (window.visualViewport) window.visualViewport.addEventListener('resize', fit);
   document.addEventListener('visibilitychange', onVis);
-  ui = { blk, dim, ring, fing, cap, tail, txt, bar, ct, segs, bPrev, bPause, bNext, x };
+  ui = { blk, dim, ring, fing, cap, tail, txt, bar, ct, segs, bPrev, bPause, bNext, x, puri };
   fit();
   if (restore) { // 다른 쪽에서 이어 올 때: 덮개·포인터·조작 막대는 이전 쪽에서 있던 모습 그대로 (나타나는 연출 없이)
-    for (const n of [dim, fing, bar]) n.style.transition = 'none';
+    for (const n of [dim, fing, bar, puri]) n.style.transition = 'none';
     if (fingAt) { fing.classList.toggle('arrow', mouse()); fing.classList.toggle('touch', !mouse()); setPtr(fingAt[0], fingAt[1]); fing.classList.add('show'); }
     bar.classList.add('show');
+    if (pAt) { setPuri(pAt[0], pAt[1]); puriMode('idle', false); puri.classList.add('show'); }
     void bar.offsetWidth;
-    for (const n of [dim, fing, bar]) n.style.transition = '';
+    for (const n of [dim, fing, bar, puri]) n.style.transition = '';
   } else requestAnimationFrame(() => ui && ui.bar.classList.add('show'));
   loop();
 }
@@ -220,12 +231,39 @@ function ringTo(el) {
   if (rOn && !reduce.matches) { ringHide(); const my = rSeq; setTimeout(() => { if (ui && my === rSeq) ringShow(el); }, 200); }
   else { rSeq++; ringShow(el); }
 }
-function capShow(el, html) { cT = el; ui.txt.innerHTML = html; cSnap = true; cOn = true; }
+const TYPE_MS = 30; // 말풍선 글이 적히는 빠르기 (한 글자당)
+let cHtml = '', typeTm = 0, typeEnd = 0;
+/** 말풍선 글을 푸리가 말하듯 한 글자씩 적는다. 크기는 처음부터 다 적힌 크기라 말풍선이 흔들리지 않는다 */
+function typeOut() {
+  clearInterval(typeTm); typeEnd = 0;
+  if (reduce.matches) return;
+  const chars = [];
+  const walk = (n) => {
+    for (const c of [...n.childNodes]) {
+      if (c.nodeType === 3) {
+        const f = document.createDocumentFragment();
+        for (const ch of c.textContent) { const sp = document.createElement('span'); sp.className = 'wt-ch'; sp.textContent = ch; f.appendChild(sp); if (ch.trim()) chars.push(sp); else sp.classList.add('on'); }
+        c.replaceWith(f);
+      } else walk(c);
+    }
+  };
+  walk(ui.txt);
+  ui.txt.setAttribute('aria-label', ui.txt.textContent); // 읽어 주기는 한 번에
+  let i = 0; const t0 = performance.now();
+  typeEnd = t0 + chars.length * TYPE_MS;
+  typeTm = setInterval(() => {
+    if (!ui) { clearInterval(typeTm); return; }
+    const upto = Math.min(chars.length, Math.floor((performance.now() - t0) / TYPE_MS) + 1);
+    for (; i < upto; i++) chars[i].classList.add('on');
+    if (i >= chars.length) clearInterval(typeTm);
+  }, 16);
+}
+function capShow(el, html) { cT = el; cHtml = html; ui.txt.innerHTML = html; typeOut(); cSnap = true; cOn = true; }
 function capHide() { cSeq++; cT = null; cOn = false; if (ui) ui.cap.classList.remove('show'); }
 /** 말풍선을 el 옆에 html 로: 보이고 있으면 먼저 사라지고(0.15초) 새 자리에서 생긴다(0.25초) */
 function capTo(el, html) {
   if (!el) return;
-  if (cOn && el === cT && ui.txt.innerHTML === html) return;
+  if (cOn && el === cT && cHtml === html) return;
   if (cOn && !reduce.matches) { capHide(); const my = cSeq; setTimeout(() => { if (ui && my === cSeq) capShow(el, html); }, 150); }
   else { cSeq++; capShow(el, html); }
 }
@@ -265,17 +303,18 @@ function capWant() {
   const top0 = m, bot0 = Math.min(vh - bottomInset(), ui.bar.getBoundingClientRect().top) - m;
   const R = { l: Math.max(0, r.left), t: Math.max(0, r.top), r: Math.min(vw, r.right), b: Math.min(vh, r.bottom) };
   const [ax, ay] = aimOf(cT);
-  const cx = clamp(ax - w / 2, m, vw - w - m), cy = clamp(ay - h / 2, top0, bot0 - h);
+  const room = puW() * 0.46, lm = Math.min(m + room, Math.max(m, vw - w - m)); // 말풍선 왼쪽에 푸리가 설 자리
+  const cx = clamp(ax - w / 2, lm, Math.max(lm, vw - w - m)), cy = clamp(ay - h / 2, top0, bot0 - h);
   const opts = [
     ['below', cx, R.b + gap, R.b + gap + h <= bot0],
     // 대상이 조작 막대 아래(휴대폰 아래 탭)에 있으면 막대 위로 올린다
     ['above', cx, Math.min(R.t - gap, bot0) - h, Math.min(R.t - gap, bot0) - h >= top0],
-    ['right', R.r + gap, cy, R.r + gap + w <= vw - m],
-    ['left', R.l - gap - w, cy, R.l - gap - w >= m],
+    ['right', R.r + gap + room, cy, R.r + gap + room + w <= vw - m],
+    ['left', R.l - gap - w, cy, R.l - gap - w >= lm],
   ];
   const o = opts.find((v) => v[3]);
   if (o) return { g: [o[1], o[2]], side: o[0], ax, ay };
-  return { g: [clamp(R.l + 16 * K, m, vw - w - m), clamp(R.t + 16 * K, top0, Math.max(top0, bot0 - h))], side: 'none', ax, ay };
+  return { g: [clamp(R.l + 16 * K, lm, Math.max(lm, vw - w - m)), clamp(R.t + 16 * K, top0, Math.max(top0, bot0 - h))], side: 'none', ax, ay };
 }
 const stepTo = (from, to, lim) => from.map((v, i) => v + clamp(to[i] - v, -lim, lim));
 /** 보이는 동안: 스크롤이면 대상에 그대로 붙어 가고, 그 밖(그림이 늦게 들어와 대상이 커짐 등)이면 서서히 따라간다 */
@@ -302,6 +341,7 @@ function tick(now) {
     if (!cb || cSnap) { cb = cw.g.slice(); side = cw.side; cSnap = false; paintCap(); void ui.cap.offsetWidth; ui.cap.classList.add('show'); }
     else { if (cw.side === side) cb = follow(cb, cw.g, ddx, ddy, lim); paintCap(); }
   }
+  puriTick(dt, ddx, ddy);
   // 포인터
   if (mot) {
     mot.el += dt;
@@ -316,6 +356,47 @@ function tick(now) {
     if (t >= 1) { const r = mot.res; mot = null; r(true); }
   }
 }
+// ───────────── 푸리 ─────────────
+function setPuri(x, y) { ui.puri.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`; pAt = [x, y]; }
+function puriMode(m, flip) {
+  if (m !== pMode) { pMode = m; ui.puri.dataset.m = m; ui.puri.style.setProperty('--n', String(PURI[m] || 1)); ui.puri.querySelector('.wt-pu-s').style.backgroundImage = `url("${new URL(`./media/puri/${m}.webp`, import.meta.url).href}")`; }
+  if (flip !== pFlip) { pFlip = flip; ui.puri.classList.toggle('flip', flip); }
+}
+/** 푸리가 설 자리(발 가운데): 말풍선 왼쪽. 말풍선이 대상 아래에 있으면 푸리는 아래로 내려 서서 대상을 가리지 않는다 */
+function puriWant() {
+  if (!cOn || !cb || !ui.cap.classList.contains('show')) return null;
+  const w = puW(), h = ui.cap.offsetHeight;
+  const bot = Math.min(innerHeight - bottomInset(), ui.bar.getBoundingClientRect().top) - 2 * K;
+  const x = Math.max(w * 0.27, cb[0] - w * 0.2);
+  const y = side === 'below' ? cb[1] - 6 * K + w : cb[1] + h + 8 * K;
+  return [x, clamp(y, w + 4 * K, Math.max(w + 4 * K, bot))];
+}
+function puriTick(dt, ddx, ddy) {
+  const pu = ui.puri, want = puriWant(), w = puW();
+  if (!pAt) { // 처음: 화면 왼쪽 밖에서 뛰어 들어온다
+    if (!want) return;
+    setPuri(reduce.matches ? want[0] : -w, want[1]); pu.classList.add('show');
+  }
+  const now = performance.now();
+  const endStep = STEPS[cur] && STEPS[cur].end;
+  if (want) {
+    const dx = want[0] - pAt[0], dy = want[1] - pAt[1], d = Math.hypot(dx, dy);
+    const byScroll = Math.hypot(pAt[0] + ddx - want[0], pAt[1] + ddy - want[1]) <= 3; // 스크롤이면 말풍선과 함께 붙어 간다
+    if (d < 1.5 || reduce.matches || byScroll) setPuri(want[0], want[1]);
+    else {
+      const v = clamp(d * 4.5, 240 * K, 1300 * K) * dt / 1000, k = Math.min(1, v / d);
+      setPuri(pAt[0] + dx * k, pAt[1] + dy * k);
+      if (d > 6 * K) { puriMode('run', dx < 0); return; }
+    }
+    if (endStep) { // 끝: 두 팔을 번쩍 든 뒤 손을 흔든다
+      if (!pCheer) pCheer = now;
+      puriMode(now - pCheer < 1100 && !reduce.matches ? 'cheer' : 'wave', false);
+    } else if (ui.txt.querySelector('b') && tailAt) puriMode('point', tailAt[0] < pAt[0]); // 누를 곳을 가리킨다
+    else puriMode('talk', false);
+  } else if (pMode === 'run' || !pMode) puriMode('idle', pFlip); // 말풍선이 없는 사이: 제자리에서 기다린다
+  if (!endStep) pCheer = 0;
+  pu.classList.toggle('hop', now < pHopT);
+}
 function paintRing() {
   const s = ui.ring.style, v = rb.map((n) => Math.round(n) + 'px');
   if (s.left !== v[0] || s.top !== v[1] || s.width !== v[2] || s.height !== v[3]) { s.left = v[0]; s.top = v[1]; s.width = v[2]; s.height = v[3]; }
@@ -323,12 +404,11 @@ function paintRing() {
 function paintCap() {
   const c = ui.cap, s = c.style;
   s.left = Math.round(cb[0]) + 'px'; s.top = Math.round(cb[1]) + 'px';
-  if (c.dataset.side !== side) c.dataset.side = side;
-  if (tailAt) {
-    const w = c.offsetWidth, h = c.offsetHeight, e = 16 * K;
-    if (side === 'below' || side === 'above') s.setProperty('--tx', Math.round(clamp(tailAt[0] - cb[0], e, w - e)) + 'px');
-    else s.setProperty('--ty', Math.round(clamp(tailAt[1] - cb[1], e, h - e)) + 'px');
-  }
+  // 말풍선은 푸리가 하는 말이라 꼬리가 푸리 쪽(왼쪽, 푸리 얼굴 높이)에서 나온다
+  if (c.dataset.side !== 'right') c.dataset.side = 'right';
+  const h = c.offsetHeight, e = 14 * K, pw = puW();
+  const face = side === 'below' ? pw * 0.3 : h + 8 * K - pw * 0.5; // 푸리 얼굴 높이 (말풍선 위쪽 기준)
+  s.setProperty('--ty', Math.round(clamp(face, e, Math.max(e, h - e))) + 'px');
 }
 function loop() {
   last = performance.now(); sx0 = scrollX; sy0 = scrollY;
@@ -363,6 +443,7 @@ async function glide(to, my, dur) {
 function press([x, y]) {
   const f = ui.fing;
   f.classList.add('down');
+  pHopT = performance.now() + 320; // 푸리도 폴짝
   const rip = mk('div', 'wt-ui wt-rip'); rip.style.left = Math.round(x) + 'px'; rip.style.top = Math.round(y) + 'px';
   document.body.appendChild(rip); setTimeout(() => rip.remove(), 600);
   setTimeout(() => f.classList.remove('down'), 140);
@@ -397,7 +478,7 @@ async function bringIntoView(el) {
 }
 const announce = (tp, el) => {
   const nm = (typeof tp.name === 'function' ? tp.name(el) : tp.name) || txtOf(el) || '다음';
-  return `다음: <b>${esc(nm)}</b> — ${esc(tp.see || '')}`;
+  return `<b>${esc(nm)}</b> 눌러 볼게요! ${esc(tp.see || '')}`; // 푸리가 하는 말
 };
 function paint() {
   const st = STEPS[cur];
@@ -452,7 +533,8 @@ async function runTaps(my, instant) {
       ringTo(el); capTo(el, announce(tp, el));
       if (!(await moving)) return;
       // 도착 0.25초 뒤 누른다 → 0.3초 뒤 화면이 바뀐다
-      if (!(await hold(reduce.matches ? 400 : ANNOUNCE, my, st.t ? 0.5 : 0, 1))) return;
+      // 푸리의 말이 다 적히고 조금 뒤에 누른다
+      if (!(await hold(reduce.matches ? 400 : ANNOUNCE + Math.max(0, typeEnd - performance.now()) + 350, my, st.t ? 0.5 : 0, 1))) return;
       press(fingAt);
       await sleep(reduce.matches ? 0 : 300); if (my !== tok) return;
     }
@@ -500,7 +582,7 @@ async function go(k) {
     if (st.end) {
       paint(); save(k); ui.bNext.focus({ preventScroll: true }); return;
     }
-    const hd = st.hold || clamp(1100 + st.cap.length * 15, 1300, 1700); // 새 화면 설명: 약 1.5초 (글 길이에 맞춰)
+    const hd = st.hold || clamp(1000 + st.cap.length * 32, 1500, 2600); // 새 화면 설명: 푸리가 말하는 글 길이에 맞춰 1.5~2.6초
     if (!(await hold(hd, my, 0, 0.5))) return;
   }
   runTaps(my, false);
@@ -517,12 +599,13 @@ function end() {
   removeEventListener('resize', fit);
   if (window.visualViewport) window.visualViewport.removeEventListener('resize', fit);
   document.removeEventListener('visibilitychange', onVis);
-  for (const n of [ui.blk, ui.dim, ui.ring, ui.fing, ui.cap, ui.bar]) n.remove();
+  for (const n of [ui.blk, ui.dim, ui.ring, ui.fing, ui.cap, ui.puri, ui.bar]) n.remove();
   document.querySelectorAll('.wt-rip').forEach((n) => n.remove());
+  clearInterval(typeTm); cHtml = '';
   const de = document.documentElement;
-  de.classList.remove('wt-on', 'wt-narrow'); de.style.removeProperty('--wt-k'); de.style.removeProperty('--wt-bb');
+  de.classList.remove('wt-on', 'wt-narrow'); de.style.removeProperty('--wt-k'); de.style.removeProperty('--wt-bb'); de.style.removeProperty('--wt-pu');
   window.__dalbitTourUi = false;
-  leaving = false; ui = null; rT = null; rb = null; rOn = false; cT = null; cb = null; cOn = false; fingAt = null; tailAt = null; side = 'none'; cur = -1; paused = false;
+  leaving = false; ui = null; rT = null; rb = null; rOn = false; cT = null; cb = null; cOn = false; fingAt = null; tailAt = null; side = 'none'; cur = -1; paused = false; pAt = null; pMode = ''; pFlip = false; pCheer = 0;
   const f = (opener && opener.isConnected && shown(opener)) ? opener : pick('#home-tour');
   opener = null;
   if (f) f.focus({ preventScroll: true });
@@ -544,9 +627,11 @@ export async function resumeTour() {
   paused = !!v.p;
   if (mot) { const r = mot.res; mot = null; r(false); }
   const xy = Array.isArray(v.xy) && v.xy.length === 2 && v.xy.every(Number.isFinite) ? v.xy : null;
+  const pu = Array.isArray(v.pu) && v.pu.length === 2 && v.pu.every(Number.isFinite) ? v.pu : null;
   await loadCss();
   if (!ui) {
     if (xy) fingAt = xy.slice();
+    if (pu) pAt = [clamp(pu[0], 0, innerWidth), clamp(pu[1], 0, innerHeight)];
     build(v); ui.bPause.focus({ preventScroll: true });
   } else { // 앞뒤 이동 캐시(BFCache)로 되살아난 쪽: 떠날 때 모습이 아니라 방금 전 쪽에서 있던 자리로 맞춘다
     fit(); ringHide(); capHide();

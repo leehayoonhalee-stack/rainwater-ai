@@ -3,6 +3,23 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<script>
+/* 보기 전환 (머리줄 오른쪽 위 단추, home-view.js): 휴대폰·태블릿에서 '데스크톱 보기'를 고르면 1280 배치를 축소해 본다.
+   CSS 보다 먼저 적용해 깜빡임을 막는다. 컴퓨터의 '휴대폰 보기'는 바로 아래 viewmode-boot.js 가 맡는다 */
+(function () {
+  try {
+    var d = document.documentElement;
+    var mob = matchMedia('(hover: none) and (pointer: coarse)').matches || screen.width < 1024;
+    if (mob) d.classList.add('mob');
+    var phone = /[?&]view=phone(&|$)/.test(location.search);
+    if (mob && !phone && localStorage.getItem('dalbit.home.desk') === '1') { // 휴대폰의 기본은 휴대폰 배치
+      d.classList.add('desk');
+      var k = Math.min(1, Math.round((Math.min(screen.width, screen.height) || 375) / 1280 * 1000) / 1000); document.querySelector('meta[name="viewport"]').setAttribute('content', 'width=1280, initial-scale=' + k + ', minimum-scale=' + k + ', viewport-fit=cover');
+    }
+  } catch (e) { /* 무시 */ }
+})();
+</script>
+<script src="./viewmode-boot.js" data-key="dalbit.home.desk" data-phone="0" data-desk="1" data-bg="#F5F6F8" data-title="달빗 · 달리는 빗물받이"></script>
 <meta name="theme-color" content="#FFFFFF">
 <meta name="color-scheme" content="light">
 <meta name="description" content="비 오기 전, 막힌 빗물받이부터. 성동구 시민 신고 사진을 AI가 판정해 먼저 청소할 곳과 청소차 경로를 보여 주는 시연 사이트입니다.">
@@ -43,13 +60,18 @@
       <span>리포트</span>
     </a>
   </nav>
+  <button type="button" class="top-view" id="top-view" aria-label="휴대폰 보기" title="휴대폰 보기">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="2.5" width="11" height="19" rx="2.4"/><path d="M11 18.3h2"/></svg>
+    <span>휴대폰 보기</span>
+  </button>
 </header>
 
 <main id="main" tabindex="-1">
 
   <!-- ───────────── 홈 ───────────── -->
   <section id="view-home" class="view page home" aria-labelledby="h-home" hidden>
-    <div class="home-head">
+    <div class="home-head has-puri">
+      <span class="home-puri" aria-hidden="true"></span>
       <h1 id="h-home" class="t-title">비 오기 전, 막힌 빗물받이부터</h1>
       <p class="home-sub"><span id="home-sub">지난 신고 사진 분석</span><button type="button" class="info-btn" id="home-basis" aria-label="자료 기준: 어떤 자료를 사용했나요?" aria-haspopup="dialog">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.2M12 7.8v.2"/></svg></button></p>
@@ -262,6 +284,7 @@
 
 <noscript><p class="noscript">이 페이지는 자바스크립트가 켜져 있어야 동작합니다.</p></noscript>
 <script type="module" src="./app.js"></script>
+<script type="module" src="./home-view.js"></script>
 <script type="module" src="./tour-resume.js"></script>
 </body>
 </html>

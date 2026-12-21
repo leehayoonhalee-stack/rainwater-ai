@@ -456,6 +456,7 @@ function renderAi(s, sd) {
     else rate('전체 등급 일치율', h.same, h.n, '상·중·하·덮개·판단 불가 5등급이 팀 판정과 같은 비율');
     hoverRows(rates, [...rates.children], (d) => d._t);
   }
+  renderAiSteps(sd, h);
   const kv = (box, rows) => { box.replaceChildren(); for (const [k, v] of rows) { const d = el('div'); d.append(el('dt', '', k), el('dd', '', v)); box.appendChild(d); } };
   kv($('#ai-items'), [['현재 모델', MODEL_NOW], ['첫 학습', '2026-12-17'], ['학습 사진', '959장 (학습 823 · 검증 136)'], ['학습용 정답', 'Gemini가 매긴 등급'], ['시험 사진', `${num(h.n || 107)}장`], ['비교 기준', '팀 육안 판정'], ['사진 종류', '시민 신고 사진'], ['판단 불가', '어둡거나 흐리면 보류']]);
   const tbl = $('#ai-items').closest('section');
@@ -475,7 +476,40 @@ function renderAi(s, sd) {
     if (cf) tbl.insertBefore(cf, tech || null);
   }
   renderTrainHistory();
-  kv($('#ai-tech'), [['모델 구조', 'YOLO11s-cls (AGPL-3.0)'], ['입력 크기', '384 × 384'], ['학습 반복', '40회 · 묶음 16장'], ['모델 고르기', '검증 136장 점수 (시험 사진 미사용)'], ['브라우저 실행', 'ONNX Runtime Web'], ['사진 전송', '없음 · 기기 안에서 판정'], ['학습 장비', 'RTX 3060 Ti 1장']]);
+  renderDetHistory();
+  kv($('#ai-tech'), [['탐지 모델', 'YOLO11n (AGPL-3.0) · 입력 640'], ['분류 모델', 'YOLO11s-cls (AGPL-3.0)'], ['분류 입력 크기', '384 × 384'], ['학습 반복', '40회 · 묶음 16장'], ['모델 고르기', '검증 136장 점수 (시험 사진 미사용)'], ['브라우저 실행', 'ONNX Runtime Web'], ['사진 전송', '없음 · 기기 안에서 판정'], ['학습 장비', 'RTX 3060 Ti 1장']]);
+}
+
+// ───────────── 두 단계 설명: ① 탐지(빗물받이 위치 찾기) → ② 분류(막힘 등급 매기기). AI 성능 맨 위 한 칸 ─────────────
+// 탐지 숫자는 시험 사진에서 '빗물받이를 찾지 못함' 사유가 없는 사진 수(자료에서 센다). 찾은 위치가 맞는지 잰 값은 아니다.
+function renderAiSteps(sd, h) {
+  const grid = document.querySelector('#rp-ai .ai-grid');
+  if (!grid) return;
+  grid.querySelector('.ai-steps')?.remove();
+  const test = sd.items.filter((it) => it.hg);
+  const found = test.filter((it) => !(it.why || []).some((w) => w.includes('찾지 못함'))).length;
+  const jg = test.filter((it) => it.hg !== 'unknown');
+  const same = jg.filter((it) => it.hg === it.key).length;
+  const sec = el('section', 'card ai-steps'); sec.setAttribute('aria-labelledby', 'h-ai-steps');
+  const h2 = el('h2', 't-card', 'AI는 두 가지 일을 차례로 합니다'); h2.id = 'h-ai-steps'; sec.appendChild(h2);
+  const ol = el('ol', 'ais');
+  const step = (no, name, what, lines, big, unit, cap) => {
+    const li = el('li', 'ais-i');
+    const hd = el('div', 'ais-h'); hd.appendChild(el('span', 'ais-no', no)); hd.appendChild(el('b', '', name)); hd.appendChild(el('span', 'ais-w', what)); li.appendChild(hd);
+    const ul = el('ul', 'ais-l'); for (const t of lines) ul.appendChild(el('li', '', t)); li.appendChild(ul);
+    const r = el('p', 'ais-r'); const b = el('b', '', big); b.appendChild(el('em', '', unit)); r.appendChild(b); r.appendChild(el('span', '', cap)); li.appendChild(r);
+    return li;
+  };
+  ol.appendChild(step('1', '탐지', '빗물받이가 어디 있는지 찾기', [
+    '사진에서 빗물받이 자리를 네모로 표시합니다.',
+    '못 찾거나 사진이 어둡고 흐리면 판단 불가로 넘깁니다.',
+  ], test.length ? pct1(found, test.length) : '–', '%', `시험 사진 ${num(test.length)}장 중 ${num(found)}장에서 빗물받이를 찾음`));
+  ol.appendChild(step('2', '분류', '얼마나 막혔는지 등급 매기기', [
+    '상 · 중 · 하 · 덮개 · 판단 불가 중 하나로 나눕니다.',
+    '아래 숫자들은 모두 이 분류 단계의 결과입니다.',
+  ], jg.length ? pct1(same, jg.length) : '–', '%', `판단 가능한 사진 ${num(jg.length)}장 중 ${num(same)}장이 팀 판정과 같은 등급`));
+  sec.appendChild(ol);
+  grid.prepend(sec);
 }
 
 // ───────────── 학습 단계: 등급 분류 모델을 학습할 때마다 시험 사진 107장에서 잰 값 (학습 기록 파일에서 옮겨 적은 고정값) ─────────────
@@ -496,7 +530,7 @@ function renderTrainHistory() {
   const grid = document.querySelector('#rp-ai .ai-grid');
   if (!grid || grid.querySelector('.ai-hist')) return;
   const sec = el('section', 'card ai-hist'); sec.setAttribute('aria-labelledby', 'h-ai-hist');
-  const h2 = el('h2', 't-card', '학습 단계 · 1차부터 7차까지'); h2.id = 'h-ai-hist'; sec.appendChild(h2);
+  const h2 = el('h2', 't-card', '② 분류 모델 학습 단계 · 1차부터 7차까지'); h2.id = 'h-ai-hist'; sec.appendChild(h2);
   sec.appendChild(el('p', 'ai-hist-lead', '같은 방법으로 잰 3차부터 7차까지, 5등급 일치율이 학습할 때마다 올랐습니다. 테스트 데이터 107장 기준입니다.'));
   const wrap = el('div', 'ai-hist-wrap'); wrap.tabIndex = 0; wrap.setAttribute('role', 'region'); wrap.setAttribute('aria-labelledby', 'h-ai-hist');
   const tb = el('table', 'ai-hist-t');
@@ -543,6 +577,51 @@ function renderTrainHistory() {
   ]) ul2.appendChild(el('li', '', t));
   det.appendChild(ul2); sec.appendChild(det);
   grid.appendChild(sec);
+}
+
+// ───────────── 탐지 모델 학습 단계: 빗물받이 위치 찾기 모델을 학습할 때마다 잰 값 (학습 기록·비교 파일에서 옮겨 적은 고정값) ─────────────
+// found: 시험 사진 107장 중 찾은 수 · map: 그 107장에서 찾은 자리가 팀이 표시한 자리와 맞는 정도(mAP50) · fp: 검증용 '빗물받이 없는 사진' 37장 중 잘못 찾은 수
+const DET_HIST = [
+  { n: 1, d: '12월 17일', what: '빗물받이가 있는 사진 959장으로 첫 학습', train: '959장', found: [92, 107], map: 94.3, fp: [0, 37] },
+  { n: 2, d: '12월 18일', what: '빗물받이가 없는 사진 281장을 섞어, 없는 곳을 잘못 찾지 않게 함', train: '1,129장', found: [103, 107], map: 95.0, fp: [0, 37] },
+  { n: 3, d: '12월 18일', what: '검수를 통과한 없는 사진 124장을 더 넣음', train: '1,253장', found: [102, 107], map: 95.6, fp: [1, 37], flag: 'now' },
+];
+function renderDetHistory() {
+  const grid = document.querySelector('#rp-ai .ai-grid');
+  if (!grid || grid.querySelector('.ai-dhist')) return;
+  const sec = el('section', 'card ai-hist ai-dhist'); sec.setAttribute('aria-labelledby', 'h-ai-dhist');
+  const h2 = el('h2', 't-card', '① 탐지 모델 학습 단계 · 1차부터 3차까지'); h2.id = 'h-ai-dhist'; sec.appendChild(h2);
+  sec.appendChild(el('p', 'ai-hist-lead', '빗물받이 자리를 찾는 모델입니다. 빗물받이가 없는 사진을 함께 학습시켜, 시험 사진 107장에서 찾은 사진이 92장에서 102장으로 늘었습니다.'));
+  const wrap = el('div', 'ai-hist-wrap'); wrap.tabIndex = 0; wrap.setAttribute('role', 'region'); wrap.setAttribute('aria-labelledby', 'h-ai-dhist');
+  const tb = el('table', 'ai-hist-t');
+  const cg = el('colgroup'); for (const w of ['8%', '9%', '31%', '10%', '20%', '11%', '11%']) { const c0 = el('col'); c0.style.width = w; cg.appendChild(c0); } tb.appendChild(cg);
+  const hr = el('tr'); for (const t of ['학습', '날짜', '한 일', '학습 사진', '시험 사진에서 찾음', '자리 정확도', '잘못 찾음']) { const th = el('th', '', t); th.scope = 'col'; hr.appendChild(th); }
+  const th0 = el('thead'); th0.appendChild(hr); tb.appendChild(th0);
+  const bd = el('tbody');
+  for (const r of DET_HIST) {
+    const tr = el('tr', r.flag === 'now' ? 'now' : '');
+    const th = el('th', '', `${r.n}차` + (r.flag === 'now' ? ' · 현재' : '')); th.scope = 'row'; tr.appendChild(th);
+    tr.appendChild(el('td', 'date', r.d));
+    tr.appendChild(el('td', 'what', r.what));
+    tr.appendChild(el('td', 'num', r.train));
+    const c = el('td', 'num lead'); const p = pct1(r.found[0], r.found[1]) + '%'; c.appendChild(el('b', '', p)); c.title = `${r.found[0]}/${r.found[1]}장`;
+    const m = el('span', 'hbar'); m.setAttribute('aria-hidden', 'true'); const f = el('i'); f.style.width = parseFloat(p) + '%'; m.appendChild(f); c.appendChild(m); tr.appendChild(c);
+    const c2 = el('td', 'num'); c2.appendChild(el('b', '', r.map.toFixed(1) + '%')); tr.appendChild(c2);
+    const c3 = el('td', 'num'); c3.appendChild(el('b', '', `${r.fp[1]}장 중 ${r.fp[0]}장`)); tr.appendChild(c3);
+    bd.appendChild(tr);
+  }
+  tb.appendChild(bd); wrap.appendChild(tb); sec.appendChild(wrap);
+  const ul = el('ul', 'rp-notes');
+  for (const t of [
+    '시험 사진에서 찾음: 팀이 판정한 시험 사진 107장 중 빗물받이를 찾은 사진. 1차 92장 → 2차 103장 → 3차 102장.',
+    '자리 정확도: 그 107장에서 AI가 표시한 네모가 팀이 표시한 빗물받이 자리와 절반 이상 겹친 정도(mAP50)입니다.',
+    '잘못 찾음: 빗물받이가 없는 검증 사진 37장에서 있다고 한 수입니다. 빗물받이가 안 보이는 강서구 주행 화면 84장에서는 세 모델 모두 0장이었습니다.',
+    '찾았다고 보는 기준(확신 42% 이상)은 시험 사진이 아니라 검증 사진에서 정했습니다. 1차는 검증 사진이 따로 없어 시험 사진으로 모델을 골랐습니다.',
+    '모델은 YOLO11n, 입력 640, 80회 반복으로 학습했습니다.',
+  ]) ul.appendChild(el('li', '', t));
+  sec.appendChild(ul);
+  const cls = grid.querySelector('.ai-hist:not(.ai-dhist)');
+  grid.insertBefore(sec, cls || null);
 }
 
 /** AI가 헷갈리기 쉬운 경우: 시험 사진 중 팀 육안 판정과 AI 등급이 실제로 엇갈린 사진(공개 사진이 있는 것)에서 유형별로 한 장씩.
