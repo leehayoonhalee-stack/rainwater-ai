@@ -146,7 +146,7 @@ async function setRegion(gu, dong, { fit = true, seq = mapSeq } = {}) {
   };
   const line = (f, st) => L.geoJSON(f, { style: { pane: 'region', fill: false, interactive: false, ...st } });
   // 선택한 곳 밖을 흐리게 덮는다 (도로가 거의 안 보이고, 그 위에 경계선과 이름만 남는다)
-  const dimOut = (f, op = 0.86, outer = [WORLD]) => lay.addLayer(L.polygon([...outer, ...ringsOf(f)], { pane: 'mask', stroke: false, fillColor: '#eef1f7', fillOpacity: op, interactive: false }));
+  const dimOut = (f, op = 0.86, outer = [WORLD]) => lay.addLayer(L.polygon([...outer, ...ringsOf(f)], { pane: 'mask', stroke: false, fillColor: '#e3e7ef', fillOpacity: op, interactive: false }));
   const seoulF = sido && sido.find((f) => f.properties.code === SEOUL_SGG);
   // 서울 밖 이웃 시·군의 경계선 (가늘게). 늦게 받아도 지금 그림에만 얹는다
   const neighbors = () => Promise.all(['41', '28'].map((c) => nbr[c] ? nbr[c] : jget(`sgg/${c}.json`).then((j) => (nbr[c] = j.features)))).then((ls) => {
@@ -165,10 +165,11 @@ async function setRegion(gu, dong, { fit = true, seq = mapSeq } = {}) {
   };
   if (!gu) {
     // 시 단계: 서울 밖은 흐리게, 서울 테두리는 굵게. 25개 구를 또렷한 선으로 나누고 구 이름 + 점검 필요 곳 수를 보여 준다. 탭하면 그 구로 들어간다
-    if (seoulF) dimOut(seoulF);
+    // 서울 밖은 회색으로 덮고, 서울 안은 옅은 하늘빛을 한 겹 깔아 배경 지도의 진한 도로색을 눌러 준다
+    if (seoulF) { dimOut(seoulF, 0.9); lay.addLayer(L.geoJSON(seoulF, { style: { pane: 'mask', stroke: false, fillColor: '#eaf0ff', fillOpacity: 0.72, interactive: false } })); }
     for (const g of guList) {
       const code = g.properties.code, ps = places.filter((p) => p.codes.sgg === code), has = ps.length > 0;
-      const poly = L.geoJSON(g, { style: { ...SGG_STYLE, color: '#5a6fb3', opacity: 0.9, weight: 1.1, fillColor: has ? '#d0479a' : '#2d4a9a', fillOpacity: has ? 0.12 + Math.min(0.12, NEED_OF(ps) / 100) : 0.03 } });
+      const poly = L.geoJSON(g, { style: { ...SGG_STYLE, color: '#5a6fb3', opacity: 0.9, weight: 1.1, fillColor: has ? '#d0479a' : '#2d4a9a', fillOpacity: has ? 0.2 + Math.min(0.12, NEED_OF(ps) / 100) : 0 } });
       poly.on('click', (e) => { L.DomEvent.stopPropagation(e); setRegion(code, null); });
       label(poly, g.properties.name.replace(/구$/, ''), has ? NEED_OF(ps) : 0, has ? 'has' : 'none', () => setRegion(code, null));
       lay.addLayer(poly);
